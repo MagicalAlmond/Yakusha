@@ -11,6 +11,10 @@ let selectedKind = "";
 let scanRoot = null;
 let runSeq = 0;
 let dictState = null;
+let dictFilter = "all";
+let dictQuery = "";
+let dictSelectedKey = "";
+let settingsStatusState = null;
 
 const ui = {
   scanned: false,
@@ -81,6 +85,81 @@ function setConfigState(key) {
   setText("config-state", key ? t(key) : "");
 }
 
+function currentSettingsValues() {
+  const provider = configValues ? configEntry(configValues.provider) : ($("config-provider") ? $("config-provider").value.trim() : "");
+  const model = configValues ? configEntry(configValues.model) : ($("config-model") ? $("config-model").value.trim() : "");
+  const baseUrl = configValues ? configEntry(configValues.baseUrl) : ($("config-base-url") ? $("config-base-url").value.trim() : "");
+  return { provider, model, baseUrl };
+}
+
+function setSettingsStatus(kind, extra) {
+  const previous = settingsStatusState || {};
+  settingsStatusState = {
+    kind: kind || "notConfigured",
+    checked: extra && extra.checked !== undefined ? extra.checked : previous.checked || "",
+    roundTrip: extra && extra.roundTrip !== undefined ? extra.roundTrip : previous.roundTrip || "",
+  };
+  renderSettingsStatus();
+}
+
+function renderSettingsStatus() {
+  const values = currentSettingsValues();
+  setText("settings-status-provider", values.provider || "—");
+  setText("settings-status-endpoint", values.baseUrl || "—");
+  const fallback = values.provider && values.model ? "ready" : "notConfigured";
+  const state = settingsStatusState || { kind: fallback, checked: "", roundTrip: "" };
+  const kind = state.kind || fallback;
+  setText("settings-status", t("settings.status." + kind));
+  setText("settings-status-copy", kind === "checking" ? t("settings.status.testing") : t("settings.status.copy." + kind));
+  setText("settings-status-checked", state.checked || t("settings.status.untested"));
+  setText("settings-status-roundtrip", state.roundTrip || "—");
+  const dot = $("settings-status-dot");
+  if (dot && dot.classList) {
+    dot.classList.remove("is-ready", "is-busy", "is-error");
+    if (kind === "ready") dot.classList.add("is-ready");
+    else if (kind === "checking") dot.classList.add("is-busy");
+    else if (kind === "error") dot.classList.add("is-error");
+  }
+}
+
+async function testConnection() {
+  const values = readConfigForm();
+  if (!values.provider) {
+    setSettingsStatus("notConfigured");
+    showToast({ title: t("toast.settings"), detail: t("settings.status.noProvider"), kind: "warning", timeout: 6000 });
+    return;
+  }
+  if (values.provider === "compatible" && !values.baseUrl) {
+    setSettingsStatus("error");
+    showToast({ title: t("toast.settings"), detail: t("settings.status.needBaseUrl"), kind: "warning", timeout: 6000 });
+    return;
+  }
+  const started = Date.now();
+  setSettingsStatus("checking", { checked: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }), roundTrip: "" });
+  if (typeof window.yakusha.listModels !== "function") {
+    setSettingsStatus("error", { roundTrip: "—" });
+    showToast({ title: t("toast.settings"), detail: t("settings.status.failed"), kind: "error", timeout: 8000 });
+    return;
+  }
+  try {
+    const result = await window.yakusha.listModels({ provider: values.provider, baseUrl: values.baseUrl });
+    const ms = Date.now() - started;
+    if (!result || result.ok === false) {
+      setSettingsStatus("error", { roundTrip: ms + " ms" });
+      const error = result && result.error;
+      showToast({ title: t("toast.settings"), detail: error ? error.code + " · " + brief(error.message) : t("settings.status.failed"), kind: "error", timeout: 8000 });
+      return;
+    }
+    const models = Array.isArray(result.models) ? result.models : [];
+    renderModelList(models);
+    setSettingsStatus("ready", { roundTrip: ms + " ms" });
+    showToast({ title: t("toast.settings"), detail: t("settings.status.connected"), kind: "success", timeout: 5000 });
+  } catch (error) {
+    setSettingsStatus("error", { roundTrip: "—" });
+    showToast({ title: t("toast.settings"), detail: brief(error && error.message ? error.message : error), kind: "error", timeout: 8000 });
+  }
+}
+
 function refreshDictionarySummary() {
   if (!dictState) { setText("dict-summary", t("dictionary.summary")); return; }
   let text = t("dict.summary", { translated: dictState.translated, pending: dictState.pendingCount, keys: dictState.entries.length });
@@ -88,6 +167,112 @@ function refreshDictionarySummary() {
   if (pending.length > 0) text += t("dict.showing", { count: Math.min(pending.length, 200) });
   else if (dictState.pendingCount === 0) text += t("dict.nothing");
   setText("dict-summary", text);
+}
+
+function dictionaryEntries() {
+  return dictState && Array.isArray(dictState.entries) ? dictState.entries : [];
+}
+
+function dictionaryValue(entry) {
+  if (!entry) return "";
+  return entry.value || entry.target || entry.translation || "";
+}
+
+function dictionaryContext(entry) {
+  if (!entry) return "";
+  return entry.context || entry.note || entry.comment || "";
+}
+
+function visibleDictionaryEntries() {
+  const query = dictQuery.trim().toLowerCase();
+  return dictionaryEntries().filter((entry) => {
+    if (dictFilter === "pending" && !entry.pending) return false;
+    if (!query) return true;
+    const haystack = [entry.key, dictionaryValue(entry), dictionaryContext(entry)].join(" ").toLowerCase();
+    return haystack.includes(query);
+  });
+}
+
+function refreshDictionaryStats() {
+  const entries = dictionaryEntries();
+  const pending = entries.filter((entry) => entry.pending).length;
+  const total = dictState ? (Number(dictState.entries ? dictState.entries.length : 0) || 0) : 0;
+  const translated = dictState && dictState.translated !== undefined ? dictState.translated : Math.max(0, total - pending);
+  setText("dict-stat-total", dictState ? String(total) : "—");
+  setText("dict-stat-pending", dictState ? String(dictState.pendingCount !== undefined ? dictState.pendingCount : pending) : "—");
+  setText("dict-stat-translated", dictState ? String(translated) : "—");
+  setText("dict-stat-project", currentTitle || (currentDir ? baseName(currentDir) : "—"));
+  setText("dict-count-all", dictState ? String(total) : "—");
+  setText("dict-count-pending", dictState ? String(dictState.pendingCount !== undefined ? dictState.pendingCount : pending) : "—");
+}
+
+function selectDictionaryEntry(entry) {
+  dictSelectedKey = entry ? entry.key : "";
+  setText("dict-selected-source", entry ? entry.key : "—");
+  setText("dict-selected-target", entry && dictionaryValue(entry) ? dictionaryValue(entry) : "—");
+  setText("dict-selected-meta", entry ? (entry.pending ? t("dictionary.status.pending") : t("dictionary.status.translated")) : "");
+  const keySelect = $("dict-key");
+  if (keySelect && entry) keySelect.value = entry.key;
+  const text = $("dict-text");
+  if (text) text.value = entry ? dictionaryValue(entry) : "";
+  const save = $("dict-save");
+  if (save) save.hidden = !entry || !entry.pending;
+}
+
+function refreshDictionaryTable() {
+  const body = $("dict-table-body");
+  if (!body) return;
+  const entries = visibleDictionaryEntries();
+  body.innerHTML = "";
+  for (const entry of entries) {
+    const row = document.createElement("button");
+    row.type = "button";
+    row.className = "table-row";
+    if (entry.key === dictSelectedKey) row.classList.add("is-selected");
+    const check = document.createElement("span");
+    check.className = "row-check";
+    const source = document.createElement("span");
+    source.className = "cell-source";
+    source.textContent = entry.key;
+    const target = document.createElement("span");
+    target.className = "cell-target";
+    target.textContent = dictionaryValue(entry) || "—";
+    const context = document.createElement("span");
+    context.className = "cell-context";
+    context.textContent = dictionaryContext(entry) || t("dictionary.context.none");
+    const status = document.createElement("span");
+    status.className = "cell-status status-pill " + (entry.pending ? "pending" : "done");
+    status.textContent = entry.pending ? t("dictionary.status.pending") : t("dictionary.status.translated");
+    row.appendChild(check);
+    row.appendChild(source);
+    row.appendChild(target);
+    row.appendChild(context);
+    row.appendChild(status);
+    row.addEventListener("click", () => {
+      selectDictionaryEntry(entry);
+      for (const child of body.children) if (child.classList) child.classList.remove("is-selected");
+      row.classList.add("is-selected");
+      const text = $("dict-text");
+      if (text && entry.pending) text.focus();
+    });
+    body.appendChild(row);
+  }
+  setHidden("dict-empty", entries.length > 0);
+  const total = dictionaryEntries().length;
+  setText("dict-count", entries.length === total ? t("dictionary.count", { count: total }) : t("dictionary.countFiltered", { shown: entries.length, total }));
+}
+
+function setDictionaryFilter(filter) {
+  dictFilter = filter === "pending" ? "pending" : "all";
+  for (const id of ["dict-filter-all", "dict-filter-all-2"]) {
+    const node = $(id);
+    if (node && node.classList) node.classList.toggle("is-active", dictFilter === "all");
+  }
+  for (const id of ["dict-filter-pending", "dict-filter-pending-2"]) {
+    const node = $(id);
+    if (node && node.classList) node.classList.toggle("is-active", dictFilter === "pending");
+  }
+  refreshDictionaryTable();
 }
 
 /** Short, one-line summaries for the toast; full envelopes go to the log file. */
@@ -282,6 +467,16 @@ function showPage(name) {
     if (id === page) nav.classList.add("is-active");
     if (typeof nav.setAttribute === "function") nav.setAttribute("aria-current", id === page ? "page" : "false");
   }
+  // The top bar only has three destinations; Workflow is reached from Workspace.
+  const topPage = page === "workflow" ? "overview" : page;
+  for (const id of ["overview", "dictionary", "settings"]) {
+    const nav = $("nav-" + id);
+    if (!nav || !nav.classList) continue;
+    nav.classList.toggle("is-active", id === topPage);
+    if (typeof nav.setAttribute === "function") nav.setAttribute("aria-current", id === topPage ? "page" : "false");
+  }
+  const workspace = $("workspace");
+  if (workspace) workspace.scrollTop = 0;
 }
 
 function showSettingsTab(name) {
@@ -420,12 +615,23 @@ function updateStages() {
   setStage("stage-prepare", prepareState);
   setStage("stage-translate", translateState);
   setStage("stage-deliver", deliverState);
+  setStage("route-prepare", prepareState);
+  setStage("route-translate", translateState);
+  setStage("route-deliver", deliverState);
   const statusLabel = (state) => state === "done" ? t("stage.status.done") : state === "current" ? t("stage.status.now") : t("stage.status.later");
   setText("stage-prepare-status", statusLabel(prepareState));
   setText("stage-translate-status", statusLabel(translateState));
   setText("stage-deliver-status", statusLabel(deliverState));
+  setText("route-prepare-status", statusLabel(prepareState));
+  setText("route-translate-status", statusLabel(translateState));
+  setText("route-deliver-status", statusLabel(deliverState));
   const chip = ui.installed ? t("task.installed") : ui.verified ? t("task.readyInstall") : ui.scanned ? t("task.inProgress") : t("task.ready");
   setStatusChip("task-state", chip, ui.installed ? "done" : ui.scanned ? "active" : "");
+  const progress = ui.installed ? 100 : ui.verified ? 80 : ui.translated ? 60 : ui.extracted ? 40 : ui.scanned ? 20 : 0;
+  const fill = $("rail-progress-fill");
+  if (fill && fill.style) fill.style.width = progress + "%";
+  const railState = !currentDir ? t("project.state.waiting") : ui.installed ? t("task.installed") : ui.verified ? t("task.readyInstall") : ui.scanned ? t("task.inProgress") : t("project.state.ready");
+  setText("rail-project-state", railState);
 }
 
 function updateTask() {
@@ -539,7 +745,10 @@ function refreshLanguageDependentUi() {
   if (keyState) setText("key-state", t(keyState.key, keyState.params));
   if (logSummaryState) setText("log-summary", t(logSummaryState.key, logSummaryState.params));
   if (modelStatusState) setText("config-model-status", t(modelStatusState.key, modelStatusState.params));
+  renderSettingsStatus();
   refreshDictionarySummary();
+  refreshDictionaryStats();
+  refreshDictionaryTable();
   setRailCollapsed(document.body.classList.contains("rail-collapsed"));
 }
 
@@ -576,6 +785,7 @@ function applyConfig(envelope) {
   renderConfigSummary();
   setHidden("service-banner", Boolean(provider));
   if (provider) setConfigState("service.state.configured");
+  setSettingsStatus(provider && model ? "ready" : "notConfigured", { checked: "", roundTrip: "" });
 }
 
 function readConfigForm() {
@@ -635,6 +845,7 @@ async function clearConfigForm() {
     configEmpty = true;
     renderConfigSummary();
     setConfigState("service.state.cleared");
+    setSettingsStatus("notConfigured", { checked: "", roundTrip: "" });
     setHidden("service-banner", false);
     showToast({ title: t("toast.settings"), detail: t("service.clearedToast"), kind: "success", timeout: 6000 });
   } catch (error) {
@@ -920,11 +1131,14 @@ if (dictLoad) dictLoad.addEventListener("click", async () => {
   if (!result || result.ok === false) { $("dict-summary").textContent = (result && result.error ? result.error.code + ": " : "") + (result && result.error ? result.error.message : t("dict.cannotRead")); return; }
   dictState = result;
   refreshDictionarySummary();
+  refreshDictionaryStats();
   const pendingEntries = result.entries.filter((entry) => entry.pending).slice(0, 200);
   const select = $("dict-key"); select.innerHTML = "";
   for (const entry of pendingEntries) { const option = document.createElement("option"); option.value = entry.key; option.textContent = entry.key.length > 80 ? entry.key.slice(0, 77) + "…" : entry.key; select.appendChild(option); }
   select.hidden = pendingEntries.length === 0; $("dict-text").hidden = pendingEntries.length === 0; $("dict-save").hidden = pendingEntries.length === 0;
   if (pendingEntries.length > 0) $("dict-text").value = "";
+  refreshDictionaryTable();
+  selectDictionaryEntry(pendingEntries.length > 0 ? pendingEntries[0] : null);
 });
 const dictSave = $("dict-save");
 if (dictSave) dictSave.addEventListener("click", async () => {
@@ -1051,6 +1265,23 @@ if (logOpen) logOpen.addEventListener("click", async () => {
   if (!result || result.ok === false) showToast({ title: t("toast.log"), detail: result && result.error ? result.error : t("log.openError"), kind: "error", timeout: 8000 });
 });
 
+// Dictionary toolbar and detail selection.
+const dictSearch = $("dict-search");
+if (dictSearch) dictSearch.addEventListener("input", () => { dictQuery = dictSearch.value || ""; refreshDictionaryTable(); });
+for (const id of ["dict-filter-all", "dict-filter-all-2"]) {
+  const button = $(id);
+  if (button) button.addEventListener("click", () => setDictionaryFilter("all"));
+}
+for (const id of ["dict-filter-pending", "dict-filter-pending-2"]) {
+  const button = $(id);
+  if (button) button.addEventListener("click", () => setDictionaryFilter("pending"));
+}
+const dictKeySelect = $("dict-key");
+if (dictKeySelect) dictKeySelect.addEventListener("change", () => {
+  const entry = dictionaryEntries().find((item) => item.key === dictKeySelect.value);
+  if (entry) selectDictionaryEntry(entry);
+});
+
 // Settings form.
 const uiLanguageSelect = $("ui-language");
 if (uiLanguageSelect) uiLanguageSelect.addEventListener("change", () => setUiLanguage(uiLanguageSelect.value, true));
@@ -1060,6 +1291,10 @@ const configClear = $("config-clear");
 if (configClear) configClear.addEventListener("click", clearConfigForm);
 const queryModelsButton = $("config-query-models");
 if (queryModelsButton) queryModelsButton.addEventListener("click", queryModels);
+const configTest = $("config-test");
+if (configTest) configTest.addEventListener("click", testConnection);
+const settingsTest = $("settings-test");
+if (settingsTest) settingsTest.addEventListener("click", testConnection);
 
 // Drag & drop: the File object must go through webUtils in preload.
 // A drag enters and leaves every child element on the way to the drop target,

@@ -1,239 +1,327 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>yakusha</title>
-  <link rel="stylesheet" href="style.css" />
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'">
+  <title>Yakusha — Game localization workbench</title>
+  <link rel="stylesheet" href="style.css">
 </head>
-<body>
-  <div class="app-shell">
-    <aside class="rail">
-      <a class="brand" href="#" aria-label="Yakusha home" data-i18n-aria-label="brand.home" id="brand-home">
-        <span class="brand-mark" aria-hidden="true">Y</span>
-        <span class="brand-copy"><strong>yakusha</strong><span data-i18n="brand.tagline">game translation</span></span>
-      </a>
-
-      <div class="rail-section rail-workspace">
-        <p class="rail-label" data-i18n="rail.workspace">Workspace</p>
-        <nav class="rail-nav" aria-label="Workspace pages" data-i18n-aria-label="nav.aria">
-          <button type="button" id="nav-overview" class="rail-link is-active" data-page="overview" aria-label="Overview" data-i18n-aria-label="nav.overview"><span class="rail-icon" aria-hidden="true">◈</span><span data-i18n="nav.overview">Overview</span></button>
-          <button type="button" id="nav-workflow" class="rail-link" data-page="workflow" aria-label="Workflow" data-i18n-aria-label="nav.workflow"><span class="rail-icon" aria-hidden="true">⇄</span><span data-i18n="nav.workflow">Workflow</span></button>
-          <button type="button" id="nav-dictionary" class="rail-link" data-page="dictionary" aria-label="Dictionary" data-i18n-aria-label="nav.dictionary"><span class="rail-icon" aria-hidden="true">文</span><span data-i18n="nav.dictionary">Dictionary</span></button>
-          <button type="button" id="nav-settings" class="rail-link" data-page="settings" aria-label="Settings" data-i18n-aria-label="nav.settings"><span class="rail-icon" aria-hidden="true">⚙</span><span data-i18n="nav.settings">Settings</span></button>
-        </nav>
-      </div>
-
-      <div id="recent" class="rail-section rail-recent" hidden>
-        <p class="rail-label" data-i18n="rail.recent">Recent games</p>
-        <div id="recent-list" class="recent-list"></div>
-      </div>
-
-      <button id="rail-toggle" class="rail-toggle" type="button" aria-expanded="true" aria-label="Collapse sidebar" title="Collapse sidebar" data-i18n-aria-label="rail.collapse" data-i18n-title="rail.collapse"><span id="rail-toggle-icon" class="rail-icon" aria-hidden="true">«</span><span class="rail-toggle-label" data-i18n="rail.collapse">Collapse sidebar</span></button>
-
-      <div class="rail-footer">
-        <span class="rail-dot" aria-hidden="true"></span>
-        <div><strong id="sidebar-project-name">No project</strong><span data-i18n="rail.localOnly">Local only</span></div>
-      </div>
-    </aside>
-
-    <div class="workspace">
-      <header class="topbar">
-        <div class="topbar-main">
-          <p class="eyebrow" data-i18n="topbar.eyebrow">Game localization workbench</p>
-          <div class="project-heading">
-            <h1 id="project-title">No project selected</h1>
-            <span id="engine-badge" class="badge" hidden></span>
-          </div>
-          <p id="project-line" class="project-sub">Drop a game folder or game exe here, or pick a folder</p>
-          <p id="project-input" class="project-input" aria-live="polite" hidden></p>
+<body data-page="overview">
+  <div class="page-shell">
+    <header class="topbar">
+      <button class="brand" id="brand-home" type="button" aria-label="Yakusha workspace">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="9"/><path d="M15.8 8.2 13.4 13.4 8.2 15.8l2.4-5.2 5.2-2.4Z" fill="currentColor" stroke="none"/></svg>
+        </span>
+        <span class="brand-copy"><span class="brand-name">yakusha</span><span class="brand-sub" data-i18n="brand.tagline">game translation</span></span>
+      </button>
+      <nav class="top-nav" id="top-nav" aria-label="Primary">
+        <button class="nav-link" id="nav-overview" type="button" data-page-link="overview"><span data-i18n="topnav.workspace">Workspace</span></button>
+        <button class="nav-link" id="nav-dictionary" type="button" data-page-link="dictionary"><span data-i18n="nav.dictionary">Dictionary</span></button>
+        <button class="nav-link" id="nav-settings" type="button" data-page-link="settings"><span data-i18n="nav.settings">Settings</span></button>
+      </nav>
+      <div class="top-actions">
+        <div class="project-chip" title="Project">
+          <span class="project-dot" aria-hidden="true"></span>
+          <span class="project-chip-copy"><b id="project-title">No project selected</b><span id="project-line" class="project-line">Drop a game folder or game exe here, or pick a folder</span><span id="project-input" class="project-input" hidden></span></span>
+          <span id="engine-badge" class="chip engine-chip" hidden></span>
         </div>
-        <div class="topbar-side">
-          <button id="pick" class="button button-primary button-large" type="button"><span data-i18n="pick.button">Choose game folder</span><span class="button-arrow" aria-hidden="true">↗</span></button>
+        <span class="chip local-chip"><span class="dot" aria-hidden="true"></span><span data-i18n="health.local">Local</span></span>
+        <button class="icon-btn" id="log-toggle" type="button" aria-expanded="false"><span class="icon-dot" aria-hidden="true"></span><span data-i18n="log.toggle">Log</span></button>
+      </div>
+    </header>
+
+    <div class="app-shell">
+      <aside class="rail" id="rail">
+        <div class="rail-context" data-rail="overview">
+          <div class="rail-head">
+            <div class="rail-kicker" data-i18n="rail.workspace">Workspace</div>
+            <div class="rail-title" data-i18n="overview.title">Your game at a glance</div>
+            <div class="rail-sub" id="sidebar-project-name">No project</div>
+          </div>
+          <div class="rail-project">
+            <div class="rail-project-top"><span class="status-dot" aria-hidden="true"></span><span id="rail-project-state">Waiting for a project</span></div>
+            <div class="rail-progress"><span id="rail-progress-fill"></span></div>
+            <button class="rail-more" type="button"><span data-i18n="nav.workflow">Workflow</span><span aria-hidden="true">→</span></button>
+          </div>
+          <div class="route-label" data-i18n="route.ahead">Route ahead</div>
+          <ol class="rail-route">
+            <li class="rail-step is-current"><span class="rail-step-dot">1</span><span><b data-i18n="stage.prepare">Prepare</b><small data-i18n="stage.prepare.note">Scan and extract</small></span></li>
+            <li class="rail-step"><span class="rail-step-dot">2</span><span><b data-i18n="stage.translate">Translate</b><small data-i18n="stage.translate.note">Translate and verify</small></span></li>
+            <li class="rail-step"><span class="rail-step-dot">3</span><span><b data-i18n="stage.deliver">Deliver</b><small data-i18n="stage.deliver.note">Install and launch</small></span></li>
+          </ol>
+          <div class="rail-recent" id="recent" hidden>
+            <div class="route-label" data-i18n="rail.recent">Recent games</div>
+            <div class="recent-list" id="recent-list"></div>
+          </div>
+          <div class="rail-bottom">
+            <div class="local-card"><span class="local-mark" aria-hidden="true">◈</span><span><b data-i18n="rail.localOnly">Local only</b><small data-i18n="rail.localNote">Nothing leaves this machine</small></span></div>
+          </div>
         </div>
-      </header>
 
-      <section id="progress" class="progress-strip" aria-label="Progress" data-i18n-aria-label="progress.aria" hidden>
-        <div class="progress-heading"><div><p class="section-kicker" data-i18n="progress.kicker">Running</p><strong data-i18n="progress.title">Translation in progress</strong></div><button id="cancel" class="button button-quiet button-small" type="button" disabled data-i18n="progress.cancel">Cancel run</button></div>
-        <div id="progress-bar" class="bar" role="progressbar" aria-label="Translation progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="bar-fill"></div></div>
-        <span id="progress-text" class="progress-text" role="status" aria-live="polite"></span>
-      </section>
+        <div class="rail-context" data-rail="workflow">
+          <div class="rail-head"><div class="rail-kicker" data-i18n="workflow.kicker">Workflow</div><div class="rail-title" data-i18n="workflow.title">Prepare, translate, deliver</div><div class="rail-sub" data-i18n="workflow.copy">One guided sequence from game files to a playable translation layer.</div></div>
+          <div class="route-label" data-i18n="workflow.steps">Steps</div>
+          <ol class="rail-route">
+            <li class="rail-step"><span class="rail-step-dot">1</span><span><b data-i18n="stage.prepare">Prepare</b><small data-i18n="stage.prepare.note">Scan and extract</small></span></li>
+            <li class="rail-step"><span class="rail-step-dot">2</span><span><b data-i18n="stage.translate">Translate</b><small data-i18n="stage.translate.note">Translate and verify</small></span></li>
+            <li class="rail-step"><span class="rail-step-dot">3</span><span><b data-i18n="stage.deliver">Deliver</b><small data-i18n="stage.deliver.note">Install and launch</small></span></li>
+          </ol>
+          <div class="rail-bottom"><div class="local-card"><span class="local-mark" aria-hidden="true">◈</span><span><b data-i18n="rail.localOnly">Local only</b><small data-i18n="rail.localNote">Nothing leaves this machine</small></span></div></div>
+        </div>
 
-      <main class="pages">
-        <section id="page-overview" class="page is-active" data-page="overview" aria-labelledby="overview-heading">
-          <header class="page-header">
-            <div><p class="section-kicker" data-i18n="overview.kicker">Overview</p><h2 id="overview-heading" data-i18n="overview.title">Your game at a glance</h2><p class="page-copy" data-i18n="overview.copy">Import a game, inspect its engine and delivery path, then move into the workflow when you are ready.</p></div>
-            <span id="project-state" class="status-chip status-chip-quiet">Waiting for a project</span>
-          </header>
-
-          <section id="service-banner" class="service-banner" hidden>
-            <div><strong data-i18n="service.banner.title">Translation service is not configured</strong><span data-i18n="service.banner.copy">Set a provider, API format and model once. Translate will use it without editing config files.</span></div>
-            <button id="service-config" class="button button-small" type="button" data-i18n="service.banner.action">Configure service</button>
-          </section>
-
-          <div class="overview-grid">
-            <div class="overview-main">
-              <section id="project" class="panel project-card" aria-label="Project" data-i18n-aria-label="project.card.aria">
-                <div class="project-mark" aria-hidden="true"><span class="project-mark-ring"></span><span class="project-mark-letter">Y</span></div>
-                <div class="project-copy">
-                  <p class="section-kicker" data-i18n="project.card.kicker">Imported game</p>
-                  <p class="project-title" id="project-card-title">No game imported yet</p>
-                  <p class="project-line" id="project-card-line">Choose a folder above, or drop a game folder anywhere on this window.</p>
-                  <p class="project-meta" data-i18n="project.card.meta">Yakusha reads game files locally. Nothing leaves this machine.</p>
-                </div>
-                <div class="project-aside">
-                  <span id="project-card-engine" class="badge" hidden></span>
-                  <div class="launch-cluster" aria-label="Launch game" data-i18n-aria-label="project.aside.aria">
-                    <button id="launch-run" class="button button-quiet button-small" type="button" disabled title="scan a project first" data-i18n-title="launch.scanFirst">▶ <span data-i18n="launch.game">Launch game</span></button>
-                    <button id="launch-original" class="button button-quiet button-small" type="button" hidden disabled title="scan a project first" data-i18n-title="launch.scanFirst">▶ <span data-i18n="launch.original">Launch original</span></button>
-                    <button id="launch-translated" class="button button-quiet button-small" type="button" hidden disabled title="The game has not been translated yet" data-i18n-title="launch.notTranslated">▶ <span data-i18n="launch.translated">Launch translated</span></button>
-                  </div>
-                </div>
-              </section>
-
-              <section id="actions" class="panel task-card" aria-label="Current task" data-i18n-aria-label="task.aria">
-                <div class="panel-heading">
-                  <div><p class="section-kicker" data-i18n="task.kicker">Current task</p><h2 id="task-title">Choose a game folder</h2></div>
-                  <span id="task-state" class="status-chip">Ready</span>
-                </div>
-                <p id="task-copy" class="task-copy">Start by selecting a game folder or dropping a game exe here.</p>
-                <div class="task-actions"><button id="primary-action" class="button button-primary button-large" type="button">Choose game folder →</button><button id="task-secondary" class="button button-quiet" type="button" hidden data-i18n="task.openDictionary">Open dictionary</button></div>
-                <div id="task-stats" class="task-stats" hidden><div><b id="stat-translated">0</b><span data-i18n="stat.translated">translated</span></div><div><b id="stat-pending">0</b><span data-i18n="stat.pending">pending</span></div><div><b id="stat-total">0</b><span data-i18n="stat.strings">strings</span></div></div>
-                <div id="delivery" class="delivery-card" aria-label="Delivery layer" data-i18n-aria-label="delivery.aria" hidden><div class="delivery-heading"><span id="delivery-tier" class="delivery-tier"></span><p id="delivery-title" class="delivery-title"></p></div><p id="delivery-copy" class="delivery-copy"></p><p id="delivery-caution" class="delivery-caution" hidden></p></div>
-              </section>
-            </div>
-
-            <aside class="side-stack">
-              <section id="last-run" class="panel last-run" aria-label="Last run" data-i18n-aria-label="lastRun.aria" aria-live="polite">
-                <div class="last-run-head"><p class="section-kicker" data-i18n="lastRun.kicker">Last run</p><span id="last-run-time" class="last-run-time">—</span></div>
-                <strong id="last-run-title">No runs yet</strong>
-                <p id="last-run-detail">Run Scan to inspect your game.</p>
-              </section>
-              <section class="panel project-health" aria-label="Project health" data-i18n-aria-label="health.aria">
-                <div class="last-run-head"><p class="section-kicker" data-i18n="health.kicker">Project health</p><span class="status-chip status-chip-quiet" data-i18n="health.local">Local</span></div>
-                <dl><div><dt data-i18n="health.engine">Engine</dt><dd id="health-engine">—</dd></div><div><dt data-i18n="health.strings">Strings</dt><dd id="health-strings">—</dd></div><div><dt data-i18n="health.translated">Translated</dt><dd id="health-translated">—</dd></div><div><dt data-i18n="health.delivery">Delivery</dt><dd id="health-delivery">—</dd></div></dl>
-              </section>
-            </aside>
-          </div>
-        </section>
-
-        <section id="page-workflow" class="page" data-page="workflow" aria-labelledby="workflow-heading" hidden>
-          <header class="page-header">
-            <div><p class="section-kicker" data-i18n="workflow.kicker">Workflow</p><h2 id="workflow-heading" data-i18n="workflow.title">Prepare, translate, deliver</h2><p class="page-copy" data-i18n="workflow.copy">One guided sequence from the game files to a playable translation layer. Every command writes to the local dictionary.</p></div>
-          </header>
-
-          <section class="stage-band" aria-label="Workflow stages" data-i18n-aria-label="stages.aria">
-            <div class="stage" data-stage="prepare" id="stage-prepare"><span class="stage-index">01</span><div><strong data-i18n="stage.prepare">Prepare</strong><small data-i18n="stage.prepare.note">Scan and extract</small></div><span id="stage-prepare-status" class="stage-status">Next</span></div>
-            <div class="stage" data-stage="translate" id="stage-translate"><span class="stage-index">02</span><div><strong data-i18n="stage.translate">Translate</strong><small data-i18n="stage.translate.note">Translate and verify</small></div><span id="stage-translate-status" class="stage-status">Next</span></div>
-            <div class="stage" data-stage="deliver" id="stage-deliver"><span class="stage-index">03</span><div><strong data-i18n="stage.deliver">Deliver</strong><small data-i18n="stage.deliver.note">Install and launch</small></div><span id="stage-deliver-status" class="stage-status">Next</span></div>
-          </section>
-
-          <section class="panel workflow-panel" aria-label="Commands" data-i18n-aria-label="commands.aria">
-            <div class="workflow-grid">
-              <div class="workflow-group"><div class="group-heading"><span class="group-step">01</span><div><h3 data-i18n="group.prepare">Prepare</h3><p data-i18n="group.prepare.note">Understand the game</p></div></div>
-                <button type="button" class="action" data-cmd="scan"><span class="action-icon tone-blue" aria-hidden="true">⌕</span><span class="action-copy"><span class="action-title" data-i18n="cmd.scan">Scan</span><span class="action-note" data-i18n="cmd.scan.note">Map engine and files</span></span><span class="action-arrow" aria-hidden="true">→</span></button>
-                <button type="button" class="action" data-cmd="extract"><span class="action-icon tone-blue" aria-hidden="true">⇩</span><span class="action-copy"><span class="action-title" data-i18n="cmd.extract">Extract</span><span class="action-note" data-i18n="cmd.extract.note">Collect strings into the dictionary</span></span><span class="action-arrow" aria-hidden="true">→</span></button>
-                <button type="button" class="action" data-cmd="status"><span class="action-icon tone-blue" aria-hidden="true">◫</span><span class="action-copy"><span class="action-title" data-i18n="cmd.status">Status</span><span class="action-note" data-i18n="cmd.status.note">See translation progress</span></span><span class="action-arrow" aria-hidden="true">→</span></button>
-              </div>
-              <div class="workflow-group"><div class="group-heading"><span class="group-step group-step-accent">02</span><div><h3 data-i18n="group.translate">Translate</h3><p data-i18n="group.translate.note">Do the language work</p></div></div>
-                <button type="button" class="action action-emphasis" data-cmd="translate"><span class="action-icon tone-coral" aria-hidden="true">文</span><span class="action-copy"><span class="action-title" data-i18n="cmd.translate">Translate</span><span class="action-note" data-i18n="cmd.translate.note">Run the configured provider</span></span><span class="action-arrow" aria-hidden="true">→</span></button>
-                <button type="button" class="action" data-cmd="verify"><span class="action-icon tone-coral" aria-hidden="true">✓</span><span class="action-copy"><span class="action-title" data-i18n="cmd.verify">Verify</span><span class="action-note" data-i18n="cmd.verify.note">Check control codes and quality</span></span><span class="action-arrow" aria-hidden="true">→</span></button>
-              </div>
-              <div class="workflow-group"><div class="group-heading"><span class="group-step group-step-green">03</span><div><h3 data-i18n="group.deliver">Deliver</h3><p data-i18n="group.deliver.note">Put it back in the game</p></div></div>
-                <button type="button" class="action" data-cmd="install"><span class="action-icon tone-green" aria-hidden="true">⊕</span><span class="action-copy"><span class="action-title" data-i18n="cmd.install">Install</span><span class="action-note" data-i18n="cmd.install.note">Write the delivery layer</span></span><span class="action-arrow" aria-hidden="true">→</span></button>
-                <button type="button" class="action" data-cmd="uninstall"><span class="action-icon tone-green" aria-hidden="true">⊖</span><span class="action-copy"><span class="action-title" data-i18n="cmd.uninstall">Uninstall</span><span class="action-note" data-i18n="cmd.uninstall.note">Remove only the delivery layer</span></span><span class="action-arrow" aria-hidden="true">→</span></button>
-                <button type="button" class="action" id="workflow-launch" disabled><span class="action-icon tone-green" aria-hidden="true">▶</span><span class="action-copy"><span class="action-title" data-i18n="cmd.launch">Launch game</span><span class="action-note" data-i18n="cmd.launch.note">Use the launch buttons above the workflow</span></span><span class="action-arrow" aria-hidden="true">→</span></button>
-              </div>
-            </div>
-
-            <div class="utility-bar"><p class="utility-label" data-i18n="utility.advanced">Advanced</p><div class="utility-actions">
-              <button type="button" class="utility" data-cmd="doctor"><span aria-hidden="true">✚</span> <span data-i18n="cmd.doctor">Doctor</span></button>
-              <button type="button" class="utility" data-cmd="speaker"><span aria-hidden="true">◉</span> <span data-i18n="cmd.speaker">Speaker fix</span></button>
-              <button type="button" class="utility" data-cmd="terms"><span aria-hidden="true">⌁</span> <span data-i18n="cmd.terms">Mine terms</span></button>
-              <button type="button" class="utility" data-cmd="export"><span aria-hidden="true">↗</span> <span data-i18n="cmd.export.button">Export JSON</span></button>
-            </div></div>
-          </section>
-        </section>
-
-        <section id="page-dictionary" class="page" data-page="dictionary" aria-labelledby="dictionary-heading" hidden>
-          <header class="page-header">
-            <div><p class="section-kicker" data-i18n="dictionary.kicker">Dictionary</p><h2 id="dictionary-heading" data-i18n="dictionary.title">Edit the game text</h2><p class="page-copy" data-i18n="dictionary.copy">Review pending entries one at a time, or import a table produced by another tool.</p></div>
-          </header>
-          <div class="dictionary-grid">
-            <section id="dictionary" class="panel dictionary-panel" aria-label="Dictionary" data-i18n-aria-label="dictionary.aria">
-              <div class="panel-heading compact"><div><p class="section-kicker" data-i18n="dictionary.text">Text</p><h2 data-i18n="dictionary.entries">Dictionary entries</h2></div><button id="dict-load" class="button" type="button" data-i18n="dictionary.load">Load dictionary</button></div>
-              <p id="dict-summary" class="hint" data-i18n="dictionary.summary">Load the dictionary to review pending entries.</p>
-              <div class="dictionary-editor"><select id="dict-key" aria-label="Pending entry" data-i18n-aria-label="dictionary.pending" hidden></select><textarea id="dict-text" rows="5" aria-label="Translation" data-i18n-aria-label="dictionary.translation" hidden></textarea><button id="dict-save" class="button button-primary" type="button" hidden data-i18n="dictionary.save">Save entry</button></div>
-            </section>
-            <aside class="side-stack">
-              <section id="import" class="panel panel-compact" aria-label="Import"><div><p class="section-kicker" data-i18n="dictionary.bulkKicker">Bulk edit</p><h2 data-i18n="dictionary.importTitle">Import table</h2><p class="hint" data-i18n="dictionary.importHint">TSV / CSV / JSON export file; only-empty by default.</p></div><button id="import-run" class="button" type="button" data-i18n="dictionary.importButton">Import table…</button></section>
-            </aside>
-          </div>
-        </section>
-
-        <section id="page-settings" class="page" data-page="settings" aria-labelledby="settings-heading" hidden>
-          <header class="page-header">
-            <div><p class="section-kicker" data-i18n="settings.kicker">Settings</p><h2 id="settings-heading" data-i18n="settings.title">Service and preferences</h2><p class="page-copy" data-i18n="settings.copy">Connection details stay in your local config. API keys are stored separately with the operating system credential store.</p></div>
-            <div class="settings-tools">
-              <label class="language-picker"><span data-i18n="settings.language">Interface language</span><select id="ui-language" aria-label="Interface language" data-i18n-aria-label="settings.language"><option value="en" data-i18n="language.en">English</option><option value="zh" data-i18n="language.zh">中文</option></select></label>
-              <button type="button" id="config-load" class="utility utility-small" data-cmd="config" data-i18n="settings.load">Load current</button>
-            </div>
-          </header>
-
-          <nav class="settings-tabs" role="tablist" aria-label="Settings sections" data-i18n-aria-label="settings.tabs.aria">
-            <button type="button" id="tab-service" class="settings-tab is-active" role="tab" aria-selected="true" aria-controls="settings-service" tabindex="0" data-tab="service" data-i18n="tab.service">Service</button>
-            <button type="button" id="tab-credentials" class="settings-tab" role="tab" aria-selected="false" aria-controls="settings-credentials" tabindex="-1" data-tab="credentials" data-i18n="tab.credentials">Credentials</button>
-            <button type="button" id="tab-translation" class="settings-tab" role="tab" aria-selected="false" aria-controls="settings-translation" tabindex="-1" data-tab="translation" data-i18n="tab.translation">Translation</button>
-            <button type="button" id="tab-glossary" class="settings-tab" role="tab" aria-selected="false" aria-controls="settings-glossary" tabindex="-1" data-tab="glossary" data-i18n="tab.glossary">Glossary</button>
+        <div class="rail-context" data-rail="dictionary">
+          <div class="rail-head"><div class="rail-kicker" data-i18n="dictionary.kicker">Dictionary</div><div class="rail-title" data-i18n="dictionary.title">Edit the game text</div><div class="rail-sub" data-i18n="dictionary.copy">One shared vocabulary for characters, places, items and UI.</div></div>
+          <div class="route-label" data-i18n="dictionary.collections">Collections</div>
+          <nav class="rail-collections" aria-label="Dictionary collections">
+            <button class="collection-row is-active" id="dict-filter-all" type="button"><span data-i18n="dictionary.collection.all">All terms</span><span class="collection-count" id="dict-count-all">—</span></button>
+            <button class="collection-row" id="dict-filter-pending" type="button"><span data-i18n="dictionary.collection.review">Needs review</span><span class="collection-count" id="dict-count-pending">—</span></button>
+            <span class="collection-row muted"><span data-i18n="dictionary.collection.locked">Locked</span><span class="collection-count">—</span></span>
+            <span class="collection-row muted"><span data-i18n="dictionary.collection.characters">Characters</span><span class="collection-count">—</span></span>
+            <span class="collection-row muted"><span data-i18n="dictionary.collection.locations">Locations</span><span class="collection-count">—</span></span>
+            <span class="collection-row muted"><span data-i18n="dictionary.collection.items">Items</span><span class="collection-count">—</span></span>
+            <span class="collection-row muted"><span data-i18n="dictionary.collection.ui">UI</span><span class="collection-count">—</span></span>
           </nav>
+          <div class="rail-actions">
+            <button class="rail-action" id="import-run" type="button"><span data-i18n="dictionary.import">Import</span></button>
+            <button class="rail-action" data-cmd="export" type="button"><span data-i18n="dictionary.export">Export</span></button>
+          </div>
+          <div class="rail-bottom"><div class="local-card"><span class="local-mark" aria-hidden="true">◈</span><span><b data-i18n="rail.localOnly">Local only</b><small data-i18n="dictionary.localNote">Glossary stays with the project</small></span></div></div>
+        </div>
 
-          <section id="settings-service" class="settings-panel panel" role="tabpanel" aria-labelledby="tab-service" data-tab-panel="service">
-            <div class="panel-heading compact"><div><p class="section-kicker" data-i18n="service.kicker">Translation service</p><h2 data-i18n="service.title">Provider and model</h2></div></div>
-            <p id="config-summary" class="hint" data-i18n="service.summary.loading">No service loaded — click Load current.</p>
-            <div class="config-grid">
-              <label class="field"><span data-i18n="service.provider">Provider</span><select id="config-provider" aria-label="Provider" data-i18n-aria-label="service.provider"><option value="" data-i18n="service.provider.none">Not configured</option><option value="openai" data-i18n="service.provider.openai">OpenAI</option><option value="compatible" data-i18n="service.provider.compatible">Compatible endpoint</option><option value="mock" data-i18n="service.provider.mock">Mock / demo</option></select></label>
-              <label class="field"><span data-i18n="service.apiFormat">API format</span><select id="config-api-format" aria-label="API format" data-i18n-aria-label="service.apiFormat"><option value="chat-completions" selected data-i18n="service.apiFormat.chat">Chat Completions (/chat/completions)</option><option value="responses" data-i18n="service.apiFormat.responses">Responses (/responses)</option></select></label>
-              <label class="field field-wide" id="base-url-field"><span data-i18n="service.baseUrl">Base URL</span><input id="config-base-url" type="text" autocomplete="off" placeholder="https://api.example.com/v1" aria-label="Base URL" /></label>
-              <label class="field field-wide"><span data-i18n="service.model">Model</span><div class="model-row"><input id="config-model" type="text" autocomplete="off" placeholder="gpt-4.1-mini" aria-label="Model" /><button id="config-query-models" class="button button-quiet button-small" type="button" data-i18n="service.fetchModels">Fetch models</button></div></label>
+        <div class="rail-context" data-rail="settings">
+          <div class="rail-head"><div class="rail-kicker" data-i18n="settings.device">Device settings</div><div class="rail-title" data-i18n="settings.title">Service and preferences</div><div class="rail-sub" data-i18n="settings.applies">Applies to this computer</div></div>
+          <div class="route-label" data-i18n="settings.sections">Sections</div>
+          <nav class="settings-nav" aria-label="Settings sections">
+            <button class="settings-nav-row is-active" id="tab-service" type="button" aria-selected="true"><span class="settings-icon" aria-hidden="true">◎</span><span data-i18n="tab.service">Service</span></button>
+            <button class="settings-nav-row" id="tab-credentials" type="button" aria-selected="false"><span class="settings-icon" aria-hidden="true">⌘</span><span data-i18n="tab.credentials">Credentials</span></button>
+            <button class="settings-nav-row" id="tab-translation" type="button" aria-selected="false"><span class="settings-icon" aria-hidden="true">≡</span><span data-i18n="tab.translation">Translation</span></button>
+            <button class="settings-nav-row" id="tab-glossary" type="button" aria-selected="false"><span class="settings-icon" aria-hidden="true">▤</span><span data-i18n="tab.glossary">Glossary</span></button>
+          </nav>
+          <div class="rail-bottom">
+            <div class="local-card"><span class="local-mark" aria-hidden="true">◈</span><span><b data-i18n="rail.localOnly">Local only</b><small data-i18n="settings.localNote">Keys never leave this device</small></span></div>
+          </div>
+        </div>
+        <div class="rail-footer"><button id="rail-toggle" class="rail-toggle" type="button" aria-expanded="true"><span id="rail-toggle-icon">«</span></button></div>
+      </aside>
+
+      <main class="workspace" id="workspace">
+        <section class="progress-strip" id="progress" hidden>
+          <div class="progress-strip-head"><span class="progress-kicker" data-i18n="progress.kicker">Running</span><strong data-i18n="progress.title">Translation in progress</strong><span id="progress-text"></span></div>
+          <div class="progress-track" id="progress-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100"><span id="bar-fill"></span></div>
+          <button class="btn small ghost" id="cancel" type="button"><span data-i18n="progress.cancel">Cancel run</span></button>
+        </section>
+
+        <section class="page" id="page-overview">
+          <div class="page-head">
+            <div class="page-head-copy">
+              <div class="eyebrow"><span data-i18n="overview.kicker">Overview</span><span class="eyebrow-sep">/</span><span data-i18n="topnav.workspace">Workspace</span></div>
+              <h1 id="overview-heading" data-i18n="overview.title">Your game at a glance</h1>
+              <p class="page-note" data-i18n="overview.copy">Import a game, inspect its engine and delivery path, then move into the workflow when you are ready.</p>
             </div>
-            <div id="config-model-list" class="model-list" role="listbox" aria-label="Available models" data-i18n-aria-label="service.availableModels" hidden></div>
-            <div class="config-actions"><button id="config-save" class="button button-primary button-small" type="button" data-i18n="service.save">Save service</button><button id="config-clear" class="button button-quiet button-small" type="button" data-i18n="service.clear">Clear service</button><span id="config-state" class="hint"></span><span id="config-model-status" class="hint" role="status" aria-live="polite"></span></div>
-          </section>
+            <div class="page-head-side"><span class="chip green" id="project-state">Waiting for a project</span><span class="chip plain" data-i18n="health.local">Local</span></div>
+          </div>
 
-          <section id="settings-credentials" class="settings-panel panel" role="tabpanel" aria-labelledby="tab-credentials" data-tab-panel="credentials" hidden>
-            <div class="panel-heading compact"><div><p class="section-kicker" data-i18n="credentials.kicker">Credentials</p><h2 data-i18n="credentials.title">API key</h2></div></div>
-            <p class="hint" data-i18n="credentials.hint">The key is stored by the operating system credential store and is never written into the game folder.</p>
-            <div class="key-row"><label class="field-label" for="key-input" data-i18n="credentials.apiKey">API key</label><input id="key-input" type="password" autocomplete="off" placeholder="sk-…" aria-label="API key" /><button id="key-save" class="button button-small" type="button" data-i18n="credentials.remember">Remember</button><button id="key-clear" class="button button-small button-quiet" type="button" data-i18n="credentials.forget">Forget</button></div>
-            <label class="check-row"><input id="key-use" type="checkbox" /> <span data-i18n="credentials.use">Use stored key when translating</span></label>
-            <span id="key-state" class="hint"></span>
-          </section>
+          <div class="banner" id="service-banner" hidden>
+            <div><b data-i18n="service.banner.title">Translation service is not configured</b><span data-i18n="service.banner.copy">Set a provider, API format and model once. Translate will use it without editing config files.</span></div>
+            <button class="btn small" id="service-config" type="button"><span data-i18n="service.banner.action">Configure service</span></button>
+          </div>
 
-          <section id="settings-translation" class="settings-panel panel" role="tabpanel" aria-labelledby="tab-translation" data-tab-panel="translation" hidden>
-            <div class="panel-heading compact"><div><p class="section-kicker" data-i18n="translation.kicker">Translation</p><h2 data-i18n="translation.title">Source language</h2></div></div>
-            <label class="field"><span data-i18n="translation.source">Source language</span><select id="source-lang" aria-label="Source language" data-i18n-aria-label="translation.source"><option value="ja" selected data-i18n="translation.ja">Japanese</option><option value="en" data-i18n="translation.en">English</option></select></label>
-            <p class="hint" data-i18n="translation.hint">The target language is Chinese for every source language in this release.</p>
-          </section>
+          <div class="workspace-grid">
+            <div class="workspace-main">
+              <section class="card project-card" id="project">
+                <div class="card-head">
+                  <div><div class="card-kicker" data-i18n="project.card.kicker">Imported game</div><h2 id="project-card-title">No game imported yet</h2><p class="mono small" id="project-card-line">Choose a folder above, or drop a game folder anywhere on this window.</p></div>
+                  <span class="chip" id="project-card-engine" hidden></span>
+                </div>
+                <div class="project-actions">
+                  <button class="btn" id="pick" type="button"><span data-i18n="pick.button">Choose game folder</span></button>
+                  <button class="btn ghost" id="launch-run" type="button"><span data-i18n="launch.game">Launch game</span></button>
+                  <button class="btn ghost" id="launch-original" type="button"><span data-i18n="launch.original">Launch original</span></button>
+                  <button class="btn ghost" id="launch-translated" type="button"><span data-i18n="launch.translated">Launch translated</span></button>
+                </div>
+              </section>
 
-          <section id="settings-glossary" class="settings-panel panel" role="tabpanel" aria-labelledby="tab-glossary" data-tab-panel="glossary" hidden>
-            <div class="panel-heading compact"><div><p class="section-kicker" data-i18n="glossary.kicker">Glossary</p><h2 data-i18n="glossary.title">Shared terminology</h2></div></div>
-            <p class="hint" data-i18n="glossary.hint">Shared glossaries and project terminology are reserved for a later release. This tab is the place they will live.</p>
-          </section>
+              <section class="card task-card" id="actions">
+                <div class="task-meta"><span class="card-kicker" data-i18n="task.kicker">Current task</span><span class="status-chip" id="task-state">Ready</span></div>
+                <div class="task-body">
+                  <div class="task-copy"><h2 id="task-title">Choose a game folder</h2><p id="task-copy">Start by selecting a game folder or dropping a game exe here.</p>
+                    <div class="task-stats" id="task-stats">
+                      <div class="metric"><b id="stat-translated">—</b><span data-i18n="stat.translated">translated</span></div>
+                      <div class="metric"><b id="stat-pending">—</b><span data-i18n="stat.pending">pending</span></div>
+                      <div class="metric"><b id="stat-total">—</b><span data-i18n="stat.strings">strings</span></div>
+                    </div>
+                  </div>
+                  <div class="task-actions"><button class="btn primary big" id="primary-action" type="button">Choose game folder →</button><button class="btn ghost" id="task-secondary" type="button"><span data-i18n="task.openDictionary">Open dictionary</span></button></div>
+                </div>
+                <div class="delivery-card" id="delivery" hidden>
+                  <div class="delivery-top"><span class="chip teal" id="delivery-tier">L4</span><b id="delivery-title">Delivery layer</b></div>
+                  <p id="delivery-copy"></p>
+                  <p class="delivery-caution" id="delivery-caution" hidden></p>
+                </div>
+              </section>
+
+              <section class="card route-card">
+                <div class="card-head"><div><div class="card-kicker" data-i18n="route.ahead">Route ahead</div><h2 data-i18n="route.title">Three steps to a playable translation</h2></div><button class="btn small ghost" id="nav-workflow" type="button"><span data-i18n="route.viewAll">View all steps</span></button></div>
+                <div class="route-grid">
+                  <article class="route-item" id="route-prepare"><span class="route-number">01</span><div><b data-i18n="stage.prepare">Prepare</b><p data-i18n="route.prepare.copy">Scan the game and extract its text into the local dictionary.</p></div><span class="route-status" id="route-prepare-status">Now</span></article>
+                  <article class="route-item" id="route-translate"><span class="route-number">02</span><div><b data-i18n="stage.translate">Translate</b><p data-i18n="route.translate.copy">Translate pending entries, then run Verify to catch structural problems.</p></div><span class="route-status" id="route-translate-status">Later</span></article>
+                  <article class="route-item" id="route-deliver"><span class="route-number">03</span><div><b data-i18n="stage.deliver">Deliver</b><p data-i18n="route.deliver.copy">Install the delivery layer and launch the game to check the result.</p></div><span class="route-status" id="route-deliver-status">Later</span></article>
+                </div>
+              </section>
+            </div>
+
+            <aside class="workspace-side">
+              <section class="card compass-card">
+                <div class="card-kicker" data-i18n="compass.title">Project Compass</div>
+                <div class="compass-list">
+                  <div class="compass-row"><span data-i18n="health.engine">Engine</span><b id="health-engine">—</b></div>
+                  <div class="compass-row"><span data-i18n="health.strings">Strings</span><b id="health-strings">—</b></div>
+                  <div class="compass-row"><span data-i18n="health.translated">Translated</span><b id="health-translated">—</b></div>
+                  <div class="compass-row"><span data-i18n="health.delivery">Delivery</span><b id="health-delivery">—</b></div>
+                </div>
+              </section>
+              <section class="card last-run-card" id="last-run">
+                <div class="card-kicker" data-i18n="lastRun.kicker">Last run</div>
+                <h3 id="last-run-title">No runs yet</h3>
+                <p id="last-run-detail">Run Scan to inspect your game.</p>
+                <span class="time" id="last-run-time"></span>
+              </section>
+              <section class="card why-card">
+                <div class="card-kicker" data-i18n="compass.why.title">Why this step?</div>
+                <p data-i18n="compass.why.copy">The current task only becomes available when the previous layer is verified. That keeps the game files and the dictionary consistent.</p>
+              </section>
+              <section class="card help-card">
+                <div class="card-kicker" data-i18n="compass.help.title">Need a hand?</div>
+                <button class="link-row" type="button"><span data-i18n="compass.help.quick">Quick start</span><span>↗</span></button>
+                <button class="link-row" type="button"><span data-i18n="compass.help.troubleshoot">Troubleshooting</span><span>↗</span></button>
+                <button class="link-row" type="button" id="help-open-log"><span data-i18n="compass.help.log">Open log file</span><span>↗</span></button>
+              </section>
+            </aside>
+          </div>
+        </section>
+
+        <section class="page" id="page-workflow">
+          <div class="page-head">
+            <div class="page-head-copy"><div class="eyebrow" data-i18n="workflow.kicker">Workflow</div><h1 id="workflow-heading" data-i18n="workflow.title">Prepare, translate, deliver</h1><p class="page-note" data-i18n="workflow.copy">One guided sequence from the game files to a playable translation layer. Every command writes to the local dictionary.</p></div>
+            <div class="page-head-side"><button class="btn" id="workflow-launch" type="button"><span data-i18n="launch.game">Launch game</span></button></div>
+          </div>
+          <div class="stage-band" aria-label="Workflow stages">
+            <div class="stage-card" id="stage-prepare"><span class="stage-index">01</span><div><b data-i18n="stage.prepare">Prepare</b><small data-i18n="stage.prepare.note">Scan and extract</small></div><span class="stage-status" id="stage-prepare-status">Now</span></div>
+            <div class="stage-card" id="stage-translate"><span class="stage-index">02</span><div><b data-i18n="stage.translate">Translate</b><small data-i18n="stage.translate.note">Translate and verify</small></div><span class="stage-status" id="stage-translate-status">Later</span></div>
+            <div class="stage-card" id="stage-deliver"><span class="stage-index">03</span><div><b data-i18n="stage.deliver">Deliver</b><small data-i18n="stage.deliver.note">Install and launch</small></div><span class="stage-status" id="stage-deliver-status">Later</span></div>
+          </div>
+          <div class="workflow-grid">
+            <section class="card command-group"><div class="card-head"><div><div class="card-kicker" data-i18n="group.prepare">Prepare</div><h2 data-i18n="group.prepare.note">Understand the game</h2></div></div><div class="command-list"><button class="command-row" data-cmd="scan" type="button"><span data-i18n="cmd.scan">Scan</span><small data-i18n="cmd.scan.note">Map engine and files</small></button><button class="command-row" data-cmd="extract" type="button"><span data-i18n="cmd.extract">Extract</span><small data-i18n="cmd.extract.note">Collect strings into the dictionary</small></button><button class="command-row" data-cmd="status" type="button"><span data-i18n="cmd.status">Status</span><small data-i18n="cmd.status.note">See translation progress</small></button></div></section>
+            <section class="card command-group"><div class="card-head"><div><div class="card-kicker" data-i18n="group.translate">Translate</div><h2 data-i18n="group.translate.note">Do the language work</h2></div></div><div class="command-list"><button class="command-row" data-cmd="translate" type="button"><span data-i18n="cmd.translate">Translate</span><small data-i18n="cmd.translate.note">Run the configured provider</small></button><button class="command-row" data-cmd="verify" type="button"><span data-i18n="cmd.verify">Verify</span><small data-i18n="cmd.verify.note">Check control codes and quality</small></button></div></section>
+            <section class="card command-group"><div class="card-head"><div><div class="card-kicker" data-i18n="group.deliver">Deliver</div><h2 data-i18n="group.deliver.note">Put it back in the game</h2></div></div><div class="command-list"><button class="command-row" data-cmd="install" type="button"><span data-i18n="cmd.install">Install</span><small data-i18n="cmd.install.note">Write the delivery layer</small></button><button class="command-row" data-cmd="uninstall" type="button"><span data-i18n="cmd.uninstall">Uninstall</span><small data-i18n="cmd.uninstall.note">Remove only the delivery layer</small></button></div></section>
+          </div>
+          <section class="card utility-card"><div class="card-kicker" data-i18n="utility.advanced">Advanced</div><div class="utility-row"><button class="btn small ghost" data-cmd="doctor" type="button" data-i18n="cmd.doctor">Doctor</button><button class="btn small ghost" data-cmd="speaker" type="button" data-i18n="cmd.speaker">Speaker fix</button><button class="btn small ghost" data-cmd="terms" type="button" data-i18n="cmd.terms">Mine terms</button><button class="btn small ghost" data-cmd="export" type="button" data-i18n="cmd.export.button">Export JSON</button></div></section>
+        </section>
+
+        <section class="page" id="page-dictionary">
+          <div class="page-head">
+            <div class="page-head-copy"><div class="eyebrow" data-i18n="dictionary.kicker">Dictionary</div><h1 id="dictionary-heading" data-i18n="dictionary.title">Edit the game text</h1><p class="page-note" data-i18n="dictionary.copy">Review pending entries one at a time, or import a table produced by another tool.</p></div>
+            <div class="page-head-side"><button class="btn" id="dict-load" type="button"><span data-i18n="dictionary.load">Load dictionary</span></button></div>
+          </div>
+          <div class="dict-stats">
+            <div class="stat-card"><span class="stat-label" data-i18n="dictionary.stats.all">All terms</span><b class="stat-value" id="dict-stat-total">—</b></div>
+            <div class="stat-card"><span class="stat-label" data-i18n="dictionary.stats.pending">Needs review</span><b class="stat-value warn" id="dict-stat-pending">—</b></div>
+            <div class="stat-card"><span class="stat-label" data-i18n="dictionary.stats.translated">Translated</span><b class="stat-value" id="dict-stat-translated">—</b></div>
+            <div class="stat-card"><span class="stat-label" data-i18n="dictionary.stats.project">Project</span><b class="stat-value small" id="dict-stat-project">—</b></div>
+          </div>
+          <p class="dict-summary" id="dict-summary">Load the dictionary to review pending entries.</p>
+          <div class="dict-body">
+            <div class="dict-main">
+              <div class="dict-toolbar">
+                <label class="search-field"><span aria-hidden="true">⌕</span><input id="dict-search" type="search" placeholder="Search terms or context"></label>
+                <div class="filter-group"><button class="filter-btn is-active" id="dict-filter-all-2" type="button"><span data-i18n="dictionary.collection.all">All terms</span></button><button class="filter-btn" id="dict-filter-pending-2" type="button"><span data-i18n="dictionary.collection.review">Needs review</span></button></div>
+                <div class="toolbar-spacer"></div>
+                <button class="btn small ghost" data-cmd="export" type="button"><span data-i18n="dictionary.export">Export</span></button>
+              </div>
+              <div class="table-card">
+                <div class="table-head"><span></span><span data-i18n="dictionary.table.source">Source</span><span data-i18n="dictionary.table.target">Target</span><span data-i18n="dictionary.table.context">Context</span><span data-i18n="dictionary.table.status">Status</span></div>
+                <div class="table-body" id="dict-table-body"></div>
+                <div class="dict-empty" id="dict-empty" hidden><div class="empty-mark">◇</div><b data-i18n="dictionary.empty.title">No terms to show</b><p data-i18n="dictionary.empty.copy">Load the dictionary or run Extract first. Imported tables appear here too.</p></div>
+                <div class="table-foot"><span id="dict-count">—</span></div>
+              </div>
+            </div>
+            <aside class="detail-panel" id="dict-detail">
+              <div class="detail-head"><span data-i18n="dictionary.detail.selected">Selected term</span></div>
+              <div class="detail-body">
+                <div class="term-head"><div class="term-source" id="dict-selected-source">—</div><div class="term-target" id="dict-selected-target">—</div><div class="term-meta" id="dict-selected-meta"></div></div>
+                <label class="field"><span data-i18n="dictionary.pending">Pending entry</span><select id="dict-key" class="native-select" hidden></select></label>
+                <label class="field"><span data-i18n="dictionary.translation">Translation</span><textarea id="dict-text" rows="4" hidden></textarea></label>
+                <button class="btn primary" id="dict-save" type="button" hidden><span data-i18n="dictionary.save">Save entry</span></button>
+              </div>
+            </aside>
+          </div>
+        </section>
+
+        <section class="page" id="page-settings">
+          <div class="page-head">
+            <div class="page-head-copy"><div class="eyebrow" data-i18n="settings.kicker">Settings</div><h1 id="settings-heading" data-i18n="settings.title">Service and preferences</h1><p class="page-note" data-i18n="settings.copy">Connection details stay in your local config. API keys are stored separately with the operating system credential store.</p></div>
+            <div class="page-head-side"><button class="btn ghost" id="config-load" data-cmd="config" type="button"><span data-i18n="settings.load">Load current</span></button></div>
+          </div>
+          <div class="settings-body">
+            <div class="settings-main">
+              <section class="card settings-card" id="settings-service">
+                <div class="card-head"><div><div class="card-kicker" data-i18n="service.kicker">Translation service</div><h2 data-i18n="service.title">Provider and model</h2><p class="small" data-i18n="settings.service.copy">The model that turns source lines into your target language.</p></div><span class="chip teal" data-i18n="settings.openaiCompatible">OpenAI compatible</span></div>
+                <div class="form-grid">
+                  <label class="form-field"><span data-i18n="service.provider">Provider</span><select id="config-provider"><option value="" data-i18n="service.provider.none">Not configured</option><option value="openai" data-i18n="service.provider.openai">OpenAI</option><option value="compatible" data-i18n="service.provider.compatible">Compatible endpoint</option><option value="mock" data-i18n="service.provider.mock">Mock / demo</option></select><small data-i18n="settings.providerHelp">Works with local and hosted OpenAI-compatible APIs.</small></label>
+                  <label class="form-field"><span data-i18n="service.apiFormat">API format</span><select id="config-api-format"><option value="chat-completions" data-i18n="service.apiFormat.chat">Chat Completions (/chat/completions)</option><option value="responses" data-i18n="service.apiFormat.responses">Responses (/responses)</option></select><small data-i18n="settings.formatHelp">Use Responses only when the provider recommends it.</small></label>
+                  <label class="form-field full"><span data-i18n="service.baseUrl">Base URL</span><input id="config-base-url" type="url" placeholder="http://127.0.0.1:11434/v1"><small data-i18n="settings.baseUrlHelp">Required for local services. Requests are sent from this machine only.</small></label>
+                  <label class="form-field"><span data-i18n="service.model">Model</span><span class="input-with-action"><input id="config-model" type="text" placeholder="model name"><button class="inline-action" id="config-query-models" type="button"><span data-i18n="service.fetchModels">Fetch models</span></button></span><small id="config-model-status"></small><div class="model-list" id="config-model-list" hidden></div></label>
+                </div>
+                <div class="form-actions"><button class="btn primary" id="config-save" type="button"><span data-i18n="service.save">Save service</span></button><button class="btn" id="config-test" type="button"><span data-i18n="settings.test">Test connection</span></button><button class="btn ghost" id="config-clear" type="button"><span data-i18n="service.clear">Clear service</span></button></div>
+                <p class="state-line" id="config-state"></p>
+              </section>
+
+              <section class="card settings-card" id="settings-credentials">
+                <div class="card-head"><div><div class="card-kicker" data-i18n="credentials.kicker">Credentials</div><h2 data-i18n="credentials.title">API key</h2></div></div>
+                <p class="small" data-i18n="credentials.hint">The key is stored by the operating system credential store and is never written into the game folder.</p>
+                <div class="form-grid"><label class="form-field"><span data-i18n="credentials.apiKey">API key</span><input id="key-input" type="password" autocomplete="off"></label><label class="form-field"><span data-i18n="credentials.remember">Remember</span><span class="check-row"><input id="key-use" type="checkbox"><span data-i18n="credentials.use">Use stored key when translating</span></span></label></div>
+                <div class="form-actions"><button class="btn" id="key-save" type="button"><span data-i18n="credentials.remember">Remember</span></button><button class="btn ghost" id="key-clear" type="button"><span data-i18n="credentials.forget">Forget</span></button></div>
+                <p class="state-line" id="key-state"></p>
+              </section>
+
+              <section class="card settings-card" id="settings-translation">
+                <div class="card-head"><div><div class="card-kicker" data-i18n="translation.kicker">Translation</div><h2 data-i18n="translation.title">Source language</h2></div></div>
+                <div class="form-grid"><label class="form-field"><span data-i18n="translation.source">Source language</span><select id="source-lang"><option value="ja" data-i18n="translation.ja">Japanese</option><option value="en" data-i18n="translation.en">English</option></select><small data-i18n="translation.hint">The target language is Chinese for every source language in this release.</small></label><label class="form-field"><span data-i18n="settings.language">Interface language</span><select id="ui-language"><option value="en" data-i18n="language.en">English</option><option value="zh" data-i18n="language.zh">中文</option></select></label></div>
+              </section>
+
+              <section class="card settings-card" id="settings-glossary">
+                <div class="card-head"><div><div class="card-kicker" data-i18n="glossary.kicker">Glossary</div><h2 data-i18n="glossary.title">Shared terminology</h2></div></div>
+                <p class="small" data-i18n="glossary.hint">Shared glossaries and project terminology are reserved for a later release. This tab is the place they will live.</p>
+              </section>
+            </div>
+            <aside class="settings-side">
+              <section class="card status-card">
+                <div class="status-head"><span class="status-dot" id="settings-status-dot" aria-hidden="true"></span><b id="settings-status">Not configured</b></div>
+                <p class="small" id="settings-status-copy">Set a provider and model to start translating.</p>
+                <div class="status-list"><div class="status-row"><span data-i18n="settings.status.provider">Provider</span><b id="settings-status-provider">—</b></div><div class="status-row"><span data-i18n="settings.status.endpoint">Endpoint</span><b id="settings-status-endpoint">—</b></div><div class="status-row"><span data-i18n="settings.status.lastChecked">Last checked</span><b id="settings-status-checked">—</b></div><div class="status-row"><span data-i18n="settings.status.roundTrip">Round trip</span><b id="settings-status-roundtrip">—</b></div></div>
+                <button class="btn" id="settings-test" type="button"><span data-i18n="settings.test">Test connection</span></button>
+                <div class="config-summary" id="config-summary">No service loaded — click Load current.</div>
+              </section>
+              <section class="card security-card"><div class="card-kicker" data-i18n="settings.security.title">Credentials</div><p data-i18n="settings.security.copy">API keys are protected by Windows Credential Manager and never enter the project folder or a log file.</p><button class="link-row" type="button"><span data-i18n="settings.manageCredentials">Manage credentials</span><span>→</span></button></section>
+              <section class="card help-card"><div class="card-kicker" data-i18n="compass.help.title">Need a hand?</div><button class="link-row" type="button"><span data-i18n="settings.help.provider">Provider setup guide</span><span>↗</span></button><button class="link-row" type="button"><span data-i18n="settings.help.test">Test a connection</span><span>↗</span></button><button class="link-row" type="button"><span data-i18n="settings.help.log">Open log file</span><span>↗</span></button></section>
+            </aside>
+          </div>
         </section>
       </main>
-
-      <button id="log-toggle" class="log-toggle" type="button" aria-expanded="false" aria-controls="log-dock"><span class="log-dot" aria-hidden="true"></span><span data-i18n="log.toggle">Log</span><span id="log-count" class="log-count"></span></button>
-      <div id="log-backdrop" class="log-backdrop" hidden></div>
-      <section id="log-dock" class="log-dock" role="dialog" aria-modal="true" aria-label="Program log" data-i18n-aria-label="log.aria" hidden>
-        <div class="log-dock-head"><div><p class="section-kicker" data-i18n="log.kicker">Diagnostics</p><strong data-i18n="log.title">Program log</strong></div><div class="log-dock-actions"><button id="log-refresh" class="utility utility-small" type="button" data-i18n="log.refresh">Refresh</button><button id="log-open" class="utility utility-small" type="button" data-i18n="log.open">Open file…</button><button id="log-close" class="utility utility-small" type="button" data-i18n="log.close">Close</button></div></div>
-        <p id="log-summary" class="hint" data-i18n="log.summary">Detailed command output is written to the log file.</p>
-        <div id="log-lines" class="log-lines" role="log" aria-live="polite"></div>
-      </section>
     </div>
-  </div>
 
-  <div id="toasts" class="toast-stack" role="region" aria-label="Notifications" data-i18n-aria-label="toast.aria" aria-live="polite"></div>
-  <div class="drop-overlay" aria-hidden="true"><div class="drop-card"><span data-i18n="drop.line">Drop a game folder or game exe</span><strong data-i18n="drop.strong">to scan it</strong></div></div>
+    <div class="log-backdrop" id="log-backdrop" hidden></div>
+    <aside class="log-dock" id="log-dock" hidden aria-label="Program log">
+      <div class="log-head"><div><span class="card-kicker" data-i18n="log.kicker">Diagnostics</span><b data-i18n="log.title">Program log</b></div><div class="log-actions"><span id="log-count" class="log-count"></span><button class="btn small ghost" id="log-refresh" type="button"><span data-i18n="log.refresh">Refresh</span></button><button class="btn small ghost" id="log-open" type="button"><span data-i18n="log.open">Open file…</span></button><button class="btn small ghost" id="log-close" type="button"><span data-i18n="log.close">Close</span></button></div></div>
+      <p class="log-summary" id="log-summary">Detailed command output is written to the log file.</p>
+      <div class="log-lines" id="log-lines"></div>
+    </aside>
+
+    <div class="toast-stack" id="toasts" aria-live="polite"></div>
+    <div class="drop-overlay" aria-hidden="true"><div><b data-i18n="drop.line">Drop a game folder or game exe</b><span data-i18n="drop.strong">to scan it</span></div></div>
+  </div>
   <script src="i18n.js"></script>
   <script src="delivery.js"></script>
   <script src="recent.js"></script>

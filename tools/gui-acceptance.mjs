@@ -201,7 +201,7 @@ async function clickCommand(cdp, logFile, selector, command, timeout) {
 }
 
 async function capture(cdp, file) {
-  await cdp.evaluate('(() => { const stack = document.getElementById("toasts"); if (stack) stack.replaceChildren(); const pages = document.querySelector(".pages"); if (pages) pages.scrollTop = 0; window.scrollTo(0, 0); return true; })()');
+  await cdp.evaluate('(() => { const stack = document.getElementById("toasts"); if (stack) stack.replaceChildren(); const pages = document.querySelector(".pages"); if (pages) pages.scrollTop = 0; const workspace = document.querySelector(".workspace"); if (workspace) workspace.scrollTop = 0; window.scrollTo(0, 0); return true; })()');
   const result = await cdp.send("Page.captureScreenshot", { format: "png" });
   fs.writeFileSync(file, Buffer.from(result.data, "base64"));
   return file;
@@ -285,7 +285,10 @@ function checkUninstalled(chain, dir, envelope, originalPlugins, originalArchive
 }
 
 async function runChain(cdp, chain, dir, logFile, artifacts, timeout) {
+  await clickSelector(cdp, "#nav-overview");
+  await waitFor(cdp, 'document.getElementById("page-overview").hidden === false', timeout, "overview before workflow");
   await clickSelector(cdp, "#nav-workflow");
+  await waitFor(cdp, 'document.getElementById("page-workflow").hidden === false', timeout, "workflow page");
   await cdp.evaluate("currentDir = " + JSON.stringify(dir) + "; String(currentDir)");
   await cdp.evaluate('document.getElementById("source-lang").value = ' + JSON.stringify(chain.sourceLang) + '; document.getElementById("source-lang").value');
   const originalPlugins = chain.runtime === "plugin"
@@ -370,8 +373,8 @@ async function setLanguage(cdp, lang, timeout) {
 async function checkLanguage(cdp, artifacts, timeout) {
   const initial = await cdp.evaluate('document.documentElement.lang');
   await setLanguage(cdp, "zh", timeout);
-  await waitFor(cdp, 'document.querySelector("[data-i18n=\'nav.overview\']").textContent === "总览"', timeout, "Chinese nav");
-  const nav = await cdp.evaluate('document.querySelector("[data-i18n=\'nav.overview\']").textContent');
+  await waitFor(cdp, 'document.querySelector("[data-i18n=\'topnav.workspace\']").textContent === "工作区"', timeout, "Chinese nav");
+  const nav = await cdp.evaluate('document.querySelector("[data-i18n=\'topnav.workspace\']").textContent');
   const stages = await readStages(cdp);
   if (!/完成|当前|下一步|稍后/.test(stages)) throw new Error("Chinese stage band is " + JSON.stringify(stages));
   const shot = await capture(cdp, path.join(artifacts, "language-zh.png"));
@@ -379,15 +382,17 @@ async function checkLanguage(cdp, artifacts, timeout) {
   return { initial, chineseNav: nav, chineseStages: stages, screenshot: shot };
 }
 
-async function checkPages(cdp, timeout) {
+async function checkPages(cdp, artifacts, timeout) {
   const order = ["overview", "workflow", "dictionary", "settings", "overview"];
   const seen = [];
+  const screenshots = {};
   for (const page of order) {
     await clickSelector(cdp, "#nav-" + page);
     await waitFor(cdp, 'document.getElementById("page-' + page + '").hidden === false', timeout, "page " + page);
     seen.push(page);
+    if (!screenshots[page]) screenshots[page] = await capture(cdp, path.join(artifacts, "page-" + page + ".png"));
   }
-  return seen;
+  return { order: seen, screenshots };
 }
 
 async function checkRailCollapse(cdp, artifacts, timeout) {
@@ -512,7 +517,9 @@ async function main() {
     summary.overviewScreenshot = await capture(cdp, path.join(shots, "overview.png"));
     summary.stageInitial = await readStages(cdp);
     if (summary.stageInitial !== "Now|Later|Later") throw new Error("initial stage band is " + JSON.stringify(summary.stageInitial) + ", expected Now|Later|Later");
-    summary.pages = await checkPages(cdp, options.timeout);
+    const pageCheck = await checkPages(cdp, shots, options.timeout);
+    summary.pages = pageCheck.order;
+    summary.pageShots = pageCheck.screenshots;
     summary.rail = await checkRailCollapse(cdp, shots, options.timeout);
     summary.config = await checkConfigForm(cdp, logFile, shots, options.timeout);
     await sleep(4500);

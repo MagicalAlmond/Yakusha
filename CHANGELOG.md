@@ -6,6 +6,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-11-29
+
+### Added
+
+- The desktop window now follows the COMPASS layout: a 72px top bar with Workspace / Dictionary / Settings destinations, a 248px contextual rail that changes with each page, and a 76px collapsed icon rail. Workspace is a single-step task card with a progress ring, a Route ahead card, and Project Compass / Last run / Why this step / Need a hand on the right.
+- Dictionary is now a working table workspace: four statistic cards, term search, All terms / Needs review filters, a 40px table with source / target / context / status columns, and a right-hand detail panel. The existing dict-key / dict-text / dict-save editor remains as the pending-entry path.
+- Settings is a dedicated page with the Service form on the left and a live Service status card on the right. Provider, API format, Base URL and Model feed the status card; Test connection performs one real read-only gui:list-models request and reports Provider, Endpoint, Last checked and Round trip.
+- The page switch now resets the workspace scroll position, so opening Dictionary or Settings always starts at the page heading. tools/gui-acceptance.mjs captures every page and reports the page shots alongside the existing chain evidence.
+
+### Changed
+
+- Navigation moved from a four-item rail to the top bar (Workspace / Dictionary / Settings). Workflow remains the full Prepare, Translate, Deliver command page, reached from Route ahead and View all steps; the old #nav-workflow route stays available for the renderer contract.
+
+### Unchanged
+
+- The JSON envelope, exit codes, command table, error codes and every existing payload key are untouched. No new dependency. 1004 pass.
+
 ## [1.4.1] - 2026-11-19
 
 ### Fixed
@@ -1205,7 +1222,8 @@ First stable release.
 - Batch, concurrency and save controls (`--batch-size`, `--char-budget`, `--concurrency`, `--save-every`) so a long run can be stopped and resumed.
 - Machine-readable output through `--json`, and `install --embed` to write the translations into the plugin file for offline distribution.
 
-[Unreleased]: https://github.com/MagicalAlmond/Yakusha/compare/v1.4.1...HEAD
+[Unreleased]: https://github.com/MagicalAlmond/Yakusha/compare/v1.5.0...HEAD
+[1.5.0]: https://github.com/MagicalAlmond/Yakusha/compare/v1.4.1...v1.5.0
 [1.4.1]: https://github.com/MagicalAlmond/Yakusha/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/MagicalAlmond/Yakusha/compare/v1.3.1...v1.4.0
 [1.3.1]: https://github.com/MagicalAlmond/Yakusha/compare/v1.3.0...v1.3.1

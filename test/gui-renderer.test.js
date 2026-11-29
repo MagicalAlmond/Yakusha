@@ -33,7 +33,17 @@ const IDS = [
   "workflow-launch", "tab-service", "tab-credentials", "tab-translation", "tab-glossary",
   "settings-service", "settings-credentials", "settings-translation", "settings-glossary",
   "rail-toggle", "rail-toggle-icon", "ui-language",
+  "rail-project-state", "rail-progress-fill", "route-prepare", "route-translate", "route-deliver",
+  "route-prepare-status", "route-translate-status", "route-deliver-status",
+  "dict-stat-total", "dict-stat-pending", "dict-stat-translated", "dict-stat-project",
+  "dict-search", "dict-filter-all", "dict-filter-pending", "dict-filter-all-2", "dict-filter-pending-2",
+  "dict-table-body", "dict-empty", "dict-count", "dict-detail", "dict-selected-source",
+  "dict-selected-target", "dict-selected-meta", "dict-count-all", "dict-count-pending",
+  "settings-status-dot", "settings-status", "settings-status-copy", "settings-status-provider",
+  "settings-status-endpoint", "settings-status-checked", "settings-status-roundtrip",
+  "config-test", "settings-test",
   "log-toggle", "log-dock", "log-backdrop", "log-refresh", "log-close", "log-lines", "log-count",
+  "workspace",
 ];
 const COMMANDS = ["scan", "extract", "status", "translate", "verify", "install",
   "uninstall", "export", "speaker", "terms", "doctor", "config"];

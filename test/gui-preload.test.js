@@ -43,7 +43,10 @@ test("gui-preload: the command list matches the handlers allowlist", () => {
 test("gui-preload: every button in index.html drives a command the bridge exposes", () => {
   const html = fs.readFileSync(new URL("../gui/renderer/index.html", import.meta.url), "utf8");
   const buttons = [...html.matchAll(/data-cmd="([a-z-]+)"/g)].map((m) => m[1]);
-  assert.equal(buttons.length, 12);
+  // The same command may appear on more than one surface (rail, page header,
+  // advanced row); what matters is that every rendered control names a command
+  // the bridge exposes and that the workbench still carries its 12 commands.
+  assert.equal(new Set(buttons).size, 12);
   for (const command of buttons) {
     assert.ok(api.commands.includes(command), "button drives an exposed command: " + command);
   }
