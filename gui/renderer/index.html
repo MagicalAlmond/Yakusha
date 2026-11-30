@@ -77,11 +77,8 @@
           <nav class="rail-collections" aria-label="Dictionary collections">
             <button class="collection-row is-active" id="dict-filter-all" type="button"><span data-i18n="dictionary.collection.all">All terms</span><span class="collection-count" id="dict-count-all">—</span></button>
             <button class="collection-row" id="dict-filter-pending" type="button"><span data-i18n="dictionary.collection.review">Needs review</span><span class="collection-count" id="dict-count-pending">—</span></button>
-            <span class="collection-row muted"><span data-i18n="dictionary.collection.locked">Locked</span><span class="collection-count">—</span></span>
-            <span class="collection-row muted"><span data-i18n="dictionary.collection.characters">Characters</span><span class="collection-count">—</span></span>
-            <span class="collection-row muted"><span data-i18n="dictionary.collection.locations">Locations</span><span class="collection-count">—</span></span>
-            <span class="collection-row muted"><span data-i18n="dictionary.collection.items">Items</span><span class="collection-count">—</span></span>
-            <span class="collection-row muted"><span data-i18n="dictionary.collection.ui">UI</span><span class="collection-count">—</span></span>
+            <button class="collection-row" id="dict-filter-translated" type="button"><span data-i18n="dictionary.collection.translated">Translated</span><span class="collection-count" id="dict-count-translated">—</span></button>
+            <button class="collection-row" id="dict-filter-flagged" type="button"><span data-i18n="dictionary.collection.flagged">Flagged</span><span class="collection-count" id="dict-count-flagged">—</span></button>
           </nav>
           <div class="rail-actions">
             <button class="rail-action" id="import-run" type="button"><span data-i18n="dictionary.import">Import</span></button>
@@ -229,32 +226,41 @@
             <div class="stat-card"><span class="stat-label" data-i18n="dictionary.stats.all">All terms</span><b class="stat-value" id="dict-stat-total">—</b></div>
             <div class="stat-card"><span class="stat-label" data-i18n="dictionary.stats.pending">Needs review</span><b class="stat-value warn" id="dict-stat-pending">—</b></div>
             <div class="stat-card"><span class="stat-label" data-i18n="dictionary.stats.translated">Translated</span><b class="stat-value" id="dict-stat-translated">—</b></div>
-            <div class="stat-card"><span class="stat-label" data-i18n="dictionary.stats.project">Project</span><b class="stat-value small" id="dict-stat-project">—</b></div>
+            <div class="stat-card"><span class="stat-label" data-i18n="dictionary.stats.flagged">Flagged</span><b class="stat-value warn" id="dict-stat-flagged">—</b></div>
           </div>
           <p class="dict-summary" id="dict-summary">Load the dictionary to review pending entries.</p>
           <div class="dict-body">
             <div class="dict-main">
               <div class="dict-toolbar">
                 <label class="search-field"><span aria-hidden="true">⌕</span><input id="dict-search" type="search" placeholder="Search terms or context"></label>
-                <div class="filter-group"><button class="filter-btn is-active" id="dict-filter-all-2" type="button"><span data-i18n="dictionary.collection.all">All terms</span></button><button class="filter-btn" id="dict-filter-pending-2" type="button"><span data-i18n="dictionary.collection.review">Needs review</span></button></div>
+                <div class="filter-group"><button class="filter-btn is-active" id="dict-filter-all-2" type="button"><span data-i18n="dictionary.collection.all">All terms</span></button><button class="filter-btn" id="dict-filter-pending-2" type="button"><span data-i18n="dictionary.collection.review">Needs review</span></button><button class="filter-btn" id="dict-filter-translated-2" type="button"><span data-i18n="dictionary.collection.translated">Translated</span></button><button class="filter-btn" id="dict-filter-flagged-2" type="button"><span data-i18n="dictionary.collection.flagged">Flagged</span></button></div>
                 <div class="toolbar-spacer"></div>
+                <label class="inline-field"><span data-i18n="dictionary.import.strategy">Import mode</span><select id="import-strategy" class="native-select"><option value="only-empty" data-i18n="dictionary.import.onlyEmpty">Fill empty only</option><option value="overwrite" data-i18n="dictionary.import.overwrite">Overwrite existing</option></select></label>
+                <button class="btn small ghost" id="import-run" type="button"><span data-i18n="dictionary.import">Import</span></button>
                 <button class="btn small ghost" data-cmd="export" type="button"><span data-i18n="dictionary.export">Export</span></button>
               </div>
               <div class="table-card">
-                <div class="table-head"><span></span><span data-i18n="dictionary.table.source">Source</span><span data-i18n="dictionary.table.target">Target</span><span data-i18n="dictionary.table.context">Context</span><span data-i18n="dictionary.table.status">Status</span></div>
+                <div class="table-head"><input id="dict-select-all" type="checkbox" aria-label="Select all visible terms"><span data-i18n="dictionary.table.source">Source</span><span data-i18n="dictionary.table.target">Target</span><span data-i18n="dictionary.table.context">Context</span><span data-i18n="dictionary.table.status">Status</span></div>
                 <div class="table-body" id="dict-table-body"></div>
                 <div class="dict-empty" id="dict-empty" hidden><div class="empty-mark">◇</div><b data-i18n="dictionary.empty.title">No terms to show</b><p data-i18n="dictionary.empty.copy">Load the dictionary or run Extract first. Imported tables appear here too.</p></div>
-                <div class="table-foot"><span id="dict-count">—</span></div>
+                <div class="table-foot"><span id="dict-count">—</span><span class="table-foot-actions"><span id="dict-bulk-state" class="muted-note"></span><button class="btn small ghost" id="dict-bulk-clear" type="button" disabled><span data-i18n="dictionary.bulk.clear">Clear selected</span></button></span></div>
               </div>
             </div>
-            <aside class="detail-panel" id="dict-detail">
-              <div class="detail-head"><span data-i18n="dictionary.detail.selected">Selected term</span></div>
-              <div class="detail-body">
-                <div class="term-head"><div class="term-source" id="dict-selected-source">—</div><div class="term-target" id="dict-selected-target">—</div><div class="term-meta" id="dict-selected-meta"></div></div>
-                <label class="field"><span data-i18n="dictionary.pending">Pending entry</span><select id="dict-key" class="native-select" hidden></select></label>
-                <label class="field"><span data-i18n="dictionary.translation">Translation</span><textarea id="dict-text" rows="4" hidden></textarea></label>
-                <button class="btn primary" id="dict-save" type="button" hidden><span data-i18n="dictionary.save">Save entry</span></button>
+            <aside class="dict-side">
+              <div class="detail-panel" id="dict-detail">
+                <div class="detail-head"><span data-i18n="dictionary.detail.selected">Selected term</span></div>
+                <div class="detail-body">
+                  <div class="term-head"><div class="term-source" id="dict-selected-source">—</div><div class="term-target" id="dict-selected-target">—</div><div class="term-meta" id="dict-selected-meta"></div></div>
+                  <label class="field" id="dict-key-field" hidden><span data-i18n="dictionary.pending">Pending entry</span><select id="dict-key" class="native-select" hidden></select></label>
+                  <label class="field"><span data-i18n="dictionary.translation">Translation</span><textarea id="dict-text" rows="4" placeholder="Write the translation for this term"></textarea></label>
+                  <div class="detail-actions"><button class="btn primary" id="dict-save" type="button"><span data-i18n="dictionary.save">Save entry</span></button><button class="btn ghost" id="dict-clear" type="button"><span data-i18n="dictionary.clear">Clear translation</span></button></div>
+                </div>
               </div>
+              <section class="card problems-card" id="verify-panel" hidden>
+                <div class="card-head"><div><div class="card-kicker" data-i18n="dictionary.problems.kicker">Quality</div><h2 data-i18n="dictionary.problems.title">Verify problems</h2></div><span class="chip" id="verify-summary"></span></div>
+                <div class="problem-list" id="verify-problems"></div>
+                <p class="small" id="verify-empty" data-i18n="dictionary.problems.none">Run Verify to collect problems here.</p>
+              </section>
             </aside>
           </div>
         </section>
@@ -292,15 +298,35 @@
               </section>
 
               <section class="card settings-card" id="settings-glossary">
-                <div class="card-head"><div><div class="card-kicker" data-i18n="glossary.kicker">Glossary</div><h2 data-i18n="glossary.title">Shared terminology</h2></div></div>
-                <p class="small" data-i18n="glossary.hint">Shared glossaries and project terminology are reserved for a later release. This tab is the place they will live.</p>
+                <div class="card-head"><div><div class="card-kicker" data-i18n="glossary.kicker">Glossary</div><h2 data-i18n="glossary.title">Shared terminology</h2><p class="small" data-i18n="glossary.hint">Keep names and fixed terms consistent. Exact matches are written without calling the model.</p></div><span class="chip teal" id="glossary-count">0 terms</span></div>
+                <div class="glossary-file-row"><span class="small" data-i18n="glossary.file">Project glossary</span><code id="glossary-file">yakusha/glossary.json</code></div>
+                <div class="glossary-toolbar">
+                  <label class="search-field"><span aria-hidden="true">⌕</span><input id="glossary-search" type="search" placeholder="Search terms"></label>
+                  <button class="btn small ghost" id="glossary-reload" type="button"><span data-i18n="glossary.reload">Reload</span></button>
+                  <button class="btn small ghost" id="glossary-generate" type="button"><span data-i18n="glossary.generate">Mine from dictionary</span></button>
+                  <button class="btn small ghost" id="glossary-import" type="button"><span data-i18n="glossary.import">Import glossary</span></button>
+                  <button class="btn small ghost" id="glossary-export" type="button"><span data-i18n="glossary.export">Export glossary</span></button>
+                </div>
+                <div class="glossary-add">
+                  <label class="form-field"><span data-i18n="glossary.source">Source term</span><input id="glossary-source" type="text" autocomplete="off"></label>
+                  <label class="form-field"><span data-i18n="glossary.target">Preferred translation</span><input id="glossary-target" type="text" autocomplete="off"></label>
+                  <button class="btn" id="glossary-add" type="button"><span data-i18n="glossary.add">Add term</span></button>
+                </div>
+                <div class="glossary-table">
+                  <div class="glossary-table-head"><span data-i18n="dictionary.table.source">Source</span><span data-i18n="dictionary.table.target">Target</span><span></span></div>
+                  <div class="glossary-table-body" id="glossary-table-body"></div>
+                  <div class="dict-empty" id="glossary-empty" hidden><div class="empty-mark">◇</div><b data-i18n="glossary.empty.title">No glossary terms yet</b><p data-i18n="glossary.empty.copy">Add a term, import a glossary file, or mine terms from the dictionary.</p></div>
+                </div>
+                <div class="form-actions"><button class="btn primary" id="glossary-save" type="button"><span data-i18n="glossary.save">Save glossary</span></button><button class="btn" id="glossary-apply" type="button"><span data-i18n="glossary.apply">Apply to dictionary</span></button><label class="check-row"><input id="glossary-overwrite" type="checkbox"><span data-i18n="glossary.overwrite">Overwrite existing translations</span></label></div>
+                <p class="small" data-i18n="glossary.applyHint">Applying exact matches writes them into the dictionary without calling the model.</p>
+                <p class="state-line" id="glossary-state"></p>
               </section>
             </div>
             <aside class="settings-side">
               <section class="card status-card">
                 <div class="status-head"><span class="status-dot" id="settings-status-dot" aria-hidden="true"></span><b id="settings-status">Not configured</b></div>
                 <p class="small" id="settings-status-copy">Set a provider and model to start translating.</p>
-                <div class="status-list"><div class="status-row"><span data-i18n="settings.status.provider">Provider</span><b id="settings-status-provider">—</b></div><div class="status-row"><span data-i18n="settings.status.endpoint">Endpoint</span><b id="settings-status-endpoint">—</b></div><div class="status-row"><span data-i18n="settings.status.lastChecked">Last checked</span><b id="settings-status-checked">—</b></div><div class="status-row"><span data-i18n="settings.status.roundTrip">Round trip</span><b id="settings-status-roundtrip">—</b></div></div>
+                <div class="status-list"><div class="status-row"><span data-i18n="settings.status.provider">Provider</span><b id="settings-status-provider">—</b></div><div class="status-row"><span data-i18n="settings.status.endpoint">Endpoint</span><b id="settings-status-endpoint">—</b></div><div class="status-row"><span data-i18n="settings.status.lastChecked">Last checked</span><b id="settings-status-checked">—</b></div><div class="status-row"><span data-i18n="settings.status.roundTrip">Round trip</span><b id="settings-status-roundtrip">—</b></div><div class="status-row"><span data-i18n="settings.status.reply">Reply</span><b id="settings-status-reply">—</b></div></div>
                 <button class="btn" id="settings-test" type="button"><span data-i18n="settings.test">Test connection</span></button>
                 <div class="config-summary" id="config-summary">No service loaded — click Load current.</div>
               </section>

@@ -14,6 +14,10 @@ let dictState = null;
 let dictFilter = "all";
 let dictQuery = "";
 let dictSelectedKey = "";
+let dictSelection = new Set();
+let dictProblemKeys = new Set();
+let verifyState = null;
+let glossaryState = { file: "", entries: [], exists: false, query: "" };
 let settingsStatusState = null;
 
 const ui = {
@@ -98,6 +102,7 @@ function setSettingsStatus(kind, extra) {
     kind: kind || "notConfigured",
     checked: extra && extra.checked !== undefined ? extra.checked : previous.checked || "",
     roundTrip: extra && extra.roundTrip !== undefined ? extra.roundTrip : previous.roundTrip || "",
+    reply: extra && extra.reply !== undefined ? extra.reply : previous.reply || "",
   };
   renderSettingsStatus();
 }
@@ -113,6 +118,7 @@ function renderSettingsStatus() {
   setText("settings-status-copy", kind === "checking" ? t("settings.status.testing") : t("settings.status.copy." + kind));
   setText("settings-status-checked", state.checked || t("settings.status.untested"));
   setText("settings-status-roundtrip", state.roundTrip || "—");
+  setText("settings-status-reply", state.reply || t("settings.status.replyMissing"));
   const dot = $("settings-status-dot");
   if (dot && dot.classList) {
     dot.classList.remove("is-ready", "is-busy", "is-error");
@@ -135,27 +141,37 @@ async function testConnection() {
     return;
   }
   const started = Date.now();
-  setSettingsStatus("checking", { checked: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }), roundTrip: "" });
-  if (typeof window.yakusha.listModels !== "function") {
+  setSettingsStatus("checking", { checked: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }), roundTrip: "", reply: "" });
+  const probe = typeof window.yakusha.testProvider === "function"
+    ? window.yakusha.testProvider({ provider: values.provider, model: values.model, baseUrl: values.baseUrl, apiFormat: values.apiFormat })
+    : typeof window.yakusha.listModels === "function"
+      ? window.yakusha.listModels({ provider: values.provider, baseUrl: values.baseUrl })
+      : null;
+  if (!probe) {
     setSettingsStatus("error", { roundTrip: "—" });
     showToast({ title: t("toast.settings"), detail: t("settings.status.failed"), kind: "error", timeout: 8000 });
     return;
   }
   try {
-    const result = await window.yakusha.listModels({ provider: values.provider, baseUrl: values.baseUrl });
-    const ms = Date.now() - started;
+    const result = await probe;
+    const ms = result && result.latencyMs !== undefined ? result.latencyMs : Date.now() - started;
     if (!result || result.ok === false) {
-      setSettingsStatus("error", { roundTrip: ms + " ms" });
+      setSettingsStatus("error", { roundTrip: ms + " ms", reply: "" });
       const error = result && result.error;
       showToast({ title: t("toast.settings"), detail: error ? error.code + " · " + brief(error.message) : t("settings.status.failed"), kind: "error", timeout: 8000 });
       return;
     }
-    const models = Array.isArray(result.models) ? result.models : [];
-    renderModelList(models);
-    setSettingsStatus("ready", { roundTrip: ms + " ms" });
-    showToast({ title: t("toast.settings"), detail: t("settings.status.connected"), kind: "success", timeout: 5000 });
+    if (Array.isArray(result.models)) renderModelList(result.models);
+    const reply = result.reply ? brief(result.reply, 80) : "";
+    setSettingsStatus("ready", { roundTrip: ms + " ms", reply });
+    showToast({
+      title: t("toast.settings"),
+      detail: reply ? t("settings.status.replyToast", { reply }) : t("settings.status.connected"),
+      kind: "success",
+      timeout: 6000,
+    });
   } catch (error) {
-    setSettingsStatus("error", { roundTrip: "—" });
+    setSettingsStatus("error", { roundTrip: "—", reply: "" });
     showToast({ title: t("toast.settings"), detail: brief(error && error.message ? error.message : error), kind: "error", timeout: 8000 });
   }
 }
@@ -163,9 +179,7 @@ async function testConnection() {
 function refreshDictionarySummary() {
   if (!dictState) { setText("dict-summary", t("dictionary.summary")); return; }
   let text = t("dict.summary", { translated: dictState.translated, pending: dictState.pendingCount, keys: dictState.entries.length });
-  const pending = dictState.entries.filter((entry) => entry.pending);
-  if (pending.length > 0) text += t("dict.showing", { count: Math.min(pending.length, 200) });
-  else if (dictState.pendingCount === 0) text += t("dict.nothing");
+  if (dictState.pendingCount === 0) text += t("dict.nothing");
   setText("dict-summary", text);
 }
 
@@ -175,18 +189,26 @@ function dictionaryEntries() {
 
 function dictionaryValue(entry) {
   if (!entry) return "";
-  return entry.value || entry.target || entry.translation || "";
+  return typeof entry.text === "string" ? entry.text : "";
 }
 
 function dictionaryContext(entry) {
   if (!entry) return "";
-  return entry.context || entry.note || entry.comment || "";
+  if (Array.isArray(entry.contexts) && entry.contexts.length > 0) return entry.contexts.join(" · ");
+  if (typeof entry.contexts === "string" && entry.contexts) return entry.contexts;
+  return "";
+}
+
+function dictionaryFlagged(entry) {
+  return Boolean(entry && (entry.error || dictProblemKeys.has(entry.key)));
 }
 
 function visibleDictionaryEntries() {
   const query = dictQuery.trim().toLowerCase();
   return dictionaryEntries().filter((entry) => {
     if (dictFilter === "pending" && !entry.pending) return false;
+    if (dictFilter === "translated" && entry.pending) return false;
+    if (dictFilter === "flagged" && !dictionaryFlagged(entry)) return false;
     if (!query) return true;
     const haystack = [entry.key, dictionaryValue(entry), dictionaryContext(entry)].join(" ").toLowerCase();
     return haystack.includes(query);
@@ -196,41 +218,82 @@ function visibleDictionaryEntries() {
 function refreshDictionaryStats() {
   const entries = dictionaryEntries();
   const pending = entries.filter((entry) => entry.pending).length;
+  const flagged = entries.filter((entry) => dictionaryFlagged(entry)).length;
   const total = dictState ? (Number(dictState.entries ? dictState.entries.length : 0) || 0) : 0;
   const translated = dictState && dictState.translated !== undefined ? dictState.translated : Math.max(0, total - pending);
   setText("dict-stat-total", dictState ? String(total) : "—");
   setText("dict-stat-pending", dictState ? String(dictState.pendingCount !== undefined ? dictState.pendingCount : pending) : "—");
   setText("dict-stat-translated", dictState ? String(translated) : "—");
-  setText("dict-stat-project", currentTitle || (currentDir ? baseName(currentDir) : "—"));
+  setText("dict-stat-flagged", dictState ? String(flagged) : "—");
   setText("dict-count-all", dictState ? String(total) : "—");
   setText("dict-count-pending", dictState ? String(dictState.pendingCount !== undefined ? dictState.pendingCount : pending) : "—");
+  setText("dict-count-translated", dictState ? String(translated) : "—");
+  setText("dict-count-flagged", dictState ? String(flagged) : "—");
+}
+
+function refreshDictionarySelection() {
+  const count = dictSelection.size;
+  setText("dict-bulk-state", count > 0 ? t("dictionary.count", { count }) : t("dictionary.bulk.none"));
+  const button = $("dict-bulk-clear");
+  if (button) button.disabled = count === 0;
+  const all = $("dict-select-all");
+  if (all) {
+    const visible = visibleDictionaryEntries();
+    const selectedVisible = visible.filter((entry) => dictSelection.has(entry.key)).length;
+    all.checked = visible.length > 0 && selectedVisible === visible.length;
+    all.indeterminate = selectedVisible > 0 && selectedVisible < visible.length;
+  }
 }
 
 function selectDictionaryEntry(entry) {
   dictSelectedKey = entry ? entry.key : "";
   setText("dict-selected-source", entry ? entry.key : "—");
   setText("dict-selected-target", entry && dictionaryValue(entry) ? dictionaryValue(entry) : "—");
-  setText("dict-selected-meta", entry ? (entry.pending ? t("dictionary.status.pending") : t("dictionary.status.translated")) : "");
+  setText("dict-selected-meta", entry ? (dictionaryFlagged(entry) ? t("dictionary.status.flagged") : entry.pending ? t("dictionary.status.pending") : t("dictionary.status.translated")) : "");
   const keySelect = $("dict-key");
-  if (keySelect && entry) keySelect.value = entry.key;
+  if (keySelect) {
+    // The hidden select is only a keyboard fallback now; keep one option for
+    // the selected key instead of materializing a row per dictionary entry.
+    keySelect.innerHTML = "";
+    if (entry) {
+      const option = document.createElement("option");
+      option.value = entry.key;
+      option.textContent = entry.key;
+      keySelect.appendChild(option);
+      keySelect.value = entry.key;
+    }
+  }
   const text = $("dict-text");
-  if (text) text.value = entry ? dictionaryValue(entry) : "";
+  if (text) { text.hidden = false; text.value = entry ? dictionaryValue(entry) : ""; }
   const save = $("dict-save");
-  if (save) save.hidden = !entry || !entry.pending;
+  if (save) save.hidden = !entry;
+  const clear = $("dict-clear");
+  if (clear) clear.disabled = !entry || !dictionaryValue(entry);
 }
+
+const DICT_RENDER_LIMIT = 300;
 
 function refreshDictionaryTable() {
   const body = $("dict-table-body");
   if (!body) return;
   const entries = visibleDictionaryEntries();
+  const rows = entries.slice(0, DICT_RENDER_LIMIT);
   body.innerHTML = "";
-  for (const entry of entries) {
-    const row = document.createElement("button");
-    row.type = "button";
+  for (const entry of rows) {
+    const row = document.createElement("div");
     row.className = "table-row";
+    row.tabIndex = 0;
     if (entry.key === dictSelectedKey) row.classList.add("is-selected");
-    const check = document.createElement("span");
+    const check = document.createElement("input");
+    check.type = "checkbox";
     check.className = "row-check";
+    check.checked = dictSelection.has(entry.key);
+    check.setAttribute("aria-label", entry.key);
+    check.addEventListener("click", (event) => {
+      if (event && event.stopPropagation) event.stopPropagation();
+      if (check.checked) dictSelection.add(entry.key); else dictSelection.delete(entry.key);
+      refreshDictionarySelection();
+    });
     const source = document.createElement("span");
     source.className = "cell-source";
     source.textContent = entry.key;
@@ -241,37 +304,83 @@ function refreshDictionaryTable() {
     context.className = "cell-context";
     context.textContent = dictionaryContext(entry) || t("dictionary.context.none");
     const status = document.createElement("span");
-    status.className = "cell-status status-pill " + (entry.pending ? "pending" : "done");
-    status.textContent = entry.pending ? t("dictionary.status.pending") : t("dictionary.status.translated");
+    const kind = dictionaryFlagged(entry) ? "review" : entry.pending ? "pending" : "done";
+    status.className = "cell-status status-pill " + kind;
+    status.textContent = dictionaryFlagged(entry) ? t("dictionary.status.flagged") : entry.pending ? t("dictionary.status.pending") : t("dictionary.status.translated");
     row.appendChild(check);
     row.appendChild(source);
     row.appendChild(target);
     row.appendChild(context);
     row.appendChild(status);
-    row.addEventListener("click", () => {
+    const choose = () => {
       selectDictionaryEntry(entry);
       for (const child of body.children) if (child.classList) child.classList.remove("is-selected");
       row.classList.add("is-selected");
-      const text = $("dict-text");
-      if (text && entry.pending) text.focus();
+    };
+    row.addEventListener("click", choose);
+    row.addEventListener("keydown", (event) => {
+      if (event && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); choose(); }
     });
     body.appendChild(row);
   }
-  setHidden("dict-empty", entries.length > 0);
+  setHidden("dict-empty", rows.length > 0);
   const total = dictionaryEntries().length;
-  setText("dict-count", entries.length === total ? t("dictionary.count", { count: total }) : t("dictionary.countFiltered", { shown: entries.length, total }));
+  if (entries.length > rows.length) setText("dict-count", t("dictionary.countLimited", { shown: rows.length, total: entries.length }));
+  else setText("dict-count", entries.length === total ? t("dictionary.count", { count: total }) : t("dictionary.countFiltered", { shown: entries.length, total }));
+  refreshDictionarySelection();
 }
 
 function setDictionaryFilter(filter) {
-  dictFilter = filter === "pending" ? "pending" : "all";
-  for (const id of ["dict-filter-all", "dict-filter-all-2"]) {
-    const node = $(id);
-    if (node && node.classList) node.classList.toggle("is-active", dictFilter === "all");
+  dictFilter = ["pending", "translated", "flagged"].includes(filter) ? filter : "all";
+  for (const name of ["all", "pending", "translated", "flagged"]) {
+    for (const id of ["dict-filter-" + name, "dict-filter-" + name + "-2"]) {
+      const node = $(id);
+      if (node && node.classList) node.classList.toggle("is-active", dictFilter === name);
+    }
   }
-  for (const id of ["dict-filter-pending", "dict-filter-pending-2"]) {
-    const node = $(id);
-    if (node && node.classList) node.classList.toggle("is-active", dictFilter === "pending");
+  refreshDictionaryTable();
+}
+
+function renderVerifyProblems(envelope) {
+  verifyState = envelope || null;
+  const problems = envelope && Array.isArray(envelope.problems) ? envelope.problems : [];
+  dictProblemKeys = new Set(problems.map((problem) => problem.key).filter(Boolean));
+  const panel = $("verify-panel");
+  if (panel) panel.hidden = false;
+  setText("verify-summary", t("dictionary.problems.summary", { errors: (envelope && envelope.errors) || 0, warnings: (envelope && envelope.warnings) || 0 }));
+  const list = $("verify-problems");
+  if (list) {
+    list.innerHTML = "";
+    const ordered = problems.slice().sort((a, b) => (a.severity === b.severity ? String(a.kind).localeCompare(String(b.kind)) : a.severity === "error" ? -1 : 1));
+    for (const problem of ordered.slice(0, 80)) {
+      const item = document.createElement("button");
+      item.type = "button";
+      item.className = "problem-row " + (problem.severity === "error" ? "is-error" : "is-warning");
+      const badge = document.createElement("span");
+      badge.className = "problem-kind";
+      badge.textContent = problem.kind || "?";
+      const copy = document.createElement("span");
+      copy.className = "problem-copy";
+      copy.textContent = brief(problem.detail || problem.target || problem.key || "", 140);
+      const jump = document.createElement("span");
+      jump.className = "problem-jump";
+      jump.textContent = t("dictionary.problems.jump");
+      item.appendChild(badge);
+      item.appendChild(copy);
+      item.appendChild(jump);
+      item.addEventListener("click", () => {
+        const entry = dictionaryEntries().find((candidate) => candidate.key === problem.key);
+        if (entry) {
+          selectDictionaryEntry(entry);
+          showPage("dictionary");
+          refreshDictionaryTable();
+        }
+      });
+      list.appendChild(item);
+    }
   }
+  setHidden("verify-empty", problems.length > 0);
+  refreshDictionaryStats();
   refreshDictionaryTable();
 }
 
@@ -477,6 +586,7 @@ function showPage(name) {
   }
   const workspace = $("workspace");
   if (workspace) workspace.scrollTop = 0;
+  if (page === "settings" && currentDir && glossaryState.loadedFor !== currentDir) loadGlossaryFromProject();
 }
 
 function showSettingsTab(name) {
@@ -785,7 +895,7 @@ function applyConfig(envelope) {
   renderConfigSummary();
   setHidden("service-banner", Boolean(provider));
   if (provider) setConfigState("service.state.configured");
-  setSettingsStatus(provider && model ? "ready" : "notConfigured", { checked: "", roundTrip: "" });
+  setSettingsStatus(provider && (model || provider === "mock") ? "ready" : "notConfigured", { checked: "", roundTrip: "" });
 }
 
 function readConfigForm() {
@@ -941,6 +1051,9 @@ async function run(command, args, flags) {
     ui.engine = e.engine || ""; ui.engineVersion = e.engineVersion || ""; ui.capabilities = caps;
     ui.total = e.uniqueStrings !== undefined ? e.uniqueStrings : (e.totalStrings !== undefined ? e.totalStrings : null);
     ui.translatedCount = 0; ui.pending = null;
+    glossaryState.entries = []; glossaryState.file = ""; glossaryState.exists = false; glossaryState.loadedFor = ""; renderGlossary();
+    verifyState = null; dictProblemKeys = new Set(); dictSelection.clear();
+    const problems = $("verify-panel"); if (problems) problems.hidden = true;
     const noDelivery = !caps || caps.runtime === null || caps.runtime === undefined;
     for (const id of ["install", "uninstall"]) {
       const btn = document.querySelector('button[data-cmd="' + id + '"]');
@@ -968,8 +1081,12 @@ async function run(command, args, flags) {
     ui.verified = envelope.outcome !== "findings";
     if (envelope.translated !== undefined) ui.translatedCount = envelope.translated;
     if (envelope.pending !== undefined) ui.pending = envelope.pending;
+    renderVerifyProblems(envelope);
     updateTask(); updateHealth();
-    if (!ui.verified) showToast({ title: t("toast.verify"), detail: t("toast.verifyErrors", { errors: envelope.errors || 0 }), kind: "warning", timeout: 9000 });
+    if (!ui.verified) {
+      showToast({ title: t("toast.verify"), detail: t("toast.verifyErrors", { errors: envelope.errors || 0 }), kind: "warning", timeout: 9000 });
+      if (Array.isArray(envelope.problems) && envelope.problems.length > 0) showPage("dictionary");
+    }
   }
   if (command === "install" && envelope.ok) { ui.installed = true; ui.verified = true; updateTask(); }
   if (command === "uninstall" && envelope.ok) { ui.installed = false; ui.verified = false; updateTask(); }
@@ -1110,8 +1227,9 @@ if (importRun) importRun.addEventListener("click", async () => {
   if (typeof window.yakusha.pickOpenFile === "function") from = await window.yakusha.pickOpenFile("Import table", ["tsv", "csv", "json", "jsonl"]);
   else from = window.prompt(t("import.prompt"));
   if (!from) return;
-  const strategy = window.prompt(t("import.strategy"), "only-empty") || "only-empty";
-  await run("import", [currentDir], { from: String(from).trim(), strategy: strategy.trim() });
+  const strategySelect = $("import-strategy");
+  const strategy = strategySelect && strategySelect.value === "overwrite" ? "overwrite" : "only-empty";
+  await run("import", [currentDir], { from: String(from).trim(), strategy });
 });
 
 const launchRun = $("launch-run");
@@ -1123,32 +1241,244 @@ if (launchTranslated) launchTranslated.addEventListener("click", () => launchCur
 const workflowLaunch = $("workflow-launch");
 if (workflowLaunch) workflowLaunch.addEventListener("click", () => launchCurrent(false));
 
-// Dictionary editor: one pending entry at a time.
-const dictLoad = $("dict-load");
-if (dictLoad) dictLoad.addEventListener("click", async () => {
-  if (!currentDir) { setProjectLine(t("toast.pickFirst")); return; }
+// Dictionary editor: every entry is editable; pending, translated and flagged views share the table.
+async function loadDictionary(selectKey) {
+  if (!currentDir) { setProjectLine(t("toast.pickFirst")); return null; }
   const result = await window.yakusha.loadDictionary(currentDir);
-  if (!result || result.ok === false) { $("dict-summary").textContent = (result && result.error ? result.error.code + ": " : "") + (result && result.error ? result.error.message : t("dict.cannotRead")); return; }
+  if (!result || result.ok === false) {
+    $("dict-summary").textContent = (result && result.error ? result.error.code + ": " : "") + (result && result.error ? result.error.message : t("dict.cannotRead"));
+    return null;
+  }
   dictState = result;
+  dictSelection.clear();
   refreshDictionarySummary();
   refreshDictionaryStats();
-  const pendingEntries = result.entries.filter((entry) => entry.pending).slice(0, 200);
-  const select = $("dict-key"); select.innerHTML = "";
-  for (const entry of pendingEntries) { const option = document.createElement("option"); option.value = entry.key; option.textContent = entry.key.length > 80 ? entry.key.slice(0, 77) + "…" : entry.key; select.appendChild(option); }
-  select.hidden = pendingEntries.length === 0; $("dict-text").hidden = pendingEntries.length === 0; $("dict-save").hidden = pendingEntries.length === 0;
-  if (pendingEntries.length > 0) $("dict-text").value = "";
+  const entries = dictionaryEntries();
+  const select = $("dict-key");
+  if (select) { select.innerHTML = ""; select.hidden = true; }
+  const text = $("dict-text"); if (text) text.hidden = false;
+  const save = $("dict-save"); if (save) save.hidden = false;
   refreshDictionaryTable();
-  selectDictionaryEntry(pendingEntries.length > 0 ? pendingEntries[0] : null);
-});
+  const chosen = (selectKey && entries.find((entry) => entry.key === selectKey)) || visibleDictionaryEntries()[0] || entries[0] || null;
+  selectDictionaryEntry(chosen);
+  return result;
+}
+
+const dictLoad = $("dict-load");
+if (dictLoad) dictLoad.addEventListener("click", () => loadDictionary(dictSelectedKey));
+
+async function saveDictionaryEntry(key, value) {
+  if (!dictState || !key) return;
+  const result = await window.yakusha.saveEntry(currentDir, key, value);
+  if (!result || result.ok === false) {
+    $("dict-summary").textContent = (result && result.error ? result.error.code + ": " : "") + (result && result.error ? result.error.message : t("dict.cannotSave"));
+    return;
+  }
+  await loadDictionary(key);
+}
+
 const dictSave = $("dict-save");
-if (dictSave) dictSave.addEventListener("click", async () => {
-  if (!dictState) return;
-  const key = $("dict-key").value;
-  const result = await window.yakusha.saveEntry(currentDir, key, $("dict-text").value);
-  if (!result || result.ok === false) { $("dict-summary").textContent = (result && result.error ? result.error.code + ": " : "") + (result && result.error ? result.error.message : t("dict.cannotSave")); return; }
-  $("dict-summary").textContent = t("dict.summary", { translated: result.translated, pending: result.pendingCount, keys: result.entries ? result.entries.length : (dictState ? dictState.entries.length : 0) });
-  $("dict-load").click();
+if (dictSave) dictSave.addEventListener("click", () => {
+  const select = $("dict-key");
+  const key = dictSelectedKey || (select ? select.value : "");
+  const text = $("dict-text");
+  return saveDictionaryEntry(key, text ? text.value : "");
 });
+
+const dictClear = $("dict-clear");
+if (dictClear) dictClear.addEventListener("click", async () => {
+  if (!dictSelectedKey) return;
+  await saveDictionaryEntry(dictSelectedKey, "");
+  showToast({ title: t("toast.dictionary"), detail: t("dictionary.clearDone"), kind: "success", timeout: 4200 });
+});
+
+const dictBulkClear = $("dict-bulk-clear");
+if (dictBulkClear) dictBulkClear.addEventListener("click", async () => {
+  if (!currentDir || dictSelection.size === 0) { showToast({ title: t("toast.dictionary"), detail: t("dictionary.bulk.none"), kind: "warning", timeout: 5000 }); return; }
+  const keys = Array.from(dictSelection);
+  const result = await window.yakusha.saveEntries(currentDir, keys.map((key) => ({ key, text: "" })));
+  if (!result || result.ok === false) {
+    showToast({ title: t("toast.dictionary"), detail: result && result.error ? result.error.code + " · " + brief(result.error.message) : t("dict.cannotSave"), kind: "error", timeout: 8000 });
+    return;
+  }
+  await loadDictionary();
+  showToast({ title: t("toast.dictionary"), detail: t("dictionary.bulk.done", { count: keys.length }), kind: "success", timeout: 5000 });
+});
+
+const dictSelectAll = $("dict-select-all");
+if (dictSelectAll) dictSelectAll.addEventListener("change", () => {
+  const visible = visibleDictionaryEntries();
+  if (dictSelectAll.checked) for (const entry of visible) dictSelection.add(entry.key);
+  else for (const entry of visible) dictSelection.delete(entry.key);
+  refreshDictionaryTable();
+});
+
+// Glossary: project-scoped terms, import/export, mining and exact-match application.
+function glossaryEntries() { return Array.isArray(glossaryState.entries) ? glossaryState.entries : []; }
+
+function setGlossaryState(key, params) {
+  setText("glossary-state", key ? t(key, params) : "");
+}
+
+/** The project-relative glossary path keeps absolute folders out of the UI. */
+function glossaryDisplayFile() {
+  const file = glossaryState.file || "yakusha/glossary.json";
+  if (currentDir && file.startsWith(currentDir)) return file.slice(currentDir.length).replace(/^[\\/]+/, "").replace(/\\/g, "/");
+  return file;
+}
+
+function renderGlossary() {
+  const query = glossaryState.query.trim().toLowerCase();
+  const entries = glossaryEntries().filter((entry) => !query || entry.source.toLowerCase().includes(query) || entry.target.toLowerCase().includes(query));
+  setText("glossary-count", t("glossary.count", { count: glossaryEntries().length }));
+  setText("glossary-file", glossaryDisplayFile());
+  const body = $("glossary-table-body");
+  if (body) {
+    body.innerHTML = "";
+    for (const entry of entries) {
+      const row = document.createElement("div");
+      row.className = "glossary-row";
+      const source = document.createElement("span");
+      source.textContent = entry.source;
+      const target = document.createElement("span");
+      target.textContent = entry.target;
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "link-row glossary-remove";
+      remove.textContent = t("glossary.remove");
+      remove.addEventListener("click", () => {
+        glossaryState.entries = glossaryEntries().filter((candidate) => candidate.source !== entry.source);
+        renderGlossary();
+      });
+      row.appendChild(source);
+      row.appendChild(target);
+      row.appendChild(remove);
+      body.appendChild(row);
+    }
+  }
+  setHidden("glossary-empty", entries.length > 0);
+}
+
+async function loadGlossaryFromProject() {
+  if (!currentDir || typeof window.yakusha.loadGlossary !== "function") return;
+  try {
+    const result = await window.yakusha.loadGlossary(currentDir);
+    if (!result || result.ok === false) {
+      setGlossaryState(result && result.error && result.error.code === "E_NO_GLOSSARY" ? "glossary.state.missing" : "glossary.state.loaded");
+      return;
+    }
+    glossaryState.entries = Array.isArray(result.entries) ? result.entries : [];
+    glossaryState.file = result.file || "";
+    glossaryState.exists = Boolean(result.exists);
+    glossaryState.loadedFor = currentDir;
+    setGlossaryState(result.exists ? "glossary.state.loaded" : "glossary.state.missing");
+    renderGlossary();
+  } catch (error) {
+    setGlossaryState("glossary.state.missing");
+  }
+}
+
+async function saveGlossaryToDisk() {
+  if (!currentDir) { setProjectLine(t("toast.pickFirst")); return false; }
+  if (typeof window.yakusha.saveGlossary !== "function") return false;
+  const result = await window.yakusha.saveGlossary(currentDir, glossaryEntries());
+  if (!result || result.ok === false) {
+    setGlossaryState(result && result.error ? result.error.code + " · " + brief(result.error.message) : "glossary.state.missing");
+    return false;
+  }
+  glossaryState.file = result.file || glossaryState.file;
+  glossaryState.exists = true;
+  setGlossaryState("glossary.state.saved");
+  showToast({ title: t("toast.glossary"), detail: t("glossary.state.saved"), kind: "success", timeout: 4200 });
+  return true;
+}
+
+function addGlossaryTerm() {
+  const sourceInput = $("glossary-source");
+  const targetInput = $("glossary-target");
+  const source = sourceInput ? sourceInput.value.trim() : "";
+  const target = targetInput ? targetInput.value.trim() : "";
+  if (!source || !target) { setGlossaryState("glossary.state.needPair"); return; }
+  if (glossaryEntries().some((entry) => entry.source === source)) { setGlossaryState("glossary.state.duplicate"); return; }
+  glossaryState.entries = glossaryEntries().concat([{ source, target }]).sort((a, b) => a.source.localeCompare(b.source));
+  if (sourceInput) sourceInput.value = "";
+  if (targetInput) targetInput.value = "";
+  setGlossaryState("glossary.state.added");
+  renderGlossary();
+}
+
+async function importGlossaryFile() {
+  if (!currentDir) { setProjectLine(t("toast.pickFirst")); return; }
+  if (typeof window.yakusha.pickOpenFile !== "function" || typeof window.yakusha.loadGlossary !== "function") return;
+  const from = await window.yakusha.pickOpenFile("Import glossary", ["json"]);
+  if (!from) return;
+  const result = await window.yakusha.loadGlossary(currentDir, String(from).trim());
+  if (!result || result.ok === false) {
+    setGlossaryState(result && result.error ? result.error.code + " · " + brief(result.error.message) : "glossary.state.missing");
+    return;
+  }
+  const merged = new Map(glossaryEntries().map((entry) => [entry.source, entry]));
+  let added = 0;
+  for (const entry of result.entries || []) {
+    if (!merged.has(entry.source)) added += 1;
+    merged.set(entry.source, entry);
+  }
+  glossaryState.entries = Array.from(merged.values()).sort((a, b) => a.source.localeCompare(b.source));
+  glossaryState.file = glossaryState.file || result.file || "";
+  setGlossaryState("glossary.state.imported", { count: added });
+  renderGlossary();
+}
+
+async function exportGlossaryFile() {
+  if (!currentDir || glossaryEntries().length === 0) { setGlossaryState("glossary.state.none"); return; }
+  if (typeof window.yakusha.pickSaveFile !== "function" || typeof window.yakusha.saveGlossary !== "function") return;
+  const suggested = currentDir.replace(/[\\/]+$/, "") + "-glossary.json";
+  const out = await window.yakusha.pickSaveFile(suggested, "Glossary file", ["json"]);
+  if (!out) return;
+  const result = await window.yakusha.saveGlossary(currentDir, glossaryEntries(), String(out).trim());
+  if (!result || result.ok === false) {
+    setGlossaryState(result && result.error ? result.error.code + " · " + brief(result.error.message) : "glossary.state.none");
+    return;
+  }
+  setGlossaryState("glossary.state.exported", { count: glossaryEntries().length });
+}
+
+async function generateGlossaryTerms() {
+  if (!currentDir) { setProjectLine(t("toast.pickFirst")); return; }
+  const envelope = await run("terms", [currentDir], {});
+  if (!envelope || !envelope.ok) return;
+  const terms = Array.isArray(envelope.terms) ? envelope.terms : [];
+  const merged = new Map(glossaryEntries().map((entry) => [entry.source, entry]));
+  let added = 0;
+  for (const term of terms) {
+    const source = term && term.name ? String(term.name) : "";
+    const target = term && term.suggested ? String(term.suggested) : "";
+    if (!source || !target || term.status === "missing") continue;
+    if (!merged.has(source)) added += 1;
+    merged.set(source, { source, target });
+  }
+  glossaryState.entries = Array.from(merged.values()).sort((a, b) => a.source.localeCompare(b.source));
+  setGlossaryState(added > 0 ? "glossary.state.mined" : "glossary.state.none", { count: added });
+  renderGlossary();
+}
+
+async function applyGlossary() {
+  if (!currentDir) { setProjectLine(t("toast.pickFirst")); return; }
+  if (glossaryEntries().length === 0) { setGlossaryState("glossary.state.none"); return; }
+  const saved = await saveGlossaryToDisk();
+  if (!saved) return;
+  const overwrite = $("glossary-overwrite") ? $("glossary-overwrite").checked : false;
+  const envelope = await run("translate", [currentDir], {
+    glossary: glossaryState.file,
+    "glossary-only": true,
+    overwrite,
+    "source-lang": sourceLang(),
+  });
+  if (envelope && envelope.ok) {
+    setGlossaryState("glossary.state.applied", { translated: envelope.translated || 0, pending: envelope.pending || 0 });
+    await loadDictionary();
+  }
+}
 
 const pick = $("pick");
 if (pick) pick.addEventListener("click", async () => {
@@ -1276,6 +1606,30 @@ for (const id of ["dict-filter-pending", "dict-filter-pending-2"]) {
   const button = $(id);
   if (button) button.addEventListener("click", () => setDictionaryFilter("pending"));
 }
+for (const id of ["dict-filter-translated", "dict-filter-translated-2"]) {
+  const button = $(id);
+  if (button) button.addEventListener("click", () => setDictionaryFilter("translated"));
+}
+for (const id of ["dict-filter-flagged", "dict-filter-flagged-2"]) {
+  const button = $(id);
+  if (button) button.addEventListener("click", () => setDictionaryFilter("flagged"));
+}
+const glossarySearch = $("glossary-search");
+if (glossarySearch) glossarySearch.addEventListener("input", () => { glossaryState.query = glossarySearch.value || ""; renderGlossary(); });
+const glossaryReload = $("glossary-reload");
+if (glossaryReload) glossaryReload.addEventListener("click", () => loadGlossaryFromProject());
+const glossarySave = $("glossary-save");
+if (glossarySave) glossarySave.addEventListener("click", () => saveGlossaryToDisk());
+const glossaryAdd = $("glossary-add");
+if (glossaryAdd) glossaryAdd.addEventListener("click", addGlossaryTerm);
+const glossaryImport = $("glossary-import");
+if (glossaryImport) glossaryImport.addEventListener("click", importGlossaryFile);
+const glossaryExport = $("glossary-export");
+if (glossaryExport) glossaryExport.addEventListener("click", exportGlossaryFile);
+const glossaryGenerate = $("glossary-generate");
+if (glossaryGenerate) glossaryGenerate.addEventListener("click", generateGlossaryTerms);
+const glossaryApply = $("glossary-apply");
+if (glossaryApply) glossaryApply.addEventListener("click", applyGlossary);
 const dictKeySelect = $("dict-key");
 if (dictKeySelect) dictKeySelect.addEventListener("change", () => {
   const entry = dictionaryEntries().find((item) => item.key === dictKeySelect.value);

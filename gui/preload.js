@@ -33,6 +33,10 @@ contextBridge.exposeInMainWorld(WORLD, {
 
   /** Open the native directory picker; resolves to a path or null. */
   pickDirectory: () => ipcRenderer.invoke("gui:pick-directory"),
+  /** Native open dialog for an import file; resolves to a path or null. */
+  pickOpenFile: (title, filters) => ipcRenderer.invoke("gui:pick-file", { mode: "open", title, filters }),
+  /** Native save dialog; resolves to a path or null. */
+  pickSaveFile: (defaultPath, title, filters) => ipcRenderer.invoke("gui:pick-file", { mode: "save", defaultPath, title, filters }),
 
   /** Resolve a dropped path to the folder to scan (a file uses its parent). */
   resolveInput: (value) => ipcRenderer.invoke("gui:resolve-input", value),
@@ -44,6 +48,8 @@ contextBridge.exposeInMainWorld(WORLD, {
 
   /** Query the configured endpoint for selectable model ids; mock returns ["mock"]. */
   listModels: (request) => ipcRenderer.invoke("gui:list-models", request || {}),
+  /** One tiny completion: proves base URL, API format, model and stored key work. */
+  testProvider: (request) => ipcRenderer.invoke("gui:test-provider", request || {}),
   /** Read dictionary/native facts for the launch buttons (read-only). */
   projectState: (root, engine) => ipcRenderer.invoke("gui:project-state", root, engine),
 
@@ -57,6 +63,11 @@ contextBridge.exposeInMainWorld(WORLD, {
    *  Not CLI commands — separate channels, same core validation. */
   loadDictionary: (root) => ipcRenderer.invoke("gui:dict-load", root),
   saveEntry: (root, key, text) => ipcRenderer.invoke("gui:dict-save", root, key, text),
+  saveEntries: (root, updates) => ipcRenderer.invoke("gui:dict-save-many", root, updates),
+
+  /** Project glossary: the yakusha/glossary/1 file translate --glossary reads. */
+  loadGlossary: (root, file) => ipcRenderer.invoke("gui:glossary-load", root, file),
+  saveGlossary: (root, entries, file) => ipcRenderer.invoke("gui:glossary-save", root, entries, file),
 
   /** @param {(e: {runId: number, command: string, progress: object}) => void} cb */
   onProgress: (cb) => {

@@ -37,12 +37,13 @@ import {
   readApiKey,
   saveApiKey,
 } from "./credentials.js";
-import { readDictionary, writeEntry } from "./dictionary.js";
+import { readDictionary, writeEntries, writeEntry } from "./dictionary.js";
+import { readGlossary, saveGlossary } from "./glossary.js";
 import { projectState } from "./project-state.js";
 import { resolveProfileDir } from "./profile.js";
 import { readWindowState, WINDOW_STATE_FILE, writeWindowState } from "./window-state.js";
 import { configFilePath } from "../src/cli/config.js";
-import { listModels } from "../src/pipeline/provider.js";
+import { createProvider, listModels } from "../src/pipeline/provider.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
@@ -326,6 +327,103 @@ function registerIpc() {
       };
     }
   });
+  ipcMain.handle("gui:dict-save-many", (_event, root, updates) => {
+    try {
+      return writeEntries(String(root), Array.isArray(updates) ? updates : []);
+    } catch (error) {
+      return {
+        ok: false,
+        error: { code: error && error.code ? error.code : "E_INTERNAL", message: String(error && error.message ? error.message : error) },
+      };
+    }
+  });
+  // Native file dialogs for Import and Export. The renderer gets a path string;
+  // the command still validates that path like any other untrusted input.
+  ipcMain.handle("gui:pick-file", async (_event, request) => {
+    const win = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null;
+    const input = request && typeof request === "object" ? request : {};
+    const mode = input.mode === "save" ? "save" : "open";
+    const title = typeof input.title === "string" && input.title ? input.title : mode === "save" ? "Save file" : "Open file";
+    const defaultPath = typeof input.defaultPath === "string" && input.defaultPath ? input.defaultPath : undefined;
+    const filters = normalizeDialogFilters(input.filters);
+    if (mode === "save") {
+      const result = await dialog.showSaveDialog(win, { title, defaultPath, filters });
+      return result.canceled || !result.filePath ? null : result.filePath;
+    }
+    const result = await dialog.showOpenDialog(win, { title, defaultPath, filters, properties: ["openFile"] });
+    return result.canceled || result.filePaths.length === 0 ? null : result.filePaths[0];
+  });
+  // A real generation probe, not just a model list: one tiny completion proves
+  // the base URL, API format, model and stored key all work together.
+  ipcMain.handle("gui:test-provider", async (_event, request) => {
+    const started = Date.now();
+    try {
+      const input = request && typeof request === "object" ? request : {};
+      const provider = String(input.provider || "openai").toLowerCase();
+      const model = typeof input.model === "string" ? input.model.trim() : "";
+      const baseUrl = typeof input.baseUrl === "string" ? input.baseUrl.trim() : "";
+      const apiFormat = input.apiFormat === "responses" ? "responses" : "chat-completions";
+      let apiKey = "";
+      if (provider !== "mock") {
+        if (!model) return { ok: false, error: { code: "E_CONFIG", message: "no model configured" } };
+        const file = credentialsPath();
+        const stored = file ? readApiKey(file, safeStorage) : null;
+        apiKey = stored && typeof stored.key === "string" ? stored.key : "";
+        if (!apiKey) return { ok: false, error: { code: "E_CONFIG", message: "no API key stored for this service" } };
+      }
+      const instance = createProvider(provider, {
+        baseUrl: baseUrl || undefined,
+        model: model || undefined,
+        apiFormat,
+        apiKey: apiKey || undefined,
+        maxTokens: 32,
+        timeoutMs: 20000,
+      });
+      const userPrompt = provider === "mock"
+        ? JSON.stringify({ items: [{ i: 0, text: "ping" }] })
+        : "Reply with the single word OK.";
+      const reply = await instance.complete({
+        systemPrompt: "You are a connection test. Answer in one short line.",
+        userPrompt,
+      });
+      return {
+        ok: true,
+        latencyMs: Date.now() - started,
+        reply: String(reply || "").trim().slice(0, 200),
+        provider,
+        model: model || "mock",
+      };
+    } catch (error) {
+      return {
+        ok: false,
+        latencyMs: Date.now() - started,
+        error: { code: error && error.code ? error.code : "E_PROVIDER", message: String(error && error.message ? error.message : error) },
+      };
+    }
+  });
+  // Project glossary: the same yakusha/glossary/1 document translate --glossary
+  // reads. Reading a missing default file is an empty glossary; saving writes
+  // atomically and validates every source/target pair first.
+  ipcMain.handle("gui:glossary-load", (_event, root, file) => {
+    try {
+      return readGlossary(String(root), typeof file === "string" && file ? file : undefined);
+    } catch (error) {
+      return {
+        ok: false,
+        error: { code: error && error.code ? error.code : "E_INTERNAL", message: String(error && error.message ? error.message : error) },
+      };
+    }
+  });
+  ipcMain.handle("gui:glossary-save", (_event, root, entries, file) => {
+    try {
+      return saveGlossary(String(root), entries, typeof file === "string" && file ? file : undefined);
+    } catch (error) {
+      return {
+        ok: false,
+        error: { code: error && error.code ? error.code : "E_INTERNAL", message: String(error && error.message ? error.message : error) },
+      };
+    }
+  });
   ipcMain.handle("gui:pick-directory", async () => {
     const win = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null;
     const result = await dialog.showOpenDialog(win, {
@@ -337,6 +435,21 @@ function registerIpc() {
     if (picked) currentDir = picked;
     return picked;
   });
+}
+
+/**
+ * Electron file filters use `{name, extensions}`; the renderer sends a plain
+ * extension list so it never has to know the dialog API.
+ *
+ * @param {unknown} filters
+ * @returns {{ name: string, extensions: string[] }[]}
+ */
+function normalizeDialogFilters(filters) {
+  if (!Array.isArray(filters)) return [];
+  const extensions = filters
+    .map((item) => String(item || "").replace(/^\./, "").trim())
+    .filter((item) => /^[A-Za-z0-9*]+$/.test(item));
+  return extensions.length > 0 ? [{ name: "Supported files", extensions }] : [];
 }
 
 /** The window progress is pushed to; main.js keeps a module-level handle. */

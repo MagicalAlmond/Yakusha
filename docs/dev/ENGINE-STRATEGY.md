@@ -613,6 +613,7 @@ TextGrammar = {
 | 1.4 | GUI 中英双语：Settings 页头语言选择器即时切换全部静态与动态文案，选择写入 `localStorage` 并恢复；`gui/renderer/i18n.js` 的 en / zh 键集合一致，缺失键回退（**已交付**） | 用户要求给 GUI 添加 i18n，基础先提供英文和中文；界面文案原先只有英文硬编码 | 1004 pass / 0 fail；gui-renderer 42 条、gui-i18n 5 条；真机 `tools/gui-acceptance.mjs --only mz` 通过 |
 | 1.4.1 | GUI 评审 Blockers：折叠 rail 可访问名称与焦点、Settings tab 语义、日志 dialog 焦点管理、阶段带真实推进、Overview 单一 CTA、Settings 保存栏吸底（**已交付**） | 桌面应用体验评审给出 P0/P1 Blockers；先修无障碍与状态真实性，再谈视觉改版 | 1004 pass / 0 fail；gui-renderer 47 条；真机 MZ 全链通过 |
 | 1.5 | GUI COMPASS 布局：顶部 Workspace / Dictionary / Settings 三页导航、随页 248px 左栏、Workspace 单步任务卡 + Route ahead + Project Compass、Dictionary 统计/搜索/筛选/表格/详情、Settings 左表单右 Service status 与 Test connection（**已交付**） | 用户选定 COMPASS 方案并要求落地；1.4.1 的固定四页 rail 信息密度高，需要把「当前该做什么」收成单步航线，同时保留完整 Workflow 与既有配置通道 | 1004 pass / 0 fail；gui-renderer 42 条、gui-i18n 5 条；真机 MZ 全链通过并逐页截图（overview / workflow / dictionary / settings） |
+| 1.6 | GUI 翻译质量工作台：Dictionary 全部条目编辑 / 四筛选 / 行多选与批量清空 / Flagged、Verify 问题面板、Settings Glossary 项目词表（导入导出 / terms 挖掘 / glossary-only 应用）、Test connection 生成探测、原生文件选择器（**已交付**） | 用户明确选择「翻译质量工作台」；1.5 的 Dictionary 只能看不能审、Glossary 还是占位、Test connection 只列模型，质量闭环缺少入口 | 1022 pass / 0 fail；gui-renderer 46 条、gui-main 29 条、gui-preload 14 条、gui-glossary 6 条；真机 MZ 链 + quality 检查通过（32 串、0 errors / 20 warnings、Glossary saved、provider reply） |
 
 说明：
 

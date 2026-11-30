@@ -6,6 +6,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-11-30
+
+### Added
+
+- A translation quality workbench in the desktop window. Dictionary now shows All / Needs review / Translated / Flagged counts and filters, renders every entry for editing (source, target and context), supports row selection and a batch clear of selected translations, and marks entries that failed verify.
+- A Verify problems panel on the Dictionary page: errors and warnings are summarized, problems are ordered error-first, and clicking one selects its dictionary entry. Starting a new scan clears the previous project's problem marks.
+- A real Settings Glossary page backed by the project file `yakusha/glossary.json` (format `yakusha/glossary/1`): reload, save, import and export through native file dialogs, mine terms from the dictionary, and apply exact matches with `translate --glossary --glossary-only` (optionally overwriting existing translations).
+- Test connection now performs one tiny generation request through the new `gui:test-provider` channel and shows the model reply and round trip; Fetch models remains the read-only `/models` listing.
+- Native open/save dialogs (`gui:pick-file` → `pickOpenFile` / `pickSaveFile`), so Export and Import work without the unavailable `window.prompt` path. Import strategy is chosen in-page (only empty entries or overwrite).
+
+### Changed
+
+- The preload surface now exposes 25 APIs and the main process registers 19 IPC channels; the command table itself is unchanged.
+
+### Fixed
+
+- Dictionary entries now read `entry.text` and `entry.contexts`, so the target column and editor are no longer blank; every entry can be edited and saved, not only pending ones.
+- The Glossary page shows the project-relative `yakusha/glossary.json` path instead of an absolute folder; a mock provider correctly reports Ready in the service status card.
+
+### Unchanged
+
+- The JSON envelope, exit codes, command table, error codes and every existing payload key are untouched. No new dependency. 1022 pass.
+
 ## [1.5.0] - 2026-11-29
 
 ### Added
@@ -1222,7 +1245,8 @@ First stable release.
 - Batch, concurrency and save controls (`--batch-size`, `--char-budget`, `--concurrency`, `--save-every`) so a long run can be stopped and resumed.
 - Machine-readable output through `--json`, and `install --embed` to write the translations into the plugin file for offline distribution.
 
-[Unreleased]: https://github.com/MagicalAlmond/Yakusha/compare/v1.5.0...HEAD
+[Unreleased]: https://github.com/MagicalAlmond/Yakusha/compare/v1.6.0...HEAD
+[1.6.0]: https://github.com/MagicalAlmond/Yakusha/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/MagicalAlmond/Yakusha/compare/v1.4.1...v1.5.0
 [1.4.1]: https://github.com/MagicalAlmond/Yakusha/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/MagicalAlmond/Yakusha/compare/v1.3.1...v1.4.0

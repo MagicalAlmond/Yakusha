@@ -351,6 +351,7 @@ test/fixtures/           各引擎最小夹具（mini-mz、mini-mv、renpy-*、r
 | 1.4.0 | **已交付**：GUI 中英双语——设置页头的语言选择器即时切换全部静态与动态文案，选择写入 `localStorage["yakusha.lang"]` 并随下次启动恢复；`gui/renderer/i18n.js` 的 en / zh 词典键集合一致，缺失键回退英文再回退键名；`<html lang>` 同步更新 | 1004 pass / 0 fail（gui-renderer 42 条、gui-i18n 5 条；`docs/gui.md` §9 新增 1.4.0 验收条目） |
 | 1.4.1 | **已交付**：首轮 GUI 评审 Blockers 修复——折叠 rail 可访问名称与焦点、Settings tab 语义与方向键、日志全高 dialog（焦点陷阱 / Escape / 背景关闭 / 还原焦点）、阶段带按 scan+extract / verify / install 真实推进、Overview 单一主 CTA 与项目路径去重、Settings 960px + 保存栏吸底 | 1004 pass / 0 fail（gui-renderer 47 条；真机 MZ 链 `tools/gui-acceptance.mjs` 通过） |
 | 1.5.0 | **已交付**：GUI COMPASS 布局——顶部 Workspace / Dictionary / Settings 三页导航、随页 248px 左栏、Workspace 单步任务卡 + Route ahead + Project Compass、Dictionary 统计/搜索/筛选/表格/详情、Settings 左表单右 Service status 与 Test connection；页面切换重置工作区滚动 | 1004 pass / 0 fail（gui-renderer 42 条、gui-i18n 5 条；真机 MZ 全链与逐页截图通过） |
+| 1.6.0 | **已交付**：翻译质量工作台——Dictionary 全部条目编辑 / 四筛选 / 行多选与批量清空 / Flagged、Verify 问题面板与跳转、Settings Glossary 项目词表（读写 / 导入导出 / terms 挖掘 / glossary-only 应用）、Test connection 生成探测、原生 pickOpenFile / pickSaveFile | 1022 pass / 0 fail（gui-renderer 46 条、gui-main 29 条、gui-preload 14 条、gui-glossary 6 条；真机 MZ 链 + quality 检查通过） |
 
 ## 10. 风险
 

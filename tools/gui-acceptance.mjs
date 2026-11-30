@@ -193,6 +193,12 @@ async function clickSelector(cdp, selector) {
   await cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", clickCount: 1 });
 }
 
+async function clickJs(cdp, selector) {
+  const clicked = await cdp.evaluate('(() => { const el = document.querySelector(' + JSON.stringify(selector) + '); if (!el) return false; el.click(); return true; })()');
+  if (!clicked) throw new Error("cannot click " + selector);
+  await sleep(150);
+}
+
 async function clickCommand(cdp, logFile, selector, command, timeout) {
   const before = countResults(logFile, command);
   await clickSelector(cdp, selector);
@@ -458,6 +464,47 @@ async function checkConfigForm(cdp, logFile, artifacts, timeout) {
   return { savedScreenshot: savedShot, model: "demo-model", baseUrl: "http://127.0.0.1:9/v1", apiFormat: "responses", fetchedModels: [firstModel] };
 }
 
+async function checkQuality(cdp, logFile, artifacts, timeout) {
+  await clickJs(cdp, "#nav-dictionary");
+  await waitFor(cdp, 'document.getElementById("page-dictionary").hidden === false', timeout, "dictionary page");
+  await clickJs(cdp, "#dict-load");
+  await waitFor(cdp, 'document.getElementById("dict-table-body").children.length > 0', timeout, "dictionary rows");
+  const total = await cdp.evaluate('document.getElementById("dict-stat-total").textContent');
+  const firstRow = await cdp.evaluate('document.getElementById("dict-table-body").children[0].textContent');
+  await clickJs(cdp, "#dict-table-body .table-row");
+  const detail = JSON.parse(await cdp.evaluate('JSON.stringify({ source: document.getElementById("dict-selected-source").textContent, text: document.getElementById("dict-text").value, saveHidden: document.getElementById("dict-save").hidden })'));
+  if (!detail.source || detail.saveHidden) throw new Error("dictionary detail did not open for editing: " + JSON.stringify(detail));
+  const dictionaryShot = await capture(cdp, path.join(artifacts, "quality-dictionary.png"));
+  await clickJs(cdp, "#nav-workflow");
+  const beforeVerify = countResults(logFile, "verify");
+  await clickJs(cdp, "[data-cmd=verify]");
+  await waitForRunResult(logFile, "verify", beforeVerify, timeout);
+  await clickJs(cdp, "#nav-dictionary");
+  await waitFor(cdp, 'document.getElementById("page-dictionary").hidden === false && document.getElementById("verify-panel").hidden === false', timeout, "verify panel");
+  const verify = JSON.parse(await cdp.evaluate('JSON.stringify({ summary: document.getElementById("verify-summary").textContent, problems: document.getElementById("verify-problems").children.length, empty: document.getElementById("verify-empty").hidden })'));
+  if (!/errors/.test(verify.summary) || verify.problems < 1) throw new Error("verify panel is empty: " + JSON.stringify(verify));
+  await clickJs(cdp, "#verify-problems .problem-row");
+  const jumped = await cdp.evaluate('document.getElementById("dict-selected-source").textContent');
+  if (!jumped) throw new Error("clicking a verify problem did not select its dictionary entry");
+  const verifyShot = await capture(cdp, path.join(artifacts, "quality-verify.png"));
+  await clickJs(cdp, "#nav-settings");
+  await clickJs(cdp, "#tab-glossary");
+  await waitFor(cdp, 'document.getElementById("settings-glossary").hidden === false', timeout, "glossary tab");
+  await cdp.evaluate('(() => { document.getElementById("glossary-source").value = "HP"; document.getElementById("glossary-target").value = "Health"; return true; })()');
+  await clickJs(cdp, "#glossary-add");
+  await waitFor(cdp, 'document.getElementById("glossary-table-body").children.length === 1', timeout, "glossary row");
+  await clickJs(cdp, "#glossary-save");
+  await waitFor(cdp, 'document.getElementById("glossary-state").textContent === "Glossary saved"', timeout, "glossary save");
+  const glossary = JSON.parse(await cdp.evaluate('JSON.stringify({ count: document.getElementById("glossary-count").textContent, file: document.getElementById("glossary-file").textContent, state: document.getElementById("glossary-state").textContent })'));
+  const glossaryShot = await capture(cdp, path.join(artifacts, "quality-glossary.png"));
+  await clickJs(cdp, "#tab-service");
+  await clickJs(cdp, "#config-test");
+  await waitFor(cdp, 'document.getElementById("settings-status-reply").textContent !== "Test the connection to see a reply."', timeout, "provider reply");
+  const probe = JSON.parse(await cdp.evaluate('JSON.stringify({ reply: document.getElementById("settings-status-reply").textContent, roundtrip: document.getElementById("settings-status-roundtrip").textContent })'));
+  if (!probe.reply || !/ms/.test(probe.roundtrip)) throw new Error("provider probe did not report a reply: " + JSON.stringify(probe));
+  return { total, firstRow, detail, verify, jumped, glossary, probe, screenshots: { dictionary: dictionaryShot, verify: verifyShot, glossary: glossaryShot } };
+}
+
 function killTree(child) {
   if (!child || child.exitCode !== null) return;
   if (process.platform === "win32" && child.pid) {
@@ -526,6 +573,7 @@ async function main() {
     for (const item of prepared) {
       summary.chains.push(await runChain(cdp, item.chain, item.dir, logFile, shots, options.timeout));
     }
+    summary.quality = await checkQuality(cdp, logFile, shots, options.timeout);
     summary.logDock = await checkLogDock(cdp, shots, options.timeout);
     summary.language = await checkLanguage(cdp, shots, options.timeout);
     summary.ok = true;

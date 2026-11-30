@@ -106,7 +106,9 @@ const state = {
   ipc: new Map(),
   windows: [],
   dialogResult: { canceled: false, filePaths: [] },
+  dialogSaveResult: { canceled: false, filePath: "" },
   dialogCalls: [],
+  dialogSaveCalls: [],
   bridges: [],
   rendererInvokes: [],
   rendererListeners: new Map(),
@@ -214,6 +216,10 @@ export const dialog = {
     state.dialogCalls.push(opts);
     return state.dialogResult;
   },
+  async showSaveDialog(win, opts) {
+    state.dialogSaveCalls.push(opts);
+    return state.dialogSaveResult;
+  },
   showErrorBox(title, content) {
     state.errorBoxes.push({ title, content });
   },
@@ -242,7 +248,9 @@ export function __reset(overrides = {}) {
   state.ipc = new Map();
   state.windows = [];
   state.dialogResult = { canceled: false, filePaths: [] };
+  state.dialogSaveResult = { canceled: false, filePath: "" };
   state.dialogCalls = [];
+  state.dialogSaveCalls = [];
   state.errorBoxes = [];
   state.userDataPath = scratchProfile();
   state.switches = {};

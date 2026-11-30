@@ -1,0 +1,148 @@
+/**
+ * Project glossary access for the GUI shell.
+ *
+ * A glossary is the file `translate --glossary` already reads: a
+ * `yakusha/glossary/1` document whose `entries` map source text to target
+ * text. This module owns only the project-local file at
+ * `<game>/yakusha/glossary.json` (or an explicitly chosen import/export
+ * path). It does not invent a second format and it does not touch the
+ * dictionary.
+ *
+ * @module gui/glossary
+ */
+
+import fs from "node:fs";
+import path from "node:path";
+
+import { writeFileAtomic } from "../src/core/atomic.js";
+
+export const GLOSSARY_FORMAT = "yakusha/glossary/1";
+export const GLOSSARY_DIR = "yakusha";
+export const GLOSSARY_FILE = "glossary.json";
+
+/**
+ * @param {string} projectRoot
+ * @param {string} [file] absolute path or a path relative to the game root
+ * @returns {string}
+ */
+export function glossaryPath(projectRoot, file) {
+  if (typeof file === "string" && file.trim().length > 0) {
+    return path.isAbsolute(file) ? file : path.resolve(projectRoot, file);
+  }
+  return path.join(projectRoot, GLOSSARY_DIR, GLOSSARY_FILE);
+}
+
+/**
+ * Read a glossary file. A missing default file is an empty glossary (the
+ * project simply has not made one yet); a missing explicitly chosen file is
+ * an error, because the caller asked for that exact file.
+ *
+ * @param {string} projectRoot
+ * @param {string} [file]
+ * @returns {{ file: string, exists: boolean, entries: { source: string, target: string }[], count: number }}
+ * @throws {Error & { code: string }}
+ */
+export function readGlossary(projectRoot, file) {
+  const explicit = typeof file === "string" && file.trim().length > 0;
+  const target = glossaryPath(projectRoot, file);
+  if (!fs.existsSync(target)) {
+    if (!explicit) return { file: target, exists: false, entries: [], count: 0 };
+    return fail("E_NO_GLOSSARY", "no glossary file: " + target);
+  }
+  let raw;
+  try {
+    raw = JSON.parse(fs.readFileSync(target, "utf8"));
+  } catch (error) {
+    return fail("E_GLOSSARY", "cannot read glossary " + target + ": " + ((error && error.message) || "invalid JSON"));
+  }
+  const map = raw && typeof raw === "object" && raw.entries && typeof raw.entries === "object" ? raw.entries : raw;
+  if (!map || typeof map !== "object" || Array.isArray(map)) {
+    return fail("E_GLOSSARY", "not a yakusha glossary: " + target);
+  }
+  const entries = [];
+  for (const [source, targetText] of Object.entries(map)) {
+    if (typeof targetText !== "string") {
+      return fail("E_GLOSSARY", "glossary entry is not a string: " + source);
+    }
+    if (source.length === 0) continue;
+    entries.push({ source, target: targetText });
+  }
+  entries.sort((a, b) => (a.source < b.source ? -1 : a.source > b.source ? 1 : 0));
+  return { file: target, exists: true, entries, count: entries.length };
+}
+
+/**
+ * Write a glossary. `entries` may be an array of `{source,target}` pairs or
+ * the plain source-to-target object the CLI accepts.
+ *
+ * @param {string} projectRoot
+ * @param {{ source: string, target: string }[] | Record<string, string>} entries
+ * @param {string} [file]
+ * @returns {{ file: string, exists: true, entries: { source: string, target: string }[], count: number }}
+ * @throws {Error & { code: string }}
+ */
+export function saveGlossary(projectRoot, entries, file) {
+  const target = glossaryPath(projectRoot, file);
+  const list = normalizeEntries(entries);
+  const map = {};
+  for (const entry of list) {
+    if (Object.hasOwn(map, entry.source)) return fail("E_USAGE", "duplicate glossary source: " + entry.source);
+    Object.defineProperty(map, entry.source, {
+      value: entry.target,
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
+  }
+  const document = {
+    format: GLOSSARY_FORMAT,
+    game: null,
+    generatedAt: new Date().toISOString(),
+    entries: map,
+  };
+  try {
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    writeFileAtomic(target, JSON.stringify(document, null, 2) + "\n");
+  } catch (error) {
+    return fail("E_IO", "cannot write " + target + ": " + ((error && error.code) || "write failed"));
+  }
+  return { file: target, exists: true, entries: list, count: list.length };
+}
+
+/**
+ * @param {{ source: string, target: string }[] | Record<string, string>} entries
+ * @returns {{ source: string, target: string }[]}
+ */
+export function normalizeEntries(entries) {
+  if (Array.isArray(entries)) {
+    const out = [];
+    for (const entry of entries) {
+      if (!entry || typeof entry.source !== "string" || entry.source.length === 0) {
+        return fail("E_USAGE", "a glossary source is required");
+      }
+      if (typeof entry.target !== "string") {
+        return fail("E_USAGE", "a glossary target must be a string");
+      }
+      out.push({ source: entry.source, target: entry.target });
+    }
+    return out;
+  }
+  if (!entries || typeof entries !== "object") {
+    return fail("E_USAGE", "glossary entries must be an object or an array");
+  }
+  return Object.entries(entries).map(([source, target]) => {
+    if (typeof target !== "string") return fail("E_USAGE", "a glossary target must be a string: " + source);
+    return { source, target };
+  });
+}
+
+/**
+ * @param {string} code
+ * @param {string} message
+ * @returns {never}
+ */
+function fail(code, message) {
+  const error = new Error(message);
+  error.code = code;
+  throw error;
+}

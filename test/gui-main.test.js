@@ -35,16 +35,21 @@ const IPC_CHANNELS = [
   "gui:clear-key",
   "gui:dict-load",
   "gui:dict-save",
+  "gui:dict-save-many",
+  "gui:glossary-load",
+  "gui:glossary-save",
   "gui:has-key",
   "gui:list-models",
   "gui:log-path",
   "gui:log-tail",
   "gui:open-log",
   "gui:pick-directory",
+  "gui:pick-file",
   "gui:project-state",
   "gui:resolve-input",
   "gui:run",
   "gui:save-key",
+  "gui:test-provider",
 ].sort();
 
 test("gui-main: a denied single-instance lock explains itself and quits", async () => {
@@ -160,6 +165,81 @@ test("gui-main: gui:resolve-input maps a dropped file to its folder", async () =
     kind: "missing",
   });
   fs.rmSync(scratch, { recursive: true, force: true });
+});
+
+test("gui-main: gui:pick-file wraps both native dialogs and normalizes filters", async () => {
+  const state = stub.__state();
+  state.dialogResult = { canceled: false, filePaths: ["C:/games/alpha/yakusha/dictionary.json"] };
+  const opened = await stub.ipcMain.__invoke("gui:pick-file", null, {
+    mode: "open", title: "Import glossary", filters: ["json", ".tsv", "bad/name"],
+  });
+  assert.equal(opened, "C:/games/alpha/yakusha/dictionary.json");
+  assert.equal(state.dialogCalls.at(-1).title, "Import glossary");
+  assert.deepEqual(state.dialogCalls.at(-1).properties, ["openFile"]);
+  assert.deepEqual(state.dialogCalls.at(-1).filters, [{ name: "Supported files", extensions: ["json", "tsv"] }]);
+  state.dialogResult = { canceled: true, filePaths: [] };
+  assert.equal(await stub.ipcMain.__invoke("gui:pick-file", null, { mode: "open" }), null);
+  state.dialogSaveResult = { canceled: false, filePath: "C:/games/alpha/glossary.json" };
+  const saved = await stub.ipcMain.__invoke("gui:pick-file", null, {
+    mode: "save", defaultPath: "C:/games/alpha/suggested.json", filters: ["json"],
+  });
+  assert.equal(saved, "C:/games/alpha/glossary.json");
+  assert.equal(state.dialogSaveCalls.at(-1).defaultPath, "C:/games/alpha/suggested.json");
+  state.dialogSaveResult = { canceled: true, filePath: "" };
+  assert.equal(await stub.ipcMain.__invoke("gui:pick-file", null, { mode: "save" }), null);
+});
+
+test("gui-main: gui:glossary-load and gui:glossary-save round-trip a project glossary", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "yakusha-gui-glossary-"));
+  const empty = await stub.ipcMain.__invoke("gui:glossary-load", null, root);
+  assert.equal(empty.exists, false);
+  assert.deepEqual(empty.entries, []);
+  const saved = await stub.ipcMain.__invoke("gui:glossary-save", null, root, [
+    { source: "HP", target: "生命" },
+    { source: "MP", target: "魔力" },
+  ]);
+  assert.equal(saved.exists, true);
+  assert.equal(saved.count, 2);
+  const loaded = await stub.ipcMain.__invoke("gui:glossary-load", null, root);
+  assert.deepEqual(loaded.entries, saved.entries);
+  const onDisk = JSON.parse(fs.readFileSync(path.join(root, "yakusha", "glossary.json"), "utf8"));
+  assert.equal(onDisk.format, "yakusha/glossary/1");
+  const failed = await stub.ipcMain.__invoke("gui:glossary-save", null, root, [{ source: "HP", target: 1 }]);
+  assert.equal(failed.ok, false);
+  assert.equal(failed.error.code, "E_USAGE");
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test("gui-main: gui:dict-save-many writes a validated batch", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "yakusha-gui-batch-"));
+  fs.mkdirSync(path.join(root, "yakusha"), { recursive: true });
+  fs.writeFileSync(path.join(root, "yakusha", "dictionary.json"), JSON.stringify({
+    format: "yakusha/1",
+    entries: { Alpha: { text: "" }, Beta: { text: "" } },
+  }));
+  const result = await stub.ipcMain.__invoke("gui:dict-save-many", null, root, [
+    { key: "Alpha", text: "阿尔法" },
+    { key: "Beta", text: "贝塔" },
+  ]);
+  assert.equal(result.keys.length, 2);
+  assert.equal(result.pendingCount, 0);
+  const onDisk = JSON.parse(fs.readFileSync(path.join(root, "yakusha", "dictionary.json"), "utf8"));
+  assert.equal(onDisk.entries.Alpha.text, "阿尔法");
+  const failed = await stub.ipcMain.__invoke("gui:dict-save-many", null, root, [{ key: "missing", text: "x" }]);
+  assert.equal(failed.ok, false);
+  assert.equal(failed.error.code, "E_USAGE");
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test("gui-main: gui:test-provider runs a tiny completion through the mock provider", async () => {
+  const result = await stub.ipcMain.__invoke("gui:test-provider", null, { provider: "mock" });
+  assert.equal(result.ok, true);
+  assert.equal(result.provider, "mock");
+  assert.match(result.reply, /translations/);
+  assert.equal(typeof result.latencyMs, "number");
+  const missing = await stub.ipcMain.__invoke("gui:test-provider", null, { provider: "openai" });
+  assert.equal(missing.ok, false);
+  assert.equal(missing.error.code, "E_CONFIG");
 });
 
 test("gui-main: the window is created with the hardened security settings", () => {
@@ -437,7 +517,7 @@ test("gui-main: the directory picker remembers the last folder", async () => {
   assert.equal(await stub.ipcMain.__invoke("gui:pick-directory"), "D:/games/demo");
   state.dialogResult = { canceled: false, filePaths: ["D:/games/other"] };
   await stub.ipcMain.__invoke("gui:pick-directory");
-  assert.equal(state.dialogCalls[1].defaultPath, "D:/games/demo");
+  assert.equal(state.dialogCalls.at(-1).defaultPath, "D:/games/demo");
   state.dialogResult = { canceled: true, filePaths: [] };
   assert.equal(await stub.ipcMain.__invoke("gui:pick-directory"), null);
 });

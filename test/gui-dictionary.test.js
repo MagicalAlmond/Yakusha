@@ -11,7 +11,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { readDictionary, writeEntry } from "../gui/dictionary.js";
+import { readDictionary, writeEntries, writeEntry } from "../gui/dictionary.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const FIXTURE = path.join(HERE, "fixtures", "mini-mz");
@@ -82,4 +82,38 @@ test("writeEntry rejects unknown keys and non-string text with E_USAGE", () => {
 test("writeEntry without a dictionary throws E_NO_DICTIONARY", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "yakusha-dict-none2-"));
   assert.throws(() => writeEntry(dir, "k", "v"), (error) => error.code === "E_NO_DICTIONARY");
+});
+
+test("writeEntries updates a batch in one save and reports the new totals", () => {
+  const game = tempDictGame();
+  const result = writeEntries(game, [
+    { key: "Hello world", text: "你好" },
+    { key: "Second entry", text: "" },
+  ]);
+  assert.equal(result.keys.length, 2);
+  // The legacy string entry was already translated, so only one key is pending.
+  assert.equal(result.translated, 2);
+  assert.equal(result.pendingCount, 1);
+  const onDisk = JSON.parse(fs.readFileSync(path.join(game, "yakusha", "dictionary.json"), "utf8"));
+  assert.equal(onDisk.entries["Hello world"].text, "你好");
+  assert.equal(onDisk.entries["Second entry"].text, "");
+  assert.equal(onDisk.entries["Legacy string form"].text, "旧式字符串");
+});
+
+test("writeEntries validates the whole batch before writing anything", () => {
+  const game = tempDictGame();
+  const file = path.join(game, "yakusha", "dictionary.json");
+  const before = fs.readFileSync(file, "utf8");
+  assert.throws(() => writeEntries(game, [
+    { key: "Hello world", text: "你好" },
+    { key: "missing", text: "x" },
+  ]), (error) => error.code === "E_USAGE");
+  assert.equal(fs.readFileSync(file, "utf8"), before);
+  assert.throws(() => writeEntries(game, "nope"), (error) => error.code === "E_USAGE");
+  assert.throws(() => writeEntries(game, [{ key: "Hello world", text: 1 }]), (error) => error.code === "E_USAGE");
+});
+
+test("writeEntries without a dictionary throws E_NO_DICTIONARY", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "yakusha-dict-none3-"));
+  assert.throws(() => writeEntries(dir, []), (error) => error.code === "E_NO_DICTIONARY");
 });

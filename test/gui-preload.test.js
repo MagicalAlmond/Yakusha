@@ -30,8 +30,10 @@ test("gui-preload: the bridge is exposed as window.yakusha with the documented s
   assert.equal(WORLD, "yakusha");
   assert.deepEqual(Object.keys(api).sort(), [
     "cancel", "clearApiKey", "commands", "hasApiKey", "listModels", "loadDictionary",
-    "logPath", "logTail", "onProgress", "onResult", "onWarning", "openLog", "pathForFile",
-    "pickDirectory", "projectState", "resolveInput", "run", "saveApiKey", "saveEntry",
+    "loadGlossary", "logPath", "logTail", "onProgress", "onResult", "onWarning", "openLog",
+    "pathForFile", "pickDirectory", "pickOpenFile", "pickSaveFile", "projectState",
+    "resolveInput", "run", "saveApiKey", "saveEntries", "saveEntry", "saveGlossary",
+    "testProvider",
   ]);
 });
 
@@ -106,6 +108,27 @@ test("gui-preload: credentials and dictionary channels pass arguments through", 
     ["gui:dict-save", "D:/games/x", "k1", "v1"],
   ]);
 });
+test("gui-preload: file dialogs, provider probe, batches and glossary pass arguments through", async () => {
+  stub.__reset();
+  await api.pickOpenFile("Import glossary", ["json"]);
+  await api.pickSaveFile("C:/games/x/glossary.json", "Export glossary", ["json"]);
+  await api.testProvider({ provider: "mock" });
+  await api.saveEntries("C:/games/x", [{ key: "k", text: "" }]);
+  await api.loadGlossary("C:/games/x");
+  await api.loadGlossary("C:/games/x", "C:/shared/terms.json");
+  await api.saveGlossary("C:/games/x", [{ source: "HP", target: "生命" }], "C:/shared/terms.json");
+  await flush();
+  assert.deepEqual(state.rendererInvokes, [
+    ["gui:pick-file", { mode: "open", title: "Import glossary", filters: ["json"] }],
+    ["gui:pick-file", { mode: "save", defaultPath: "C:/games/x/glossary.json", title: "Export glossary", filters: ["json"] }],
+    ["gui:test-provider", { provider: "mock" }],
+    ["gui:dict-save-many", "C:/games/x", [{ key: "k", text: "" }]],
+    ["gui:glossary-load", "C:/games/x", undefined],
+    ["gui:glossary-load", "C:/games/x", "C:/shared/terms.json"],
+    ["gui:glossary-save", "C:/games/x", [{ source: "HP", target: "生命" }], "C:/shared/terms.json"],
+  ]);
+});
+
 test("gui-preload: progress, warning and result subscriptions target the right channels", () => {
   stub.__reset();
   const seen = [];

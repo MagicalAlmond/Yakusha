@@ -96,6 +96,50 @@ export function writeEntry(projectRoot, key, text) {
 }
 
 /**
+ * Write several entries in one load/save pass. This is the batch form of
+ * {@link writeEntry}; unknown keys fail the whole batch before anything is
+ * written, so a partially applied bulk edit cannot happen.
+ *
+ * @param {string} projectRoot game root directory
+ * @param {{ key: string, text: string }[]} updates
+ * @returns {{ file: string, keys: string[], translated: number, pendingCount: number }}
+ * @throws {Error & { code: string }} E_NO_DICTIONARY / E_DICTIONARY / E_USAGE
+ */
+export function writeEntries(projectRoot, updates) {
+  if (!Array.isArray(updates)) return fail("E_USAGE", "a list of dictionary updates is required");
+  for (const update of updates) {
+    if (!update || typeof update.key !== "string" || update.key.length === 0) {
+      return fail("E_USAGE", "a dictionary entry key is required");
+    }
+    if (typeof update.text !== "string") return fail("E_USAGE", "the entry text must be a string");
+  }
+  const file = dict.dictionaryPath(projectRoot);
+  if (!fs.existsSync(file)) return fail("E_NO_DICTIONARY", "no dictionary yet: " + file);
+  let data;
+  try {
+    data = dict.loadDictionary(file);
+  } catch (error) {
+    return fail("E_DICTIONARY", error && error.message ? error.message : String(error));
+  }
+  for (const update of updates) {
+    if (!Object.hasOwn(data.entries, update.key)) return fail("E_USAGE", "no such dictionary entry: " + update.key);
+  }
+  for (const update of updates) data.entries[update.key].text = update.text;
+  try {
+    dict.saveDictionary(file, data);
+  } catch (error) {
+    return fail("E_IO", "cannot write " + file + ": " + ((error && error.code) || "write failed"));
+  }
+  const translated = Object.values(data.entries).filter((entry) => entry.text !== "").length;
+  return {
+    file,
+    keys: updates.map((update) => update.key),
+    translated,
+    pendingCount: Object.keys(data.entries).length - translated,
+  };
+}
+
+/**
  * @param {string} code
  * @param {string} message
  * @returns {never}

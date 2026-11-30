@@ -35,10 +35,17 @@ const IDS = [
   "rail-toggle", "rail-toggle-icon", "ui-language",
   "rail-project-state", "rail-progress-fill", "route-prepare", "route-translate", "route-deliver",
   "route-prepare-status", "route-translate-status", "route-deliver-status",
-  "dict-stat-total", "dict-stat-pending", "dict-stat-translated", "dict-stat-project",
+  "dict-stat-total", "dict-stat-pending", "dict-stat-translated", "dict-stat-flagged",
   "dict-search", "dict-filter-all", "dict-filter-pending", "dict-filter-all-2", "dict-filter-pending-2",
+  "dict-filter-translated", "dict-filter-translated-2", "dict-filter-flagged", "dict-filter-flagged-2",
   "dict-table-body", "dict-empty", "dict-count", "dict-detail", "dict-selected-source",
   "dict-selected-target", "dict-selected-meta", "dict-count-all", "dict-count-pending",
+  "dict-count-translated", "dict-count-flagged", "dict-select-all", "dict-bulk-state",
+  "dict-bulk-clear", "dict-clear", "verify-panel", "verify-summary", "verify-problems",
+  "verify-empty", "import-strategy", "settings-status-reply", "glossary-count", "glossary-file",
+  "glossary-search", "glossary-reload", "glossary-generate", "glossary-import", "glossary-export",
+  "glossary-source", "glossary-target", "glossary-add", "glossary-table-body", "glossary-empty",
+  "glossary-save", "glossary-apply", "glossary-overwrite", "glossary-state",
   "settings-status-dot", "settings-status", "settings-status-copy", "settings-status-provider",
   "settings-status-endpoint", "settings-status-checked", "settings-status-roundtrip",
   "config-test", "settings-test",
@@ -167,6 +174,12 @@ function makeDom(options = {}) {
       clearApiKey: async () => ({}),
       loadDictionary: async () => ({ ok: true, entries: [], translated: 0, pendingCount: 0 }),
       saveEntry: async () => ({ ok: true, translated: 0, pendingCount: 0 }),
+      saveEntries: async () => ({ ok: true, translated: 0, pendingCount: 0 }),
+      pickOpenFile: async () => null,
+      pickSaveFile: async () => null,
+      testProvider: async () => ({ ok: true, latencyMs: 1, reply: "OK" }),
+      loadGlossary: async () => ({ ok: true, exists: false, file: "C:/games/alpha/yakusha/glossary.json", entries: [] }),
+      saveGlossary: async () => ({ ok: true, exists: true, file: "C:/games/alpha/yakusha/glossary.json", entries: [] }),
       pickDirectory: async () => null,
       pathForFile: () => "",
       resolveInput: async (value) => ({ input: value, path: value, kind: "directory" }),
@@ -346,7 +359,7 @@ test("a failed scan keeps the previous project and its capability bits", async (
   assert.deepEqual({ ...call[2] }, {});
 });
 
-test("the dictionary editor lists pending keys and opens the editor", async () => {
+test("the dictionary editor lists every key and opens the editor", async () => {
   const dom = makeDom();
   dom.window.yakusha.pickDirectory = async () => "C:/games/alpha";
   dom.envelopes.push({
@@ -367,12 +380,15 @@ test("the dictionary editor lists pending keys and opens the editor", async () =
   await flush();
   assert.equal(
     dom.elements.get("dict-summary").textContent,
-    "1 translated, 2 pending (3 keys) — showing the first 2 pending",
+    "1 translated, 2 pending (3 keys)",
   );
+  // The hidden select carries only the selected key; the table carries the rest.
   const select = dom.elements.get("dict-key");
-  assert.equal(select.children.length, 2);
+  assert.equal(select.children.length, 1);
   assert.equal(select.children[0].value, "Second line");
-  assert.equal(select.hidden, false);
+  // The legacy select stays in the DOM for the keyboard path but the visible
+  // editor is the table plus the detail textarea.
+  assert.equal(select.hidden, true);
   assert.equal(dom.elements.get("dict-text").hidden, false);
   assert.equal(dom.elements.get("dict-save").hidden, false);
 });
@@ -967,4 +983,130 @@ test("the language selector switches static and dynamic text and remembers the c
   assert.equal(dom.elements.get("task-state").textContent, "进行中");
   assert.equal(dom.document.documentElement.lang, "zh");
   assert.equal(dom.storage.getItem("yakusha.lang"), "zh");
+});
+
+test("the quality table renders translations, contexts and the flagged filter", async () => {
+  const dom = makeDom();
+  await scan(dom, {
+    ok: true, outcome: "ok", engine: "mz", root: "C:/games/alpha", gameTitle: "Alpha",
+    capabilities: { runtime: "plugin", launch: true },
+  });
+  dom.window.yakusha.loadDictionary = async () => ({
+    ok: true, translated: 1, pendingCount: 2,
+    entries: [
+      { key: "Alpha", text: "阿尔法", contexts: ["scene one"], pending: false },
+      { key: "Beta", text: "", contexts: [], pending: true },
+      { key: "Gamma", text: "", contexts: [], pending: true, error: { code: "E_X", message: "bad" } },
+    ],
+  });
+  let saved = null;
+  dom.window.yakusha.saveEntry = async (root, key, text) => {
+    saved = { root, key, text };
+    return { ok: true, translated: 1, pendingCount: 2 };
+  };
+  await dom.elements.get("dict-load").click();
+  await flush();
+  assert.equal(dom.elements.get("dict-stat-total").textContent, "3");
+  assert.equal(dom.elements.get("dict-stat-pending").textContent, "2");
+  assert.equal(dom.elements.get("dict-stat-translated").textContent, "1");
+  assert.equal(dom.elements.get("dict-stat-flagged").textContent, "1");
+  assert.equal(dom.elements.get("dict-count-flagged").textContent, "1");
+  const body = dom.elements.get("dict-table-body");
+  assert.equal(body.children.length, 3);
+  assert.equal(body.children[0].children[2].textContent, "阿尔法");
+  assert.equal(body.children[0].children[3].textContent, "scene one");
+  await dom.elements.get("dict-filter-flagged").click();
+  assert.equal(body.children.length, 1);
+  assert.equal(body.children[0].children[1].textContent, "Gamma");
+  await body.children[0].click();
+  assert.equal(dom.elements.get("dict-selected-source").textContent, "Gamma");
+  dom.elements.get("dict-text").value = "伽马";
+  await dom.elements.get("dict-save").click();
+  await flush();
+  assert.deepEqual(saved, { root: "C:/games/alpha", key: "Gamma", text: "伽马" });
+});
+
+test("the verify panel lists problems and jumps to the dictionary entry", async () => {
+  const dom = makeDom();
+  await scan(dom, {
+    ok: true, outcome: "ok", engine: "mz", root: "C:/games/alpha", gameTitle: "Alpha",
+    capabilities: { runtime: "plugin", launch: true },
+  });
+  dom.window.yakusha.loadDictionary = async () => ({
+    ok: true, translated: 1, pendingCount: 1,
+    entries: [
+      { key: "Alpha", text: "阿尔法", contexts: [], pending: false },
+      { key: "Beta", text: "", contexts: [], pending: true },
+    ],
+  });
+  await dom.elements.get("dict-load").click();
+  await flush();
+  dom.envelopes.push({
+    ok: true, outcome: "findings", errors: 1, warnings: 1,
+    problems: [
+      { kind: "kana", severity: "warn", key: "Beta", detail: "kana left" },
+      { kind: "echo", severity: "error", key: "Alpha", detail: "echo of source" },
+    ],
+  });
+  await action(dom, "verify").click();
+  await flush();
+  assert.equal(dom.elements.get("verify-panel").hidden, false);
+  assert.equal(dom.elements.get("verify-summary").textContent, "1 errors · 1 warnings");
+  const list = dom.elements.get("verify-problems");
+  assert.equal(list.children.length, 2);
+  assert.match(list.children[0].className, /is-error/);
+  await list.children[0].click();
+  assert.equal(dom.elements.get("page-dictionary").hidden, false);
+  assert.equal(dom.elements.get("dict-selected-source").textContent, "Alpha");
+});
+
+test("the glossary loads, adds, saves, mines and applies terms", async () => {
+  const dom = makeDom();
+  await scan(dom, {
+    ok: true, outcome: "ok", engine: "mz", root: "C:/games/alpha", gameTitle: "Alpha",
+    capabilities: { runtime: "plugin", launch: true },
+  });
+  const file = "C:/games/alpha/yakusha/glossary.json";
+  dom.window.yakusha.loadGlossary = async () => ({ file, exists: true, entries: [{ source: "HP", target: "生命" }] });
+  let saved = null;
+  dom.window.yakusha.saveGlossary = async (root, entries, out) => {
+    saved = { root, entries, out: out || file };
+    return { file: out || file, exists: true, entries };
+  };
+  await dom.elements.get("nav-settings").click();
+  await flush();
+  assert.equal(dom.elements.get("page-settings").hidden, false);
+  assert.equal(dom.elements.get("glossary-count").textContent, "1 terms");
+  assert.equal(dom.elements.get("glossary-file").textContent, "yakusha/glossary.json");
+  assert.equal(dom.elements.get("glossary-table-body").children.length, 1);
+  dom.elements.get("glossary-source").value = "MP";
+  dom.elements.get("glossary-target").value = "魔力";
+  await dom.elements.get("glossary-add").click();
+  assert.equal(dom.elements.get("glossary-count").textContent, "2 terms");
+  await dom.elements.get("glossary-save").click();
+  await flush();
+  assert.equal(saved.entries.length, 2);
+  dom.envelopes.push({ ok: true, outcome: "ok", terms: [{ name: "ATK", suggested: "攻击", status: "ok" }] });
+  await dom.elements.get("glossary-generate").click();
+  await flush();
+  assert.equal(dom.elements.get("glossary-count").textContent, "3 terms");
+  dom.envelopes.push({ ok: true, outcome: "ok", translated: 3, pending: 0 });
+  await dom.elements.get("glossary-apply").click();
+  await flush(); await flush();
+  const call = dom.runCalls.at(-1);
+  assert.equal(call[0], "translate");
+  assert.equal(call[2].glossary, file);
+  assert.equal(call[2]["glossary-only"], true);
+});
+
+test("the connection test reports the provider reply and round trip", async () => {
+  const dom = makeDom();
+  dom.elements.get("config-provider").value = "openai";
+  dom.elements.get("config-model").value = "test-model";
+  dom.window.yakusha.testProvider = async () => ({ ok: true, latencyMs: 42, reply: "OK" });
+  await dom.elements.get("config-test").click();
+  await flush();
+  assert.equal(dom.elements.get("settings-status-reply").textContent, "OK");
+  assert.equal(dom.elements.get("settings-status-roundtrip").textContent, "42 ms");
+  assert.match(dom.elements.get("toasts").children.at(-1).textContent, /Service replied: OK/);
 });
