@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+- Browse every dictionary entry and verification finding with page controls. Filter findings by severity and type and jump directly to the affected entry.
+- Mark entries for follow-up or approve a saved translation. Editing the translation invalidates approval.
+- Select only the current page and confirm the number of translations to clear. A changed translation aborts the batch.
+- Copy saved terms from recent projects or import JSON, CSV and TSV glossaries. Keep local terms by default or opt into replacing conflicts.
+
 ## [1.6.0] - 2026-11-30
 
 ### Added

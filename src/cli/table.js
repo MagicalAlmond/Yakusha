@@ -151,6 +151,13 @@ export function serialiseJsonl(rows) {
   return lines.length === 0 ? "" : lines.join("\n") + "\n";
 }
 
+/** Shared quoted-record reader for dictionary and glossary tables. */
+export function parseDelimitedRows(text, separator) {
+  const records = splitRecords(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text);
+  while (records.length && records.at(-1) === "") records.pop();
+  return records.map((record) => splitRecord(record, separator));
+}
+
 /**
  * Parse a table file back into rows. Accepts the exact format
  * serialiseTable writes (BOM + CRLF) and the friendlier variants a text
@@ -169,13 +176,7 @@ export function serialiseJsonl(rows) {
  */
 export function parseTable(text, format) {
   const separator = format === "csv" ? CSV_SEPARATOR : TSV_SEPARATOR;
-  let body = text;
-  if (body.charCodeAt(0) === 0xfeff) body = body.slice(1);
-  const records = splitRecords(body);
-  // Editors like to leave one extra blank line; a trailing empty record is
-  // formatting, not a row. One in the middle stays an error.
-  while (records.length > 0 && records[records.length - 1] === "") records.pop();
-  const rows = records.map((record) => splitRecord(record, separator));
+  const rows = parseDelimitedRows(text, separator);
   if (rows.length === 0 || rows[0].length !== TABLE_HEADER.length ||
       TABLE_HEADER.some((name, index) => rows[0][index] !== name)) {
     throw new CliError("E_DICTIONARY", "table file must start with the header row source" + separator + "target" + separator + "contexts");

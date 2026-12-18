@@ -84,3 +84,17 @@ test("glossary: save accepts a flat map, an explicit path and rejects duplicates
   assert.throws(() => saveGlossary(root, [{ source: "", target: "x" }]), (error) => error.code === "E_USAGE");
   assert.throws(() => saveGlossary(root, [{ source: "HP", target: 1 }]), (error) => error.code === "E_USAGE");
 });
+
+test("shared glossary tables accept quoted CSV, BOM, TSV and dictionary exports", () => {
+  const root = tempRoot();
+  const csv = path.join(root, "shared.CSV");
+  fs.writeFileSync(csv, '\uFEFFsource,target\r\n"A,B","甲""乙\n丙"\r\nEmpty,\r\n');
+  assert.deepEqual(readGlossary(root, csv).entries, [{ source: "A,B", target: '甲"乙\n丙' }]);
+  fs.writeFileSync(path.join(root, "shared.tsv"), "source\ttarget\tcontexts\nMP\t魔力\tSYS\nMP\t魔力\tSYS2\n");
+  assert.deepEqual(readGlossary(root, "shared.tsv").entries, [{ source: "MP", target: "魔力" }]);
+  for (const bad of ["source,target\nx,a\nx,b", "key,value\nx,b", "source,target\nx", "source,target\n,x"]) {
+    fs.writeFileSync(csv, bad);
+    assert.throws(() => readGlossary(root, csv), { code: "E_GLOSSARY" });
+  }
+  assert.equal(readGlossary(root).exists, false);
+});

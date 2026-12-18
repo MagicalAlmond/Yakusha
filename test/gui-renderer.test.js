@@ -12,6 +12,12 @@ const RECENT = path.join(ROOT, "gui", "renderer", "recent.js");
 const I18N = path.join(ROOT, "gui", "renderer", "i18n.js");
 
 const IDS = [
+  "glossary-project", "glossary-recent", "glossary-copy", "verify-stale",
+  "dict-filter-marked", "dict-count-marked", "dict-filter-approved", "dict-count-approved", "dict-pager",
+  "dict-prev", "dict-page", "dict-pages", "dict-next", "dict-confirm",
+  "dict-confirm-message", "dict-cancel", "dict-confirm-clear", "dict-mark", "dict-approve",
+  "dict-key-field", "verify-severity", "verify-kind", "verify-pager", "verify-prev",
+  "verify-page", "verify-pages", "verify-next", "glossary-replace",
   "project-line", "project-input", "engine-badge", "pick", "launch-run", "launch-original",
   "launch-translated", "cancel", "progress", "bar-fill", "progress-bar", "progress-text",
   "dict-load", "dict-summary", "dict-key", "dict-text", "dict-save", "import-run",
@@ -1109,4 +1115,142 @@ test("the connection test reports the provider reply and round trip", async () =
   assert.equal(dom.elements.get("settings-status-reply").textContent, "OK");
   assert.equal(dom.elements.get("settings-status-roundtrip").textContent, "42 ms");
   assert.match(dom.elements.get("toasts").children.at(-1).textContent, /Service replied: OK/);
+});
+
+async function qualityDom(size) {
+  const dom = makeDom();
+  await scan(dom, { ok: true, outcome: "ok", engine: "mz", root: "C:/games/alpha", gameTitle: "Alpha",
+    capabilities: { runtime: "plugin", launch: true } });
+  const entries = Array.from({ length: size }, (_, i) => ({ key: "item" + i, text: "target" + i, pending: false }));
+  dom.window.yakusha.loadDictionary = async () => ({ entries, translated: size, pendingCount: 0 });
+  await dom.elements.get("dict-load").click();
+  return { dom, entries, el: (id) => dom.elements.get(id) };
+}
+
+test("40k terms: page-local selection, cancellation and explicit bulk confirmation", async () => {
+  const { dom, el } = await qualityDom(40002);
+  let updates = null;
+  dom.window.yakusha.saveEntries = async (_, rows) => { updates = rows; return { ok: true }; };
+  const all = el("dict-select-all");
+  const body = el("dict-table-body");
+  assert.equal(body.children.length, 100);
+  all.checked = true;
+  await all.dispatch("change");
+  await el("dict-bulk-clear").click();
+  assert.match(el("dict-confirm-message").textContent, /100/);
+  await el("dict-cancel").click();
+  assert.equal(updates, null);
+  el("dict-page").value = "401";
+  await el("dict-page").dispatch("change");
+  assert.equal(all.checked, false);
+  assert.equal(body.children.length, 2);
+  all.checked = true;
+  await all.dispatch("change");
+  await el("dict-bulk-clear").click();
+  assert.equal(updates, null);
+  await el("dict-confirm-clear").click();
+  assert.equal(updates.length, 2);
+  assert.equal(updates[1].key, "item40001");
+  assert.equal(updates[1].expectedText, "target40001");
+  assert.equal(updates[1].text, "");
+  await el("dict-prev").click();
+  assert.equal(body.children[0].children[1].textContent, "item39900");
+  el("dict-search").value = "item40001";
+  await el("dict-search").dispatch("input");
+  assert.equal(body.children.length, 1);
+  assert.equal(el("dict-pager").hidden, true);
+});
+
+test("problem paging and severity/type filters jump past the first 300 terms", async () => {
+  const { dom, el } = await qualityDom(502);
+  const problems = Array.from({ length: 101 }, (_, i) => ({
+    severity: i ? "warn" : "error", key: "item" + (400 + i), kind: i ? "kana" : "echo",
+  }));
+  dom.envelopes.push({ ok: true, outcome: "findings", errors: 1, warnings: 100, problems });
+  await action(dom, "verify").click();
+  await flush();
+  const list = el("verify-problems");
+  assert.equal(list.children.length, 50);
+  await el("verify-next").click();
+  await el("verify-next").click();
+  assert.equal(list.children.length, 1);
+  await el("dict-filter-pending").click();
+  await list.children[0].click();
+  assert.equal(el("dict-page").value, "6");
+  assert.equal(el("dict-selected-source").textContent, "item500");
+  el("verify-severity").value = "warning";
+  await el("verify-severity").dispatch("change");
+  assert.equal(el("verify-page").value, "1");
+  el("verify-kind").value = "echo";
+  await el("verify-kind").dispatch("change");
+  assert.equal(list.children.length, 0);
+  el("verify-severity").value = "error";
+  await el("verify-severity").dispatch("change");
+  assert.equal(list.children.length, 1);
+});
+
+test("review actions use saved text and remain separate from automatic findings", async () => {
+  const { dom, entries, el } = await qualityDom(2);
+  dom.window.yakusha.saveEntries = async (_, [update]) => {
+    assert.equal(update.expectedText, entries[0].text);
+    entries[0].review = update.review;
+    return { ok: true };
+  };
+  await el("dict-mark").click();
+  assert.equal(el("dict-count-marked").textContent, "1");
+  assert.equal(el("dict-count-flagged").textContent, "0");
+  await el("dict-filter-marked").click();
+  assert.equal(el("dict-table-body").children.length, 1);
+  el("dict-text").value = "draft";
+  await el("dict-approve").click();
+  assert.equal(entries[0].review, "marked");
+  el("dict-text").value = entries[0].text;
+  await el("dict-approve").click();
+  assert.equal(el("dict-count-approved").textContent, "1");
+  assert.equal(el("dict-table-body").children.length, 0);
+});
+
+test("shared glossary merge keeps existing terms by default and never saves to the source", async () => {
+  const { dom, el } = await qualityDom(1);
+  const api = dom.window.yakusha;
+  api.pickOpenFile = async () => "C:/shared.csv";
+  api.loadGlossary = async (_, from) => ({ exists: true, file: from || "C:/games/alpha/yakusha/glossary.json",
+    entries: [{ source: "HP", target: from ? "new" : "existing" }] });
+  let saved;
+  api.saveGlossary = async (...args) => { saved = args; return { ok: true }; };
+  await el("glossary-reload").click();
+  await el("glossary-import").click();
+  await el("glossary-save").click();
+  assert.equal(saved[1][0].target, "existing");
+  assert.equal(saved.length, 2);
+  el("glossary-replace").checked = true;
+  await el("glossary-import").click();
+  await el("glossary-save").click();
+  assert.equal(saved[1][0].target, "new");
+});
+
+test("recent project glossary copy is read-only for the source and saved to the active project", async () => {
+  const { dom, el } = await qualityDom(1);
+  const api = dom.window.yakusha;
+  await scan(dom, { ok: true, outcome: "ok", engine: "mv", root: "C:/games/beta", gameTitle: "Beta",
+    capabilities: { runtime: "plugin", launch: true } });
+  assert.equal(el("glossary-recent").hidden, false);
+  assert.equal(el("glossary-project").children.length, 1);
+  const project = el("glossary-project").children[0].value;
+  assert.equal(project, "C:/games/alpha");
+  el("glossary-project").value = project;
+  api.loadGlossary = async (root) => {
+    assert.equal(root, project);
+    return { exists: true, entries: [{ source: "HP", target: "生命" }] };
+  };
+  let destination;
+  api.saveGlossary = async (root, entries) => {
+    destination = root;
+    assert.equal(entries[0].target, "生命");
+    return { ok: true };
+  };
+  await el("glossary-copy").click();
+  assert.equal(destination, undefined);
+  await el("glossary-save").click();
+  assert.equal(destination, "C:/games/beta");
 });

@@ -479,3 +479,20 @@ body.dragging .drop-overlay { display: flex; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition: none !important; animation: none !important; }
 }
+
+/* Dictionary and verification navigation */
+.table-foot, .table-foot-actions { flex-wrap: wrap; }
+.quality-pager, .quality-filters, .bulk-confirm, .quality-overwrite {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 12px;
+}
+.quality-pager input { width: 62px; padding: 5px; border: 1px solid var(--line-strong); border-radius: 6px; color: var(--ink); background: var(--surface); }
+.quality-filters, .problems-card .quality-pager, .review-actions { margin-bottom: 10px; }
+.quality-filters select { flex: 1; min-width: 0; padding: 6px; border-radius: 6px; border: 1px solid var(--line-strong); color: var(--ink); background: var(--surface); font: inherit; }
+.bulk-confirm { padding: 10px 14px; color: var(--red); background: var(--surface-2); }
+.bulk-confirm span[role] { flex: 1 1 180px; }
+#dict-confirm-clear { color: white; background: var(--red); }
+.review-actions button[aria-pressed="true"] { color: var(--teal); background: var(--teal-soft-2); }
+.quality-pager[hidden], .bulk-confirm[hidden] { display: none; }
+#glossary-recent[hidden] { display: none; }
+#glossary-project { max-width: 220px; }
+#verify-stale { color: var(--amber); }

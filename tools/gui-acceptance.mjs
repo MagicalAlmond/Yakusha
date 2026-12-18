@@ -9,6 +9,7 @@
  *
  * Usage:
  *   node tools/gui-acceptance.mjs                 # all five chains
+ *   node tools/gui-acceptance.mjs --quality-only  # isolated 40k-entry workbench
  *   node tools/gui-acceptance.mjs --only mz,renpy
  *   node tools/gui-acceptance.mjs --timeout 60000
  *   node tools/gui-acceptance.mjs --exe dist/yakusha-0.79.0-win-x64/Yakusha.exe
@@ -54,6 +55,7 @@ function parseArgs(argv) {
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
     if (arg === "--only") options.only = argv[++index];
+    else if (arg === "--quality-only") options.qualityOnly = true;
     else if (arg === "--timeout") options.timeout = Number(argv[++index]);
     else if (arg === "--port") options.port = Number(argv[++index]);
     else if (arg === "--exe") {
@@ -310,7 +312,7 @@ async function runChain(cdp, chain, dir, logFile, artifacts, timeout) {
   const launchUi = JSON.parse(await cdp.evaluate('JSON.stringify({ run: { hidden: document.getElementById("launch-run").hidden, disabled: document.getElementById("launch-run").disabled }, original: { hidden: document.getElementById("launch-original").hidden, disabled: document.getElementById("launch-original").disabled }, translated: { hidden: document.getElementById("launch-translated").hidden, disabled: document.getElementById("launch-translated").disabled, title: document.getElementById("launch-translated").title } })'));
   if (chain.engine === "rgss") {
     if (launchUi.run.hidden !== true || launchUi.original.hidden !== false || launchUi.translated.hidden !== false) throw new Error(chain.id + " launch buttons do not show the RGSS original/translated pair");
-    if (launchUi.translated.disabled !== true || launchUi.translated.title !== "游戏未进行翻译") throw new Error(chain.id + " translated launch button is not gated before translation");
+    if (launchUi.translated.disabled !== true || launchUi.translated.title !== "The game has not been translated yet") throw new Error(chain.id + " translated launch button is not gated before translation");
   } else if (launchUi.run.hidden !== false || launchUi.original.hidden !== true || launchUi.translated.hidden !== true) {
     throw new Error(chain.id + " launch buttons do not show the single launch button");
   }
@@ -505,6 +507,49 @@ async function checkQuality(cdp, logFile, artifacts, timeout) {
   return { total, firstRow, detail, verify, jumped, glossary, probe, screenshots: { dictionary: dictionaryShot, verify: verifyShot, glossary: glossaryShot } };
 }
 
+/** Use only the private fixture prepared under this run's artifact directory. */
+async function checkLargeDictionary(cdp, root, shots, timeout) {
+  const file = path.join(root, "yakusha", "dictionary.json");
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const entries = {};
+  for (let i = 0; i < 40002; i++) {
+    const id = String(i).padStart(5, "0");
+    entries["台詞 " + id] = { text: (i >= 39901 ? "かな" : "台词") + id, contexts: ["Map001"] };
+  }
+  fs.writeFileSync(file, JSON.stringify({ format: "yakusha/1", entries }));
+  await setLanguage(cdp, "zh", timeout);
+  await cdp.evaluate('showProjectRoot(' + JSON.stringify(root) + ', "Quality"); showPage("dictionary")');
+  await clickJs(cdp, "#dict-load");
+  await waitFor(cdp, '$("dict-table-body").children.length === 100 && $("dict-page").max === "401"', timeout, "large dictionary");
+  await clickJs(cdp, "#dict-approve");
+  await waitFor(cdp, '$("dict-count-approved").textContent === "1"', timeout, "review approval");
+  await clickJs(cdp, "#dict-select-all");
+  await clickJs(cdp, "#dict-bulk-clear");
+  await clickJs(cdp, "#dict-cancel");
+  await cdp.evaluate('$("dict-page").value = "401"; $("dict-page").dispatchEvent(new Event("change"))');
+  await waitFor(cdp, '$("dict-table-body").children.length === 2 && !$("dict-select-all").checked', timeout, "last page");
+  await clickJs(cdp, "#dict-table-body .table-row");
+  await clickJs(cdp, "#dict-mark");
+  await waitFor(cdp, '$("dict-count-marked").textContent === "1"', timeout, "manual mark");
+  await cdp.evaluate('run("verify").then(result => result.ok)');
+  await waitFor(cdp, '!$("verify-pager").hidden', timeout, "multiple pages of findings");
+  await clickJs(cdp, "#verify-next");
+  await clickJs(cdp, "#verify-problems .problem-row");
+  await waitFor(cdp, 'Number($("dict-page").value) >= 400', timeout, "jump to finding");
+  const screenshot = await capture(cdp, path.join(shots, "large-dictionary.png"));
+  await cdp.evaluate('$("dict-page").value = "401"; $("dict-page").dispatchEvent(new Event("change"))');
+  await clickJs(cdp, "#dict-select-all");
+  await clickJs(cdp, "#dict-bulk-clear");
+  await clickJs(cdp, "#dict-confirm-clear");
+  await waitFor(cdp, '$("dict-stat-pending").textContent === "2" && !$("verify-stale").hidden', timeout, "confirmed clear");
+  const after = JSON.parse(fs.readFileSync(file, "utf8")).entries;
+  if (!after["台詞 00000"].review?.startsWith("approved:") || after["台詞 40000"].review !== "marked" ||
+      Object.keys(entries).some((key, i) => after[key].text !== (i >= 40000 ? "" : entries[key].text))) {
+    throw new Error("unexpected changes outside the selected translations or lost review status");
+  }
+  return { total: 40002, pages: 401, cleared: 2, screenshot };
+}
+
 function killTree(child) {
   if (!child || child.exitCode !== null) return;
   if (process.platform === "win32" && child.pid) {
@@ -519,7 +564,7 @@ function killTree(child) {
 async function main() {
   const options = parseArgs(process.argv.slice(2));
   if (options.help) {
-    console.log("Usage: node tools/gui-acceptance.mjs [--only mz,mv,renpy,rgss,krkr] [--timeout ms] [--port n] [--exe path/to/Yakusha.exe]");
+    console.log("Usage: node tools/gui-acceptance.mjs [--only mz,mv,renpy,rgss,krkr] [--quality-only] [--timeout ms] [--port n] [--exe path/to/Yakusha.exe]");
     return;
   }
   const executable = options.exe ? path.resolve(options.exe) : ELECTRON;
@@ -527,7 +572,7 @@ async function main() {
     throw new Error(options.exe ? "portable executable is missing: " + executable : "Electron is not installed; run pnpm install first");
   }
   if (!options.exe && !fs.existsSync(path.join(NATIVE_ASSETS, "manifest.json"))) throw new Error("native/prebuilt/manifest.json is missing");
-  const chains = selectChains(options.only);
+  const chains = selectChains(options.qualityOnly ? "mz" : options.only);
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
   const artifactDir = path.join(ROOT, ".dsh-scratch", "gui-acceptance-" + stamp + "-" + process.pid);
   const profile = path.join(artifactDir, "profile");
@@ -561,6 +606,11 @@ async function main() {
     summary.detectedLanguage = await cdp.evaluate('document.documentElement.lang');
     await setLanguage(cdp, "en", options.timeout);
     const logFile = path.join(config, "logs", "gui.log");
+    if (options.qualityOnly) {
+      summary.quality = await checkLargeDictionary(cdp, prepared[0].dir, shots, options.timeout);
+      summary.ok = true;
+      return;
+    }
     summary.overviewScreenshot = await capture(cdp, path.join(shots, "overview.png"));
     summary.stageInitial = await readStages(cdp);
     if (summary.stageInitial !== "Now|Later|Later") throw new Error("initial stage band is " + JSON.stringify(summary.stageInitial) + ", expected Now|Later|Later");

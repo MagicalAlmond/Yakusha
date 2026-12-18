@@ -5,7 +5,7 @@
  * `yakusha/glossary/1` document whose `entries` map source text to target
  * text. This module owns only the project-local file at
  * `<game>/yakusha/glossary.json` (or an explicitly chosen import/export
- * path). It does not invent a second format and it does not touch the
+ * path). CSV/TSV imports are converted to terms in memory. It never writes the
  * dictionary.
  *
  * @module gui/glossary
@@ -14,6 +14,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
+import { parseDelimitedRows } from "../src/cli/table.js";
 import { writeFileAtomic } from "../src/core/atomic.js";
 
 export const GLOSSARY_FORMAT = "yakusha/glossary/1";
@@ -51,7 +52,27 @@ export function readGlossary(projectRoot, file) {
   }
   let raw;
   try {
-    raw = JSON.parse(fs.readFileSync(target, "utf8"));
+    const text = fs.readFileSync(target, "utf8");
+    const ext = path.extname(target).toLowerCase();
+    if (ext === ".csv" || ext === ".tsv") {
+      const rows = parseDelimitedRows(text, ext === ".csv" ? "," : "\t");
+      const header = rows.shift();
+      if (!header || ![2, 3].includes(header.length) || header[0] !== "source" ||
+          header[1] !== "target" || (header.length === 3 && header[2] !== "contexts")) {
+        throw new Error("expected source,target or source,target,contexts");
+      }
+      const terms = new Map();
+      for (const [index, row] of rows.entries()) {
+        const [source, translation] = row;
+        if (row.length !== header.length || !source.trim()) throw new Error("invalid row " + (index + 2));
+        if (!translation.trim()) continue;
+        if (terms.has(source) && terms.get(source) !== translation) throw new Error("conflicting row " + (index + 2));
+        terms.set(source, translation);
+      }
+      raw = { entries: Object.fromEntries(terms) };
+    } else {
+      raw = JSON.parse(text.replace(/^\uFEFF/, ""));
+    }
   } catch (error) {
     return fail("E_GLOSSARY", "cannot read glossary " + target + ": " + ((error && error.message) || "invalid JSON"));
   }

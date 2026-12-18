@@ -117,3 +117,24 @@ test("writeEntries without a dictionary throws E_NO_DICTIONARY", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "yakusha-dict-none3-"));
   assert.throws(() => writeEntries(dir, []), (error) => error.code === "E_NO_DICTIONARY");
 });
+
+test("review status persists, rejects stale edits and expires when a translation changes", () => {
+  const game = tempDictGame();
+  const key = "Second entry";
+  const status = () => readDictionary(game).entries.find((e) => e.key === key).review;
+  writeEntries(game, [{ key, expectedText: "第二", review: "approved" }]);
+  assert.equal(status(), "approved");
+  assert.throws(() => writeEntries(game, [
+    { key, expectedText: "第二", text: "" },
+    { key: "Legacy string form", expectedText: "stale", text: "" },
+  ]), { code: "E_DICTIONARY" });
+  assert.equal(status(), "approved");
+  writeEntry(game, key, "新版");
+  assert.equal(status(), undefined);
+  assert.throws(() => writeEntries(game, [{ key: "Hello world", expectedText: "", review: "approved" }]), { code: "E_USAGE" });
+  writeEntries(game, [{ key, expectedText: "新版", review: "marked" }]);
+  writeEntry(game, key, "");
+  assert.equal(status(), "marked");
+  writeEntries(game, [{ key, expectedText: "", review: "" }]);
+  assert.equal(status(), undefined);
+});

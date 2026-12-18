@@ -24,6 +24,7 @@
  * @module core/dict
  */
 
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -66,7 +67,7 @@ export const DICT_DIR = "yakusha";
 export const DICT_FILE = "dictionary.json";
 
 /**
- * @typedef {{ text: string, contexts: string[], engine?: string, locator?: string[], error?: string }} Entry
+ * @typedef {{ text: string, contexts: string[], engine?: string, locator?: string[], error?: string, review?: string }} Entry
  * @typedef {{ format: string, game: string|null, updatedAt: string, entries: Record<string, Entry> }} Dictionary
  */
 
@@ -81,6 +82,15 @@ export function emptyDictionary(game = null) {
  */
 export function dictionaryPath(projectRoot) {
   return path.join(projectRoot, DICT_DIR, DICT_FILE);
+}
+
+/** A manual approval applies only to the exact translation reviewed. */
+export function approvalFor(text) {
+  return "approved:" + createHash("sha256").update(text).digest("hex");
+}
+
+function validReview(entry) {
+  return entry.review === "marked" || (entry.text && entry.review === approvalFor(entry.text));
 }
 
 /**
@@ -107,6 +117,7 @@ export function loadDictionary(file) {
       // A previous run may have recorded why a translation was rejected; keep
       // it so `status` can report it without guessing.
       if (typeof value.error === "string" && value.error.length > 0) entry.error = value.error;
+      if (typeof value.review === "string" && validReview(value)) entry.review = value.review;
       defineEntry(entries, key, entry);
     }
   }
@@ -123,6 +134,9 @@ export function loadDictionary(file) {
  * @param {Dictionary} dict
  */
 export function saveDictionary(file, dict) {
+  for (const entry of Object.values(dict.entries)) {
+    if (entry.review && !validReview(entry)) delete entry.review;
+  }
   dict.updatedAt = new Date().toISOString();
   writeFileAtomic(file, JSON.stringify(dict, null, 2) + "\n");
 }

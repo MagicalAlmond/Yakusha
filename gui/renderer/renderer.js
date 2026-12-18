@@ -17,6 +17,11 @@ let dictSelectedKey = "";
 let dictSelection = new Set();
 let dictProblemKeys = new Set();
 let verifyState = null;
+let dictRows = [];
+let dictRequest = 0;
+const dictPager = { id: "dict", size: 100, page: 1 };
+const verifyPager = { id: "verify", size: 50, page: 1 };
+const dictFilters = ["all", "pending", "translated", "flagged", "marked", "approved"];
 let glossaryState = { file: "", entries: [], exists: false, query: "" };
 let settingsStatusState = null;
 
@@ -209,6 +214,7 @@ function visibleDictionaryEntries() {
     if (dictFilter === "pending" && !entry.pending) return false;
     if (dictFilter === "translated" && entry.pending) return false;
     if (dictFilter === "flagged" && !dictionaryFlagged(entry)) return false;
+    if (["marked", "approved"].includes(dictFilter) && entry.review !== dictFilter) return false;
     if (!query) return true;
     const haystack = [entry.key, dictionaryValue(entry), dictionaryContext(entry)].join(" ").toLowerCase();
     return haystack.includes(query);
@@ -218,6 +224,9 @@ function visibleDictionaryEntries() {
 function refreshDictionaryStats() {
   const entries = dictionaryEntries();
   const pending = entries.filter((entry) => entry.pending).length;
+  for (const status of ["marked", "approved"]) {
+    setText("dict-count-" + status, dictState ? String(entries.filter((e) => e.review === status).length) : "—");
+  }
   const flagged = entries.filter((entry) => dictionaryFlagged(entry)).length;
   const total = dictState ? (Number(dictState.entries ? dictState.entries.length : 0) || 0) : 0;
   const translated = dictState && dictState.translated !== undefined ? dictState.translated : Math.max(0, total - pending);
@@ -232,16 +241,30 @@ function refreshDictionaryStats() {
 }
 
 function refreshDictionarySelection() {
-  const count = dictSelection.size;
-  setText("dict-bulk-state", count > 0 ? t("dictionary.count", { count }) : t("dictionary.bulk.none"));
+  setHidden("dict-confirm", true);
+  const count = selectedTranslations().length;
+  setText("dict-bulk-state", dictSelection.size ? t("quality.selected", { count: dictSelection.size }) : t("dictionary.bulk.none"));
   const button = $("dict-bulk-clear");
   if (button) button.disabled = count === 0;
   const all = $("dict-select-all");
   if (all) {
-    const visible = visibleDictionaryEntries();
+    const visible = dictRows;
     const selectedVisible = visible.filter((entry) => dictSelection.has(entry.key)).length;
     all.checked = visible.length > 0 && selectedVisible === visible.length;
     all.indeterminate = selectedVisible > 0 && selectedVisible < visible.length;
+  }
+}
+
+function refreshReview(entry) {
+  const status = entry ? (dictionaryFlagged(entry) ? "flagged" : entry.pending ? "pending" : "translated") : "";
+  const label = status ? t("dictionary.status." + status) : "";
+  setText("dict-selected-meta", entry?.review ? label + " · " + t("quality." + entry.review) : label);
+  for (const [id, value, action] of [["dict-mark", "marked", "mark"], ["dict-approve", "approved", "approve"]]) {
+    const button = $(id);
+    const active = entry?.review === value;
+    button.disabled = !entry || (value === "approved" && !entry.text);
+    button.setAttribute("aria-pressed", String(active));
+    button.textContent = t("quality." + (active ? "reset" : action));
   }
 }
 
@@ -249,7 +272,7 @@ function selectDictionaryEntry(entry) {
   dictSelectedKey = entry ? entry.key : "";
   setText("dict-selected-source", entry ? entry.key : "—");
   setText("dict-selected-target", entry && dictionaryValue(entry) ? dictionaryValue(entry) : "—");
-  setText("dict-selected-meta", entry ? (dictionaryFlagged(entry) ? t("dictionary.status.flagged") : entry.pending ? t("dictionary.status.pending") : t("dictionary.status.translated")) : "");
+  refreshReview(entry);
   const keySelect = $("dict-key");
   if (keySelect) {
     // The hidden select is only a keyboard fallback now; keep one option for
@@ -271,13 +294,51 @@ function selectDictionaryEntry(entry) {
   if (clear) clear.disabled = !entry || !dictionaryValue(entry);
 }
 
-const DICT_RENDER_LIMIT = 300;
+function pageRows(pager, entries) {
+  const pages = Math.max(1, Math.ceil(entries.length / pager.size));
+  pager.page = Math.max(1, Math.min(pages, pager.page));
+  const start = (pager.page - 1) * pager.size;
+  setHidden(pager.id + "-pager", pages === 1);
+  const input = $(pager.id + "-page");
+  input.value = String(pager.page);
+  input.max = String(pages);
+  setText(pager.id + "-pages", "/ " + pages);
+  $(pager.id + "-prev").disabled = pager.page === 1;
+  $(pager.id + "-next").disabled = pager.page === pages;
+  return entries.slice(start, start + pager.size);
+}
 
-function refreshDictionaryTable() {
+function bindPager(pager, render) {
+  const move = (page) => {
+    pager.page = Number.isInteger(page) ? page : pager.page;
+    render();
+  };
+  $(pager.id + "-prev").addEventListener("click", () => move(pager.page - 1));
+  $(pager.id + "-next").addEventListener("click", () => move(pager.page + 1));
+  const input = $(pager.id + "-page");
+  input.addEventListener("change", () => move(Number(input.value)));
+  input.addEventListener("keydown", (event) => { if (event.key === "Enter") input.blur(); });
+}
+
+function changeDictionaryPage() {
+  dictSelection.clear();
+  const entries = visibleDictionaryEntries();
+  const rows = pageRows(dictPager, entries);
+  const selected = dictionaryEntries().find((entry) => entry.key === dictSelectedKey);
+  // Keep an unsaved draft in the detail panel when searching or paging.
+  if (!rows.includes(selected) && (!selected || $("dict-text").value === selected.text)) {
+    selectDictionaryEntry(rows[0] || null);
+  }
+  refreshDictionaryTable(entries, rows);
+  $("dict-table-body").scrollTop = 0;
+}
+
+function refreshDictionaryTable(entries = visibleDictionaryEntries(), rows = pageRows(dictPager, entries)) {
   const body = $("dict-table-body");
   if (!body) return;
-  const entries = visibleDictionaryEntries();
-  const rows = entries.slice(0, DICT_RENDER_LIMIT);
+  dictRows = rows;
+  const keys = new Set(rows.map((entry) => entry.key));
+  for (const key of dictSelection) if (!keys.has(key)) dictSelection.delete(key);
   body.innerHTML = "";
   for (const entry of rows) {
     const row = document.createElement("div");
@@ -307,6 +368,11 @@ function refreshDictionaryTable() {
     const kind = dictionaryFlagged(entry) ? "review" : entry.pending ? "pending" : "done";
     status.className = "cell-status status-pill " + kind;
     status.textContent = dictionaryFlagged(entry) ? t("dictionary.status.flagged") : entry.pending ? t("dictionary.status.pending") : t("dictionary.status.translated");
+    if (entry.review) {
+      const review = t("quality." + entry.review);
+      status.title = status.textContent + " · " + review;
+      if (!dictionaryFlagged(entry)) status.textContent = review;
+    }
     row.appendChild(check);
     row.appendChild(source);
     row.appendChild(target);
@@ -319,40 +385,91 @@ function refreshDictionaryTable() {
     };
     row.addEventListener("click", choose);
     row.addEventListener("keydown", (event) => {
-      if (event && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); choose(); }
+      if (event && event.target !== check && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); choose(); }
     });
     body.appendChild(row);
   }
   setHidden("dict-empty", rows.length > 0);
   const total = dictionaryEntries().length;
-  if (entries.length > rows.length) setText("dict-count", t("dictionary.countLimited", { shown: rows.length, total: entries.length }));
-  else setText("dict-count", entries.length === total ? t("dictionary.count", { count: total }) : t("dictionary.countFiltered", { shown: entries.length, total }));
+  setText("dict-count", entries.length === total ? t("dictionary.count", { count: total }) : t("dictionary.countFiltered", { shown: entries.length, total }));
   refreshDictionarySelection();
 }
 
-function setDictionaryFilter(filter) {
-  dictFilter = ["pending", "translated", "flagged"].includes(filter) ? filter : "all";
-  for (const name of ["all", "pending", "translated", "flagged"]) {
+function setDictionaryFilter(filter, page = 1) {
+  dictPager.page = page;
+  dictFilter = dictFilters.includes(filter) ? filter : "all";
+  for (const name of dictFilters) {
     for (const id of ["dict-filter-" + name, "dict-filter-" + name + "-2"]) {
-      const node = $(id);
-      if (node && node.classList) node.classList.toggle("is-active", dictFilter === name);
+      $(id)?.classList.toggle("is-active", dictFilter === name);
     }
   }
-  refreshDictionaryTable();
+  changeDictionaryPage();
+}
+
+async function jumpToProblem(problem) {
+  if (!dictState && !(await loadDictionary())) return;
+  const entries = dictionaryEntries();
+  const index = entries.findIndex((entry) => entry.key === problem.key);
+  if (index < 0) {
+    showToast({ title: t("toast.verify"), detail: t("quality.missing"), kind: "warning", timeout: 5000 });
+    return;
+  }
+  dictQuery = $("dict-search").value = "";
+  selectDictionaryEntry(entries[index]);
+  showPage("dictionary");
+  setDictionaryFilter("all", Math.floor(index / dictPager.size) + 1);
+  const row = $("dict-table-body").children[index % dictPager.size];
+  row?.scrollIntoView?.({ block: "nearest" });
+  row?.focus?.({ preventScroll: true });
+}
+
+function invalidateVerification() {
+  ui.verified = false;
+  if (verifyState) setHidden("verify-stale", false);
+  updateTask();
 }
 
 function renderVerifyProblems(envelope) {
-  verifyState = envelope || null;
-  const problems = envelope && Array.isArray(envelope.problems) ? envelope.problems : [];
+  setHidden("verify-stale", true);
+  verifyPager.page = 1;
+  $("verify-severity").value = "";
+  const problems = Array.isArray(envelope.problems) ? envelope.problems : [];
+  // Sort once per verification, even when paging through thousands of findings.
+  const ordered = problems.slice().sort((a, b) =>
+    Number(b.severity === "error") - Number(a.severity === "error") || String(a.kind).localeCompare(String(b.kind)));
+  verifyState = { ...envelope, problems: ordered };
   dictProblemKeys = new Set(problems.map((problem) => problem.key).filter(Boolean));
+  const kind = $("verify-kind");
+  kind.innerHTML = "";
+  for (const value of ["", ...Array.from(new Set(problems.map((p) => p.kind).filter(Boolean))).sort()]) {
+    const option = document.createElement("option");
+    option.value = value;
+    option.textContent = value || t("quality.kind");
+    kind.appendChild(option);
+  }
+  kind.value = "";
+  renderProblemPage();
+  refreshDictionaryStats();
+  refreshDictionaryTable();
+}
+
+function renderProblemPage() {
+  const envelope = verifyState;
+  if (!envelope) return;
+  const severity = $("verify-severity").value;
+  const kind = $("verify-kind");
+  kind.children[0].textContent = t("quality.kind");
+  const problems = (envelope.problems || []).filter((problem) =>
+    (!severity || (problem.severity === "error" ? "error" : "warning") === severity) &&
+    (!kind.value || problem.kind === kind.value));
   const panel = $("verify-panel");
   if (panel) panel.hidden = false;
   setText("verify-summary", t("dictionary.problems.summary", { errors: (envelope && envelope.errors) || 0, warnings: (envelope && envelope.warnings) || 0 }));
   const list = $("verify-problems");
   if (list) {
     list.innerHTML = "";
-    const ordered = problems.slice().sort((a, b) => (a.severity === b.severity ? String(a.kind).localeCompare(String(b.kind)) : a.severity === "error" ? -1 : 1));
-    for (const problem of ordered.slice(0, 80)) {
+    list.scrollTop = 0;
+    for (const problem of pageRows(verifyPager, problems)) {
       const item = document.createElement("button");
       item.type = "button";
       item.className = "problem-row " + (problem.severity === "error" ? "is-error" : "is-warning");
@@ -368,20 +485,13 @@ function renderVerifyProblems(envelope) {
       item.appendChild(badge);
       item.appendChild(copy);
       item.appendChild(jump);
-      item.addEventListener("click", () => {
-        const entry = dictionaryEntries().find((candidate) => candidate.key === problem.key);
-        if (entry) {
-          selectDictionaryEntry(entry);
-          showPage("dictionary");
-          refreshDictionaryTable();
-        }
-      });
+      item.title = [problem.key, problem.detail].filter(Boolean).join(" · ");
+      item.addEventListener("click", () => jumpToProblem(problem));
       list.appendChild(item);
     }
   }
   setHidden("verify-empty", problems.length > 0);
-  refreshDictionaryStats();
-  refreshDictionaryTable();
+  setText("verify-empty", t(severity || kind.value ? "quality.noMatches" : "dictionary.problems.empty"));
 }
 
 /** Short, one-line summaries for the toast; full envelopes go to the log file. */
@@ -674,6 +784,17 @@ function renderRecent() {
   const list = $("recent-list");
   if (!row || !list) return;
   const items = typeof YAKUSHA_RECENT !== "undefined" ? YAKUSHA_RECENT.read(recentStorage()) : [];
+  const projects = $("glossary-project");
+  projects.innerHTML = "";
+  for (const item of items) {
+    if (item.root === currentDir) continue;
+    const option = document.createElement("option");
+    option.value = item.root;
+    option.title = item.root;
+    option.textContent = (item.title || baseName(item.root)) + " · " + item.engine;
+    projects.appendChild(option);
+  }
+  setHidden("glossary-recent", !currentDir || !projects.children.length);
   list.innerHTML = "";
   if (items.length === 0) { row.hidden = true; return; }
   for (const entry of items) {
@@ -859,6 +980,8 @@ function refreshLanguageDependentUi() {
   refreshDictionarySummary();
   refreshDictionaryStats();
   refreshDictionaryTable();
+  renderProblemPage();
+  refreshReview(dictionaryEntries().find((e) => e.key === dictSelectedKey));
   setRailCollapsed(document.body.classList.contains("rail-collapsed"));
 }
 
@@ -1051,8 +1174,20 @@ async function run(command, args, flags) {
     ui.engine = e.engine || ""; ui.engineVersion = e.engineVersion || ""; ui.capabilities = caps;
     ui.total = e.uniqueStrings !== undefined ? e.uniqueStrings : (e.totalStrings !== undefined ? e.totalStrings : null);
     ui.translatedCount = 0; ui.pending = null;
-    glossaryState.entries = []; glossaryState.file = ""; glossaryState.exists = false; glossaryState.loadedFor = ""; renderGlossary();
-    verifyState = null; dictProblemKeys = new Set(); dictSelection.clear();
+    glossaryState.entries = []; glossaryState.file = ""; glossaryState.exists = false; glossaryState.loadedFor = "";
+    $("glossary-replace").checked = false;
+    $("glossary-overwrite").checked = false;
+    glossaryState.query = $("glossary-search").value = "";
+    $("glossary-source").value = $("glossary-target").value = "";
+    renderGlossary();
+    verifyState = null; dictProblemKeys = new Set();
+    dictRequest++;
+    dictState = null;
+    dictQuery = $("dict-search").value = "";
+    selectDictionaryEntry(null);
+    setDictionaryFilter("all");
+    refreshDictionarySummary();
+    refreshDictionaryStats();
     const problems = $("verify-panel"); if (problems) problems.hidden = true;
     const noDelivery = !caps || caps.runtime === null || caps.runtime === undefined;
     for (const id of ["install", "uninstall"]) {
@@ -1068,6 +1203,10 @@ async function run(command, args, flags) {
     setText("project-state", currentDir ? t("project.state.scanFailed") : t("project.state.needsAttention"));
     if (!currentDir) setProjectTitle(t("project.none"));
     updateTask();
+  }
+  if (envelope.ok && ["extract", "translate", "import"].includes(command)) {
+    invalidateVerification();
+    if (dictState) await loadDictionary(dictSelectedKey);
   }
   if (command === "extract" && envelope.ok) { ui.extracted = true; if (envelope.total !== undefined) ui.total = envelope.total; updateTask(); updateHealth(); }
   if ((command === "status" || command === "translate") && envelope.ok) {
@@ -1244,23 +1383,31 @@ if (workflowLaunch) workflowLaunch.addEventListener("click", () => launchCurrent
 // Dictionary editor: every entry is editable; pending, translated and flagged views share the table.
 async function loadDictionary(selectKey) {
   if (!currentDir) { setProjectLine(t("toast.pickFirst")); return null; }
-  const result = await window.yakusha.loadDictionary(currentDir);
+  const root = currentDir;
+  const request = ++dictRequest;
+  const result = await window.yakusha.loadDictionary(root);
+  if (currentDir !== root || request !== dictRequest) return null;
   if (!result || result.ok === false) {
     $("dict-summary").textContent = (result && result.error ? result.error.code + ": " : "") + (result && result.error ? result.error.message : t("dict.cannotRead"));
     return null;
   }
   dictState = result;
+  ui.translatedCount = result.translated;
+  ui.pending = result.pendingCount;
+  updateHealth();
   dictSelection.clear();
   refreshDictionarySummary();
   refreshDictionaryStats();
-  const entries = dictionaryEntries();
   const select = $("dict-key");
   if (select) { select.innerHTML = ""; select.hidden = true; }
   const text = $("dict-text"); if (text) text.hidden = false;
   const save = $("dict-save"); if (save) save.hidden = false;
-  refreshDictionaryTable();
-  const chosen = (selectKey && entries.find((entry) => entry.key === selectKey)) || visibleDictionaryEntries()[0] || entries[0] || null;
-  selectDictionaryEntry(chosen);
+  const visible = visibleDictionaryEntries();
+  const index = selectKey ? visible.findIndex((entry) => entry.key === selectKey) : -1;
+  if (index >= 0) dictPager.page = Math.floor(index / dictPager.size) + 1;
+  const rows = pageRows(dictPager, visible);
+  selectDictionaryEntry(index >= 0 ? visible[index] : rows[0] || null);
+  refreshDictionaryTable(visible, rows);
   return result;
 }
 
@@ -1269,12 +1416,16 @@ if (dictLoad) dictLoad.addEventListener("click", () => loadDictionary(dictSelect
 
 async function saveDictionaryEntry(key, value) {
   if (!dictState || !key) return;
-  const result = await window.yakusha.saveEntry(currentDir, key, value);
+  const root = currentDir;
+  if (!root) return false;
+  const result = await window.yakusha.saveEntry(root, key, value);
+  if (root !== currentDir) return false;
   if (!result || result.ok === false) {
     $("dict-summary").textContent = (result && result.error ? result.error.code + ": " : "") + (result && result.error ? result.error.message : t("dict.cannotSave"));
     return;
   }
-  await loadDictionary(key);
+  invalidateVerification();
+  return Boolean(await loadDictionary(key));
 }
 
 const dictSave = $("dict-save");
@@ -1288,29 +1439,69 @@ if (dictSave) dictSave.addEventListener("click", () => {
 const dictClear = $("dict-clear");
 if (dictClear) dictClear.addEventListener("click", async () => {
   if (!dictSelectedKey) return;
-  await saveDictionaryEntry(dictSelectedKey, "");
+  if (!(await saveDictionaryEntry(dictSelectedKey, ""))) return;
   showToast({ title: t("toast.dictionary"), detail: t("dictionary.clearDone"), kind: "success", timeout: 4200 });
 });
 
-const dictBulkClear = $("dict-bulk-clear");
-if (dictBulkClear) dictBulkClear.addEventListener("click", async () => {
-  if (!currentDir || dictSelection.size === 0) { showToast({ title: t("toast.dictionary"), detail: t("dictionary.bulk.none"), kind: "warning", timeout: 5000 }); return; }
-  const keys = Array.from(dictSelection);
-  const result = await window.yakusha.saveEntries(currentDir, keys.map((key) => ({ key, text: "" })));
+async function commitDictionaryUpdates(updates, selectKey) {
+  const root = currentDir;
+  if (!root || !updates.length) return false;
+  const result = await window.yakusha.saveEntries(root, updates);
+  if (currentDir !== root) return false;
   if (!result || result.ok === false) {
-    showToast({ title: t("toast.dictionary"), detail: result && result.error ? result.error.code + " · " + brief(result.error.message) : t("dict.cannotSave"), kind: "error", timeout: 8000 });
+    showToast({ title: t("toast.dictionary"), detail: result?.error ? result.error.code + " · " + brief(result.error.message) : t("dict.cannotSave"), kind: "error", timeout: 8000 });
+    return false;
+  }
+  if (updates.some((update) => "text" in update)) invalidateVerification();
+  return Boolean(await loadDictionary(selectKey));
+}
+
+async function reviewEntry(status) {
+  const entry = dictionaryEntries().find((e) => e.key === dictSelectedKey);
+  if (!entry) return;
+  if ($("dict-text").value !== entry.text) {
+    showToast({ title: t("toast.dictionary"), detail: t("quality.unsaved"), kind: "warning", timeout: 5000 });
     return;
   }
-  await loadDictionary();
-  showToast({ title: t("toast.dictionary"), detail: t("dictionary.bulk.done", { count: keys.length }), kind: "success", timeout: 5000 });
+  const review = entry.review === status ? "" : status;
+  await commitDictionaryUpdates([{ key: entry.key, expectedText: entry.text, review }], entry.key);
+}
+
+$("dict-mark").addEventListener("click", () => reviewEntry("marked"));
+$("dict-approve").addEventListener("click", () => reviewEntry("approved"));
+
+function selectedTranslations() {
+  return dictRows.filter((entry) => entry.text && dictSelection.has(entry.key));
+}
+
+$("dict-bulk-clear").addEventListener("click", () => {
+  const count = selectedTranslations().length;
+  if (!currentDir || !count) return;
+  setText("dict-confirm-message", t("quality.question", { count }));
+  setHidden("dict-confirm", false);
+  $("dict-cancel").focus?.();
+});
+$("dict-cancel").addEventListener("click", () => {
+  setHidden("dict-confirm", true);
+  $("dict-bulk-clear").focus?.();
+});
+$("dict-confirm-clear").addEventListener("click", async () => {
+  if ($("dict-confirm").hidden) return;
+  setHidden("dict-confirm", true);
+  const updates = selectedTranslations().map(({ key, text }) => ({ key, expectedText: text, text: "" }));
+  if (await commitDictionaryUpdates(updates)) {
+    showToast({ title: t("toast.dictionary"), detail: t("dictionary.bulk.done", { count: updates.length }), kind: "success", timeout: 5000 });
+  }
 });
 
 const dictSelectAll = $("dict-select-all");
 if (dictSelectAll) dictSelectAll.addEventListener("change", () => {
-  const visible = visibleDictionaryEntries();
-  if (dictSelectAll.checked) for (const entry of visible) dictSelection.add(entry.key);
-  else for (const entry of visible) dictSelection.delete(entry.key);
-  refreshDictionaryTable();
+  for (const [index, entry] of dictRows.entries()) {
+    if (dictSelectAll.checked) dictSelection.add(entry.key);
+    else dictSelection.delete(entry.key);
+    $("dict-table-body").children[index].children[0].checked = dictSelectAll.checked;
+  }
+  refreshDictionarySelection();
 });
 
 // Glossary: project-scoped terms, import/export, mining and exact-match application.
@@ -1362,9 +1553,11 @@ function renderGlossary() {
 async function loadGlossaryFromProject() {
   if (!currentDir || typeof window.yakusha.loadGlossary !== "function") return;
   try {
-    const result = await window.yakusha.loadGlossary(currentDir);
+    const root = currentDir;
+    const result = await window.yakusha.loadGlossary(root);
+    if (root !== currentDir) return;
     if (!result || result.ok === false) {
-      setGlossaryState(result && result.error && result.error.code === "E_NO_GLOSSARY" ? "glossary.state.missing" : "glossary.state.loaded");
+      setGlossaryState(result?.error ? result.error.code + " · " + brief(result.error.message) : "glossary.state.missing");
       return;
     }
     glossaryState.entries = Array.isArray(result.entries) ? result.entries : [];
@@ -1381,7 +1574,9 @@ async function loadGlossaryFromProject() {
 async function saveGlossaryToDisk() {
   if (!currentDir) { setProjectLine(t("toast.pickFirst")); return false; }
   if (typeof window.yakusha.saveGlossary !== "function") return false;
-  const result = await window.yakusha.saveGlossary(currentDir, glossaryEntries());
+  const root = currentDir;
+  const result = await window.yakusha.saveGlossary(root, glossaryEntries());
+  if (root !== currentDir) return false;
   if (!result || result.ok === false) {
     setGlossaryState(result && result.error ? result.error.code + " · " + brief(result.error.message) : "glossary.state.missing");
     return false;
@@ -1410,22 +1605,40 @@ function addGlossaryTerm() {
 async function importGlossaryFile() {
   if (!currentDir) { setProjectLine(t("toast.pickFirst")); return; }
   if (typeof window.yakusha.pickOpenFile !== "function" || typeof window.yakusha.loadGlossary !== "function") return;
-  const from = await window.yakusha.pickOpenFile("Import glossary", ["json"]);
-  if (!from) return;
-  const result = await window.yakusha.loadGlossary(currentDir, String(from).trim());
+  const root = currentDir;
+  const from = await window.yakusha.pickOpenFile(t("glossary.import"), ["json", "csv", "tsv"]);
+  if (!from || root !== currentDir) return;
+  await mergeGlossary(root, String(from).trim());
+}
+
+$("glossary-copy").addEventListener("click", async () => {
+  const project = $("glossary-project").value;
+  if (currentDir && project && project !== currentDir) await mergeGlossary(project);
+});
+
+async function mergeGlossary(sourceProject, file) {
+  const root = currentDir;
+  const result = await window.yakusha.loadGlossary(sourceProject, file);
+  if (root !== currentDir) return;
   if (!result || result.ok === false) {
     setGlossaryState(result && result.error ? result.error.code + " · " + brief(result.error.message) : "glossary.state.missing");
     return;
   }
   const merged = new Map(glossaryEntries().map((entry) => [entry.source, entry]));
-  let added = 0;
-  for (const entry of result.entries || []) {
-    if (!merged.has(entry.source)) added += 1;
+  const replace = $("glossary-replace").checked;
+  $("glossary-replace").checked = false;
+  if (!result.entries?.length) { setGlossaryState("quality.noTerms"); return; }
+  let added = 0, changed = 0, kept = 0;
+  for (const entry of result.entries) {
+    if (!entry.target.trim()) continue;
+    const existing = merged.get(entry.source);
+    if (!existing) added++;
+    else if (replace && existing.target !== entry.target) changed++;
+    else { kept++; continue; }
     merged.set(entry.source, entry);
   }
   glossaryState.entries = Array.from(merged.values()).sort((a, b) => a.source.localeCompare(b.source));
-  glossaryState.file = glossaryState.file || result.file || "";
-  setGlossaryState("glossary.state.imported", { count: added });
+  setGlossaryState("quality.merge", { added, changed, kept });
   renderGlossary();
 }
 
@@ -1476,7 +1689,7 @@ async function applyGlossary() {
   });
   if (envelope && envelope.ok) {
     setGlossaryState("glossary.state.applied", { translated: envelope.translated || 0, pending: envelope.pending || 0 });
-    await loadDictionary();
+    if (!dictState) await loadDictionary();
   }
 }
 
@@ -1597,22 +1810,20 @@ if (logOpen) logOpen.addEventListener("click", async () => {
 
 // Dictionary toolbar and detail selection.
 const dictSearch = $("dict-search");
-if (dictSearch) dictSearch.addEventListener("input", () => { dictQuery = dictSearch.value || ""; refreshDictionaryTable(); });
-for (const id of ["dict-filter-all", "dict-filter-all-2"]) {
-  const button = $(id);
-  if (button) button.addEventListener("click", () => setDictionaryFilter("all"));
+dictSearch.addEventListener("input", () => {
+  dictQuery = dictSearch.value || "";
+  dictPager.page = 1;
+  changeDictionaryPage();
+});
+for (const filter of dictFilters) {
+  for (const suffix of ["", "-2"]) {
+    $("dict-filter-" + filter + suffix)?.addEventListener("click", () => setDictionaryFilter(filter));
+  }
 }
-for (const id of ["dict-filter-pending", "dict-filter-pending-2"]) {
-  const button = $(id);
-  if (button) button.addEventListener("click", () => setDictionaryFilter("pending"));
-}
-for (const id of ["dict-filter-translated", "dict-filter-translated-2"]) {
-  const button = $(id);
-  if (button) button.addEventListener("click", () => setDictionaryFilter("translated"));
-}
-for (const id of ["dict-filter-flagged", "dict-filter-flagged-2"]) {
-  const button = $(id);
-  if (button) button.addEventListener("click", () => setDictionaryFilter("flagged"));
+bindPager(dictPager, changeDictionaryPage);
+bindPager(verifyPager, renderProblemPage);
+for (const id of ["verify-kind", "verify-severity"]) {
+  $(id).addEventListener("change", () => { verifyPager.page = 1; renderProblemPage(); });
 }
 const glossarySearch = $("glossary-search");
 if (glossarySearch) glossarySearch.addEventListener("input", () => { glossaryState.query = glossarySearch.value || ""; renderGlossary(); });
