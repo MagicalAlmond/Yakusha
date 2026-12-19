@@ -363,6 +363,8 @@ window.playerView = (() => {
     $("pick").hidden = !has && !YAKUSHA_RECENT.read(store).length;
     $("pick").disabled = busy();
     $("expert").hidden = $("game-controls").hidden = !has;
+    $("play-terms").hidden = !ui.readable || !ui.extracted;
+    setText("play-terms", ui.termCount ? t("terms.total", {count:ui.termCount}) : t("terms.open"));
     $("play-compare").hidden = !ui.readable || !(ui.translatedCount > 0);
     $("play-restore").hidden = !ui.installed && !ui.repair;
     for (const el of $("game-controls").querySelectorAll("button, select")) el.disabled = busy();
@@ -464,7 +466,7 @@ window.playerView = (() => {
     const home = guided;
     let next;
     try {
-      if (!result?.ok && result?.stopReason !== "E_BALANCE") {
+      if (!result?.ok && result?.stopReason !== "E_BALANCE" && !(command === "verify" && result?.outcome === "findings")) {
         if (command === "launch") {
           const names = result?.error?.details?.candidates;
           if (Array.isArray(names)) ui.launchers = names;
@@ -491,6 +493,7 @@ window.playerView = (() => {
           updateHealth();
         }
         if (command === "import" && ui.installed) patch({ dirty:true });
+        if (command === "extract") ui.termCount = result.termCount;
         if (command === "extract" && !ui.total) note = label("noText");
         if (command === "extract" && result.added) {
           note = label("added", {count:result.added});

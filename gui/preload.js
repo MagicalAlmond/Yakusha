@@ -67,6 +67,7 @@ contextBridge.exposeInMainWorld(WORLD, {
   saveEntries: (root, updates) => ipcRenderer.invoke("gui:dict-save-many", root, updates),
 
   /** Project glossary: the yakusha/glossary/1 file translate --glossary reads. */
+  termTools: (root, request) => ipcRenderer.invoke("gui:term-tools", root, request),
   loadGlossary: (root, file) => ipcRenderer.invoke("gui:glossary-load", root, file),
   saveGlossary: (root, entries, file) => ipcRenderer.invoke("gui:glossary-save", root, entries, file),
 

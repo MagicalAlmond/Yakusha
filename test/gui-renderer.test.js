@@ -1286,3 +1286,20 @@ test("VX menu suggestions preserve existing choices until the player applies the
   assert.equal(vm.runInContext("glossaryEntries()[0].target", ctx), "启程");
   assert.equal(dom.elements.get("glossary-overwrite").checked, false);
 });
+
+test("locked glossary terms survive explicit import replacement and mining", async () => {
+  const {dom,el}=await qualityDom(1);
+  const api=dom.window.yakusha;
+  api.pickOpenFile=async () => "C:/shared.csv";
+  api.loadGlossary=async (_,from) => ({exists:true, entries:[{source:"HP",target:from ? "new" : "existing",locked:!from}]});
+  let saved;
+  api.saveGlossary=async (_,entries) => {saved=entries; return {ok:true};};
+  await el("glossary-reload").click();
+  el("glossary-replace").checked=true;
+  await el("glossary-import").click();
+  api.run=async () => ({ok:true,terms:[{name:"HP",suggested:"mined",status:"drift"}]});
+  await el("glossary-generate").click();
+  await el("glossary-save").click();
+  assert.equal(saved[0].locked,true);
+  assert.equal(saved[0].target,"existing");
+});

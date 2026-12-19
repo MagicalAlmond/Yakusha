@@ -38,6 +38,7 @@ import {
   saveApiKey,
 } from "./credentials.js";
 import { readDictionary, writeEntries, writeEntry } from "./dictionary.js";
+import { termTools } from "./term-tools.js";
 import { readGlossary, saveGlossary } from "./glossary.js";
 import { translateDictionary } from "../src/pipeline/translate.js";
 import { getAdapter } from "../src/engines/registry.js";
@@ -457,6 +458,13 @@ function registerIpc() {
   // Project glossary: the same yakusha/glossary/1 document translate --glossary
   // reads. Reading a missing default file is an empty glossary; saving writes
   // atomically and validates every source/target pair first.
+  ipcMain.handle("gui:term-tools", (_event, root, request) => {
+    if (activeRun) return {ok:false, reason:"busy"};
+    try { return {ok:true, ...termTools(String(root), request)}; }
+    catch (error) {
+      return {ok:false, reason:["stale","invalid"].includes(error.message) ? error.message : "failed"};
+    }
+  });
   ipcMain.handle("gui:glossary-load", (_event, root, file) => {
     try {
       return readGlossary(String(root), typeof file === "string" && file ? file : undefined);

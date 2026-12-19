@@ -36,6 +36,7 @@ const IPC_CHANNELS = [
   "gui:dict-load",
   "gui:dict-save",
   "gui:dict-save-many",
+  "gui:term-tools",
   "gui:glossary-load",
   "gui:glossary-save",
   "gui:has-key",

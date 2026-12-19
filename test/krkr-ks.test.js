@@ -132,3 +132,8 @@ test("collectKsStrings accepts an @name_set speaker and skips an unterminated is
   const unterminated = collectKsStrings("text before\n[iscript]\ncode\nmore code", "s.ks");
   assert.deepEqual(unterminated.strings.map((item) => item.text), ["text before"]);
 });
+
+test("name_set text records a literal name and clears it on a dynamic expression", () => {
+  const {strings} = collectKsStrings('[name_set text="葵"]\n台詞\n@name_set text="&f.name"\n次',"scene.ks");
+  assert.deepEqual(strings.map(s=>s.speaker),["葵",""]);
+});

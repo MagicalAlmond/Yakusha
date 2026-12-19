@@ -42,8 +42,14 @@ export async function runGuiCommand(command, args, opts = {}) {
     if (!GUI_COMMANDS.includes(command)) {
       return buildErrorEnvelope(command, "E_USAGE", "unknown command: " + command);
     }
+    const flags = { ...opts.flags };
+    if (command === "verify" || (command === "translate" && !flags["glossary-only"])) {
+      flags.useProjectTerms = true;
+      flags.prioritizeTerms = true;
+    }
+    if (command === "extract") flags.countTerms = true;
     const result = await runCommand(command, args, {
-      flags: opts.flags || {},
+      flags,
       sink: {
         out: () => {},
         warn: (text) => {

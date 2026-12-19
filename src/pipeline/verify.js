@@ -19,6 +19,7 @@
  * @module pipeline/verify
  */
 
+import { buildGlossaryIndex, mentionedKeys } from "./glossary.js";
 import { controlCodes, plainText, tokenize, visibleText } from "../core/textkey.js";
 import { TRADITIONAL_JOINED } from "../data/traditional.js";
 import { sourceProfile } from "../engines/language-pair.js";
@@ -76,11 +77,12 @@ export const VERIFY_KINDS = Object.freeze([
   // Language-pair kinds are appended so the historical list keeps its exact
   // prefix in CLI error messages ("kana, echo, ... rejected").
   "source",
+  "term",
 ]);
 
 /**
  * @typedef {object} Problem
- * @property {"kana"|"source"|"echo"|"codes"|"slots"|"lines"|"width"|"no-text"|"trad"|"speaker"|"rejected"} kind
+ * @property {"kana"|"source"|"echo"|"codes"|"slots"|"lines"|"width"|"no-text"|"trad"|"speaker"|"term"|"rejected"} kind
  * @property {"error"|"warn"} severity
  * @property {string} key source text as stored in the dictionary
  * @property {string} [target] stored translation
@@ -130,7 +132,7 @@ function traditionalOnly(target, source, traditionalSet) {
  * Audit every translated entry of a dictionary.
  *
  * @param {import("../core/dict.js").Dictionary} dictionary
- * @param {{ maxColumns?: number, kinds?: string[], profile?: import("../engines/profile.js").EngineProfile, sourceLanguage?: string }} [options]
+ * @param {{ glossary?: Record<string,string>, maxColumns?: number, kinds?: string[], profile?: import("../engines/profile.js").EngineProfile, sourceLanguage?: string }} [options]
  *   maxColumns     report lines wider than this many display columns (0 = skip)
  *   kinds          restrict the report to these problem kinds
  *   profile        engine grammar and audit rules; sourceLanguage picks the
@@ -204,6 +206,7 @@ export function verifyDictionary(dictionary, options = {}) {
   // been translated depends on how the rest of this game renders it. The index is
   // shared with the repair path so the audit and the fix can never disagree about
   // what the house rendering is.
+  const termIndex = options.glossary && buildGlossaryIndex(options.glossary);
   const speakerIndex = buildSpeakerIndex(dictionary);
   const speakerHouse = (source) => houseOf(speakerIndex, source);
 
@@ -234,6 +237,16 @@ export function verifyDictionary(dictionary, options = {}) {
     }
     translated += 1;
 
+    if (termIndex) {
+      const hits = [...mentionedKeys(termIndex, key)];
+      for (const name of hits) {
+        const expected = options.glossary[name];
+        if (!name || !expected || target.includes(expected)) continue;
+        // A compound can have a different fixed rendering from its parts.
+        if (hits.some(longer => longer !== name && longer.includes(name) && !key.replaceAll(longer, "").includes(name))) continue;
+        report("term", "warn", key, target, name + " → " + expected, { name });
+      }
+    }
     const seen = visibleOf(target);
     if (residualRe.test(seen)) {
       report(residualKind, "warn", key, target, residualDetail);

@@ -117,6 +117,7 @@
                 <select id="play-lang"><option value="ja" data-i18n="translation.ja">Japanese</option><option value="en" data-i18n="translation.en">English</option></select>
               </label>
               <button id="play-service" type="button"></button>
+              <button id="play-terms" type="button" data-i18n="terms.open" hidden></button>
               <button id="play-compare" type="button" data-i18n="player.compare" hidden></button>
               <button id="vx-menu" type="button" data-i18n="player.vxMenu" hidden></button>
               <button id="play-check" type="button" data-i18n="player.check">Check for new text</button>
@@ -367,6 +368,7 @@
                 <div class="glossary-toolbar">
                   <label class="search-field"><span aria-hidden="true">⌕</span><input id="glossary-search" type="search" data-i18n-placeholder="glossary.search" placeholder="Search terms"></label>
                   <button class="btn small ghost" id="glossary-reload" type="button"><span data-i18n="glossary.reload">Reload</span></button>
+                  <button class="btn small" id="terms-scan" type="button" data-i18n="terms.scan"></button>
                   <button class="btn small ghost" id="glossary-generate" type="button"><span data-i18n="glossary.generate">Mine from dictionary</span></button>
                 </div>
                 <div class="glossary-toolbar">
@@ -392,6 +394,7 @@
                 </div>
                 <div class="form-actions"><button class="btn primary" id="glossary-save" type="button"><span data-i18n="glossary.save">Save glossary</span></button><button class="btn" id="glossary-apply" type="button"><span data-i18n="glossary.apply">Apply to dictionary</span></button><label class="check-row"><input id="glossary-overwrite" type="checkbox"><span data-i18n="glossary.overwrite">Overwrite existing translations</span></label></div>
                 <p class="small" data-i18n="glossary.applyHint">Applying exact matches writes them into the dictionary without calling the model.</p>
+                <button class="btn small ghost" id="terms-undo" type="button" data-i18n="terms.undo" hidden></button>
                 <p class="state-line" id="glossary-state"></p>
               </section>
             </div>
@@ -466,6 +469,30 @@
     </form>
   </dialog>
   <script src="renderer.js"></script>
+  <dialog id="terms-dialog" aria-labelledby="terms-title">
+    <header><h2 id="terms-title"></h2><button class="btn small ghost" id="terms-close" data-i18n="terms.close"></button></header>
+    <p class="small" id="terms-info"></p>
+    <div id="terms-filter">
+      <input id="terms-query" type="search" data-i18n-placeholder="glossary.search">
+      <select id="terms-category"></select>
+      <span class="chip teal" id="terms-count"></span>
+    </div>
+    <div id="terms-fields" hidden>
+      <label class="form-field"><span data-i18n="glossary.source"></span><input id="terms-source" readonly></label>
+      <label class="form-field"><span data-i18n="terms.before"></span><input id="terms-before"></label>
+      <label class="form-field"><span data-i18n="terms.after"></span><input id="terms-after"></label>
+      <label class="check-row"><input type="checkbox" id="terms-lock"><span data-i18n="terms.lock"></span></label>
+    </div>
+    <section id="terms-list"></section>
+    <p id="terms-status" role="status"></p>
+    <footer>
+      <button class="btn small" id="terms-back" data-i18n="terms.back"></button>
+      <button class="btn small" id="terms-select"></button>
+      <div id="terms-pagination"><button class="btn small" id="terms-prev" data-i18n="player.prevLine"></button><span id="terms-page"></span><button class="btn small" id="terms-next" data-i18n="player.nextLine"></button></div>
+      <button class="btn primary" id="terms-submit"></button>
+    </footer>
+  </dialog>
   <script src="player.js"></script>
+  <script src="term-editor.js"></script>
 </body>
 </html>

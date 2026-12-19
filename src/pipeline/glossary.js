@@ -89,9 +89,16 @@ export function buildGlossaryIndex(glossary) {
  */
 export function matchGlossary(index, glossary, items) {
   const source = glossary || {};
-  const out = {};
-  if (index.keys.length === 0 && !index.hasEmpty) return out;
-  const haystack = items.map((item) => item.key).join("\u0000");
+  const out = Object.create(null);
+  const matched = mentionedKeys(index, items.map((item) => item.key).join("\u0000"));
+  for (const key of index.keys) {
+    if (matched.has(key)) out[key] = source[key];
+  }
+  return { ...out };
+}
+
+/** Linear scan for a single line without walking every term in the game. */
+export function mentionedKeys(index, haystack) {
   const matched = new Set();
   if (index.hasEmpty) matched.add("");
   let node = 0;
@@ -107,8 +114,5 @@ export function matchGlossary(index, glossary, items) {
       link = index.nodes[link].outLink;
     }
   }
-  for (const key of index.keys) {
-    if (matched.has(key)) out[key] = source[key];
-  }
-  return out;
+  return matched;
 }

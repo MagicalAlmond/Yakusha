@@ -18,6 +18,7 @@
 import { addEntry } from "../core/dict.js";
 import { controlCodes, visibleText } from "../core/textkey.js";
 import { sourceProfile } from "../engines/language-pair.js";
+import { categoryOf, plainName, databaseGlossary } from "./lexicon.js";
 import { buildGlossaryIndex, matchGlossary } from "./glossary.js";
 import { wrapText } from "./wrap.js";
 
@@ -52,6 +53,7 @@ function wrapOptions(options) {
  * @typedef {object} TranslateOptions
  * @property {import("./provider.js").Provider} provider
  * @property {string} [targetLang]
+ * @property {boolean} [prioritizeTerms]
  * @property {Record<string,string>} [glossary]
  * @property {number} [batchSize]
  * @property {number} [charBudget]
@@ -616,6 +618,7 @@ export async function translateDictionary(dict, options) {
     if (typeof fixed === "string" && fixed.length > 0) {
       if (validateTranslation(item.key, fixed, options).ok) {
         dict.entries[item.key].text = wrapText(fixed, options.maxColumns, wrapOptions(options));
+        delete dict.entries[item.key].error;
         translated += 1;
         continue;
       }
@@ -623,12 +626,18 @@ export async function translateDictionary(dict, options) {
     remaining.push(item);
   }
 
-  const glossaryIndex = buildGlossaryIndex(glossary);
-  const batches = buildBatches(remaining, { batchSize: options.batchSize, charBudget: options.charBudget });
+  // Split only the already authorised selection. Never expand a limit or
+  // retry names separately after a cancellation or a billing failure.
+  const priority = [], body = [];
+  for (const item of remaining) {
+    const first = options.prioritizeTerms && plainName(item.key) && categoryOf(dict.entries[item.key]);
+    (first ? priority : body).push(item);
+  }
+  let glossaryIndex, batches;
   const rejected = [];
   let failed = 0;
   let done = 0;
-  const concurrency = Math.max(1, Math.min(options.concurrency || 2, batches.length || 1));
+  const concurrency = Math.max(1, options.concurrency || 2);
   let cursor = 0;
 
   let preview;
@@ -672,7 +681,14 @@ export async function translateDictionary(dict, options) {
     }
   };
 
-  await Promise.all(Array.from({ length: concurrency }, () => worker()));
+  for (const phase of [priority, body]) {
+    if (!phase.length || billing.exhausted || options.signal?.aborted) continue;
+    if (options.prioritizeTerms) options = { ...options, glossary:databaseGlossary(dict.entries, glossary) };
+    glossaryIndex = buildGlossaryIndex(options.glossary || {});
+    batches = buildBatches(phase, options);
+    cursor = 0;
+    await Promise.all(Array.from({ length: Math.min(concurrency, batches.length) }, () => worker()));
+  }
   // Cancellation is cooperative: in-flight provider requests finish or fail on
   // their own (the openai provider aborts its fetch through the same signal),
   // no new batch is started, and the caller keeps whatever was translated.

@@ -158,6 +158,7 @@ test("extract: writes a dictionary with empty targets and merged contexts", () =
   assert.deepEqual(dict.entries["あおい「せりふ」"], {
     text: "",
     contexts: ["scenario/s1.ks:2"],
+    speakers: ["Aoi"],
     engine: "krkr",
     locator: ["data.xp3:scenario/s1.ks:2"],
   });

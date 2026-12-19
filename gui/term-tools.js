@@ -1,0 +1,102 @@
+import fs from "node:fs";
+import { createHash } from "node:crypto";
+import { gzipSync, gunzipSync } from "node:zlib";
+import { dictionaryPath, loadDictionary, saveDictionary } from "../src/core/dict.js";
+import { writeFileAtomic } from "../src/core/atomic.js";
+import { plainName, sourceTerms } from "../src/pipeline/lexicon.js";
+import { readGlossary, saveGlossary, glossaryPath } from "./glossary.js";
+
+const protectedPart = /\\[a-zA-Z]+(?:\[[^\]\n]*\])?|\[[^\]\n]*\]|\{[^}\n]*\}|<[^>\n]*>|%\d+|%\([^)]+\)\w/g;
+function count(text, name) { return text.split(name).length - 1; }
+function protectedHit(text, name) {
+  // RPG Maker's explicit name box is display text, unlike an arbitrary tag.
+  const body = text.replace(/\\N<([^<>]*)>/gi, (tag, value) => value === name ? " " : tag);
+  return body.match(protectedPart)?.some(token => token.includes(name));
+}
+
+// Only literal occurrences in text. A player can explicitly opt into
+// ambiguous counts, short words or previously approved lines.
+export function planRename(entries, terms, {source, before, after}) {
+  if (!source?.trim() || !plainName(before) || !plainName(after) || before === after) throw new Error("invalid");
+  const rows = [];
+  let skipped = 0;
+  const conflicts = terms.filter(t => t.source !== source && (t.source.includes(source) || t.target.includes(before)));
+  for (const [key, entry] of Object.entries(entries)) {
+    const text = entry.text;
+    if (!key.includes(source) || !text.includes(before)) continue;
+    // Never touch markup, even if the same name also occurs in plain text.
+    if (protectedHit(text, before) || protectedHit(key, source) ||
+        (after.includes(before) && text.includes(after))) {
+      skipped++;
+      continue;
+    }
+    const ambiguous = key === source ? text !== before : (source.length < 2 || before.length < 2 ||
+      count(key, source) !== count(text, before) || text.includes(after) ||
+      conflicts.some(t => key.includes(t.source) || (t.target !== before && text.includes(t.target))));
+    const reason = entry.review?.startsWith("approved:") ? "approved" : ambiguous ? "ambiguous" : "";
+    rows.push({ key, text, next:text.replaceAll(before, () => after), reason });
+  }
+  return { rows, skipped };
+}
+
+function snapshot(root) {
+  const file = dictionaryPath(root), glossary = glossaryPath(root);
+  const original = fs.readFileSync(file, "utf8");
+  const saved = fs.existsSync(glossary) ? fs.readFileSync(glossary, "utf8") : null;
+  const version = createHash("sha256").update(original).update(saved === null ? "\0" : "\x01").update(saved ?? "").digest("hex");
+  return { file, glossary, original, saved, version };
+}
+
+function restoreGlossary(state) {
+  if (state.saved !== null) writeFileAtomic(state.glossary, state.saved);
+  else if (fs.existsSync(state.glossary)) fs.unlinkSync(state.glossary);
+}
+
+// One undo per project for this application session. Never trust edits or
+// backup filenames supplied by a renderer or a game directory.
+const history = new Map();
+export function termTools(root, request) {
+  const { action } = request;
+  const file = dictionaryPath(root);
+  if (action === "scan") {
+    const terms = sourceTerms(loadDictionary(file).entries);
+    return { terms, undo:history.has(file) };
+  }
+  const state = snapshot(root);
+  if (action === "undo") {
+    const last = history.get(file);
+    if (!last || state.version !== last.version) throw new Error("stale");
+    restoreGlossary({ ...state, saved:last.saved });
+    try { writeFileAtomic(file, gunzipSync(last.original).toString("utf8")); }
+    catch (error) { restoreGlossary(state); throw error; }
+    history.delete(file);
+    return { count:last.count };
+  }
+  const data = loadDictionary(file);
+  const terms = readGlossary(root).entries;
+  const { source, before, after, locked } = request;
+  if (typeof source !== "string" || !source.trim() || !plainName(after)) throw new Error("invalid");
+  const index = terms.findIndex(e => e.source === source);
+  const signature = createHash("sha256").update(JSON.stringify([state.version, source, before, after, locked])).digest("hex");
+  const plan = before && before !== after ? planRename(data.entries, terms, request) : {rows:[], skipped:0};
+  if (action === "preview") return { ...plan, signature };
+  if (action !== "apply" || request.signature !== signature || !Array.isArray(request.keys)) throw new Error("stale");
+  const selected = new Set(request.keys);
+  const changes = plan.rows.filter(row => selected.has(row.key));
+  if (changes.length !== selected.size) throw new Error("stale");
+  const term = {source, target:after, locked:locked === true};
+  if (index < 0) terms.push(term);
+  else terms[index] = term;
+  for (const row of changes) {
+    const entry = data.entries[row.key];
+    entry.text = row.next;
+    delete entry.error;
+    if (entry.review !== "marked") delete entry.review;
+  }
+  const original = gzipSync(state.original, { level:1 });
+  saveGlossary(root, terms);
+  try { if (changes.length) saveDictionary(file, data); }
+  catch (error) { restoreGlossary(state); throw error; }
+  history.set(file, { original, saved:state.saved, version:snapshot(root).version, count:changes.length });
+  return { count:changes.length };
+}

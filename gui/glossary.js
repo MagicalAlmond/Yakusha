@@ -80,13 +80,14 @@ export function readGlossary(projectRoot, file) {
   if (!map || typeof map !== "object" || Array.isArray(map)) {
     return fail("E_GLOSSARY", "not a yakusha glossary: " + target);
   }
+  const locked = new Set(Array.isArray(raw.locked) ? raw.locked : []);
   const entries = [];
   for (const [source, targetText] of Object.entries(map)) {
     if (typeof targetText !== "string") {
       return fail("E_GLOSSARY", "glossary entry is not a string: " + source);
     }
     if (source.length === 0) continue;
-    entries.push({ source, target: targetText });
+    entries.push({ source, target: targetText, ...(locked.has(source) ? {locked:true} : {}) });
   }
   entries.sort((a, b) => (a.source < b.source ? -1 : a.source > b.source ? 1 : 0));
   return { file: target, exists: true, entries, count: entries.length };
@@ -120,6 +121,7 @@ export function saveGlossary(projectRoot, entries, file) {
     game: null,
     generatedAt: new Date().toISOString(),
     entries: map,
+    ...(list.some(e => e.locked) ? { locked:list.filter(e => e.locked).map(e => e.source) } : {}),
   };
   try {
     fs.mkdirSync(path.dirname(target), { recursive: true });
@@ -144,7 +146,7 @@ export function normalizeEntries(entries) {
       if (typeof entry.target !== "string") {
         return fail("E_USAGE", "a glossary target must be a string");
       }
-      out.push({ source: entry.source, target: entry.target });
+      out.push({ source: entry.source, target: entry.target, ...(entry.locked === true ? {locked:true} : {}) });
     }
     return out;
   }

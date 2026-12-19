@@ -110,6 +110,7 @@ export function loadDictionary(file) {
       // Optional provenance (0.17). Malformed values are dropped rather than
       // failing the whole dictionary: they never change what is translated.
       if (typeof value.engine === "string" && value.engine.length > 0) entry.engine = value.engine;
+      if (Array.isArray(value.speakers)) entry.speakers = value.speakers.filter(s => typeof s === "string");
       if (value.seeded === true) entry.seeded = true;
       if (Array.isArray(value.locator)) {
         const locator = value.locator.filter((item) => typeof item === "string" && item.length > 0);
@@ -178,9 +179,12 @@ export function recordExtracted(entries, source, engine) {
   if (!before) {
     const entry = { text: "", contexts: [...source.contexts].sort(), engine };
     if (locator.length > 0) entry.locator = locator;
+    if (source.speakers?.size) entry.speakers = [...source.speakers].sort();
     defineEntry(entries, source.text, entry);
     return true;
   }
+  if (source.speakers?.size) before.speakers = [...source.speakers].sort();
+  else delete before.speakers;
   delete before.seeded;
   for (const context of source.contexts) {
     if (!before.contexts.includes(context)) before.contexts.push(context);

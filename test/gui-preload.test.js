@@ -33,7 +33,7 @@ test("gui-preload: the bridge is exposed as window.yakusha with the documented s
     "loadGlossary", "logPath", "logTail", "onProgress", "onResult", "onWarning", "openFolder", "openLog",
     "pathForFile", "pickDirectory", "pickOpenFile", "pickSaveFile", "projectState",
     "resolveInput", "run", "saveApiKey", "saveEntries", "saveEntry", "saveGlossary",
-    "testProvider",
+    "termTools", "testProvider",
   ]);
 });
 

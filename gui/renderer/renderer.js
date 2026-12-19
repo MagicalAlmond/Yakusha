@@ -1234,6 +1234,7 @@ async function executeCommand(command, args, flags) {
     ui.engine = e.engine || ""; ui.engineVersion = e.engineVersion || ""; ui.capabilities = caps;
     ui.total = e.uniqueStrings !== undefined ? e.uniqueStrings : (e.totalStrings !== undefined ? e.totalStrings : null);
     ui.translatedCount = 0; ui.pending = null;
+    ui.termCount = 0; setHidden("terms-undo", true);
     glossaryState.entries = []; glossaryState.file = ""; glossaryState.exists = false; glossaryState.loadedFor = "";
     $("glossary-replace").checked = false;
     $("glossary-overwrite").checked = false;
@@ -1282,7 +1283,7 @@ async function executeCommand(command, args, flags) {
     if (envelope.pending !== undefined) ui.pending = envelope.pending;
     updateTask(); updateHealth();
   }
-  if (command === "verify" && envelope.ok) {
+  if (command === "verify" && (envelope.ok || envelope.outcome === "findings")) {
     ui.verified = envelope.outcome !== "findings";
     if (envelope.translated !== undefined) ui.translatedCount = envelope.translated;
     if (envelope.pending !== undefined) ui.pending = envelope.pending;
@@ -1624,6 +1625,13 @@ function renderGlossary() {
       source.textContent = entry.source;
       const target = document.createElement("span");
       target.textContent = entry.target;
+      if (entry.locked) source.textContent += " · " + t("terms.locked");
+      const actions = document.createElement("div");
+      const change = document.createElement("button");
+      change.className = "btn small ghost";
+      change.type = "button";
+      change.textContent = t("terms.edit");
+      change.addEventListener("click", () => window.termEditor.open(entry));
       const remove = document.createElement("button");
       remove.type = "button";
       remove.className = "link-row glossary-remove";
@@ -1634,7 +1642,9 @@ function renderGlossary() {
       });
       row.appendChild(source);
       row.appendChild(target);
-      row.appendChild(remove);
+      actions.appendChild(change);
+      actions.appendChild(remove);
+      row.appendChild(actions);
       body.appendChild(row);
     }
   }
@@ -1655,6 +1665,7 @@ async function loadGlossaryFromProject() {
     glossaryState.file = result.file || "";
     glossaryState.exists = Boolean(result.exists);
     glossaryState.loadedFor = currentDir;
+    glossaryState.baseline = JSON.stringify(glossaryEntries());
     setGlossaryState(result.exists ? "glossary.state.loaded" : "glossary.state.missing");
     renderGlossary();
   } catch (error) {
@@ -1674,6 +1685,8 @@ async function saveGlossaryToDisk() {
   }
   glossaryState.file = result.file || glossaryState.file;
   glossaryState.exists = true;
+  if (verifyState) setHidden("verify-stale", false);
+  glossaryState.baseline = JSON.stringify(glossaryEntries());
   setGlossaryState("glossary.state.saved");
   showToast({ title: t("toast.glossary"), detail: t("glossary.state.saved"), kind: "success", timeout: 4200 });
   return true;
@@ -1724,7 +1737,7 @@ async function mergeGlossary(sourceProject, file) {
     if (!entry.target.trim()) continue;
     const existing = merged.get(entry.source);
     if (!existing) added++;
-    else if (replace && existing.target !== entry.target) changed++;
+    else if (replace && !existing.locked && existing.target !== entry.target) changed++;
     else { kept++; continue; }
     merged.set(entry.source, entry);
   }
@@ -1758,7 +1771,8 @@ async function generateGlossaryTerms() {
     const source = term && term.name ? String(term.name) : "";
     const target = term && term.suggested ? String(term.suggested) : "";
     if (!source || !target || term.status === "missing") continue;
-    if (!merged.has(source)) added += 1;
+    if (merged.has(source)) continue;
+    added += 1;
     merged.set(source, { source, target });
   }
   glossaryState.entries = Array.from(merged.values()).sort((a, b) => a.source.localeCompare(b.source));

@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+- Scan untranslated source lines for names, locations, database terms and frequent katakana. Use saved glossary entries in desktop translation and verification. Prioritize structured names within each approved translation run.
+- Preview offline name changes against the original and translated lines, select individual updates, protect glossary terms and undo the latest change in the current session.
+- Preserve literal Kirikiri speaker metadata from both name_set name and name_set text. Add the term verification warning and CLI verify --glossary support.
+
 - Stop dispatching translation batches on HTTP 402, save partial results and explain how to resume after topping up or changing providers.
 
 - Wait for startup configuration before accepting game scans. Reduce batch size on player-confirmed translation retries and preserve layout-only whitespace locally.

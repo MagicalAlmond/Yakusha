@@ -128,9 +128,13 @@ export function stripInlineTags(line) {
 function nameSetValue(tagBody) {
   const match = tagBody.match(/^\s*name_set\b/i) ? tagBody : null;
   if (!match) return null;
-  const value = tagBody.match(/\bname\s*=\s*(?:"([^"]*)"|'([^']*)')/);
+  const tag = tagBody.split("]", 1)[0];
+  const value = tag.match(/\sname\s*=\s*(?:"([^"]*)"|'([^']*)')/i) ||
+    tag.match(/\stext\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
   if (!value) return null;
-  return value[1] !== undefined ? value[1] : value[2];
+  const name = value[1] ?? value[2];
+  // A dynamic KAG expression is not a literal speaker. Clear any previous one.
+  return name.startsWith("&") ? "" : name;
 }
 
 /**

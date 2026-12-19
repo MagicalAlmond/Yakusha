@@ -127,6 +127,8 @@ export function extractKrkrProject(projectRoot) {
       const { strings } = collectKsStrings(decoded.text, name);
       for (const unit of strings) {
         add(unit.text, name + ":" + unit.line, archiveName + ":" + name + ":" + unit.line);
+        const entry = entries.get(unit.text);
+        if (entry && unit.speaker) (entry.speakers ??= new Set()).add(unit.speaker);
       }
     }
   }

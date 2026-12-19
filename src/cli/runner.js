@@ -29,6 +29,7 @@ import { VERIFY_KINDS, verifyDictionary } from "../pipeline/verify.js";
 import { buildReport, buildSarif, namesNeedingInput } from "../pipeline/report.js";
 import { repairSpeakerNames } from "../pipeline/speaker.js";
 import { SOURCE_LANGUAGES, sourceLanguage } from "../languages/index.js";
+import { sourceTerms } from "../pipeline/lexicon.js";
 import { mineTerms, toGlossary } from "../pipeline/terms.js";
 import {
   API_FORMATS,
@@ -322,6 +323,7 @@ async function commandScan(dir, sink) {
 async function commandExtract(dir, flags, sink) {
   const { project, adapter } = requireProject(dir);
   const payload = await adapter.extract(project, { prune: flags.prune === true });
+  if (flags.countTerms === true) payload.termCount = sourceTerms(dict.loadDictionary(payload.file).entries).length;
   sink.out("dictionary: " + payload.file);
   sink.out("added     : " + payload.added);
   sink.out(
@@ -352,6 +354,34 @@ async function commandStatus(dir, sink) {
   sink.out("progress  : " + s.translated + "/" + s.total + " translated, " + s.pending + " pending");
   if (withError > 0) sink.out("rejected  : " + withError + " (see the error field of those entries)");
   return { payload: { file, total: s.total, translated: s.translated, pending: s.pending, withError } };
+}
+
+function projectGlossary(project, flags) {
+  const local = path.join(project.root, "yakusha", "glossary.json");
+  const file = typeof flags.glossary === "string" ? flags.glossary : flags.useProjectTerms && fs.existsSync(local) ? local : null;
+  if (file) {
+    if (!fs.existsSync(file)) throw new CliError("E_IO", "glossary file not found: " + file);
+    let text;
+    try {
+      text = fs.readFileSync(file, "utf8");
+    } catch (error) {
+      if (error && error.code === "EISDIR") {
+        throw new CliError("E_IO", "cannot read glossary: " + file + " (is a directory)");
+      }
+      throw new CliError("E_IO", "cannot read glossary: " + file + " (" + (error && error.code ? error.code : error) + ")");
+    }
+    try {
+      const parsed = JSON.parse(text);
+      const map = parsed?.entries && typeof parsed.entries === "object" ? parsed.entries : parsed;
+      if (!map || typeof map !== "object" || Array.isArray(map) || Object.values(map).some(value => typeof value !== "string")) {
+        throw new Error("expected a glossary of source and target strings");
+      }
+      return Object.fromEntries(Object.entries(map).filter(([key,value]) => key && value.trim()));
+    } catch (error) {
+      throw new CliError("E_USAGE", "cannot read glossary: " + error.message);
+    }
+  }
+  return {};
 }
 
 /**
@@ -385,6 +415,7 @@ async function commandVerify(dir, flags, sink) {
     );
   }
   const result = verifyDictionary(data, {
+    glossary: projectGlossary(project, flags),
     maxColumns,
     kinds,
     profile: adapter.profile,
@@ -805,26 +836,7 @@ async function commandTranslate(dir, flags, sink, onProgress, opts = {}) {
     throw new CliError(code, error && error.message ? error.message : String(error));
   }
 
-  /** @type {Record<string,string>} */
-  let glossary = {};
-  if (typeof flags.glossary === "string") {
-    if (!fs.existsSync(flags.glossary)) throw new CliError("E_IO", "glossary file not found: " + flags.glossary);
-    let text;
-    try {
-      text = fs.readFileSync(flags.glossary, "utf8");
-    } catch (error) {
-      if (error && error.code === "EISDIR") {
-        throw new CliError("E_IO", "cannot read glossary: " + flags.glossary + " (is a directory)");
-      }
-      throw new CliError("E_IO", "cannot read glossary: " + flags.glossary + " (" + (error && error.code ? error.code : error) + ")");
-    }
-    try {
-      const parsed = JSON.parse(text);
-      if (parsed && typeof parsed === "object") glossary = parsed.entries || parsed;
-    } catch (error) {
-      throw new CliError("E_USAGE", "cannot read glossary: " + error.message);
-    }
-  }
+  const glossary = projectGlossary(project, flags);
 
   const contextFilter = normalizeContexts(flags.context);
   const started = Date.now();
@@ -839,6 +851,7 @@ async function commandTranslate(dir, flags, sink, onProgress, opts = {}) {
   let lastSaved = 0;
   const flush = () => dict.saveDictionary(file, data);
   const result = await translateDictionary(data, {
+    prioritizeTerms: flags.prioritizeTerms === true,
     provider,
     profile: adapter.profile,
     signal: opts.signal,
