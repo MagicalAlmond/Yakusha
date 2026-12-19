@@ -91,6 +91,7 @@ function renderConfigSummary() {
 
 function setConfigState(key) {
   configStateKey = key;
+  setHidden("config-summary", key === "settings.status.draft");
   setText("config-state", key ? t(key) : "");
 }
 
@@ -101,13 +102,15 @@ function setSettingsStatus(kind, extra) {
     checked: extra && extra.checked !== undefined ? extra.checked : previous.checked || "",
     roundTrip: extra && extra.roundTrip !== undefined ? extra.roundTrip : previous.roundTrip || "",
     reply: extra && extra.reply !== undefined ? extra.reply : previous.reply || "",
+    error: extra?.error || "",
   };
   renderSettingsStatus();
 }
 
 function renderSettingsStatus() {
   const values = readConfigForm();
-  setText("settings-status-provider", values.provider || "—");
+  const deepseek = values.provider === "compatible" && /^https:\/\/api\.deepseek\.com(?:\/v1)?\/?$/i.test(values.baseUrl);
+  setText("settings-status-provider", deepseek ? "DeepSeek" : values.provider || "—");
   setText("settings-status-endpoint", values.provider === "mock" ? "—" : values.baseUrl || "—");
   const fallback = values.provider && values.model ? "ready" : "notConfigured";
   const state = settingsStatusState || { kind: fallback, checked: "", roundTrip: "" };
@@ -119,6 +122,14 @@ function renderSettingsStatus() {
   setText("settings-status-checked", state.checked || t("settings.status.untested"));
   setText("settings-status-roundtrip", state.roundTrip || "—");
   setText("settings-status-reply", state.reply || t("settings.status.replyMissing"));
+  const feedback = $("probe-feedback");
+  if (feedback) {
+    feedback.hidden = !["checking","ready","error"].includes(kind);
+    feedback.dataset.kind = kind;
+    feedback.textContent = kind === "checking" ? t("settings.status.testing")
+      : kind === "error" ? state.error || t("settings.status.copy.error")
+      : [t("settings.status.connected"), state.roundTrip, state.reply].filter(Boolean).join(" · ");
+  }
   const dot = $("settings-status-dot");
   if (dot && dot.classList) {
     dot.classList.remove("is-ready", "is-busy", "is-error");
@@ -129,7 +140,9 @@ function renderSettingsStatus() {
 }
 
 function resetProbe() {
-  setSettingsStatus("notConfigured", { checked:"", roundTrip:"", reply:"" });
+  setConfigState("settings.status.draft");
+  setHidden("setup-back", true);
+  setSettingsStatus("draft", { checked:"", roundTrip:"", reply:"" });
 }
 
 async function testConnection() {
@@ -155,8 +168,8 @@ async function testConnection() {
     if (pending !== settingsStatusState) return;
     const ms = result && result.latencyMs !== undefined ? result.latencyMs : Date.now() - started;
     if (!result || result.ok === false) {
-      setSettingsStatus("error", { roundTrip: ms + " ms", reply: "" });
       const error = result && result.error;
+      setSettingsStatus("error", { roundTrip: ms + " ms", reply: "", error:brief(error?.message || t("settings.status.failed")) });
       showToast({ title: t("toast.settings"), detail: error ? error.code + " · " + brief(error.message) : t("settings.status.failed"), kind: "error", timeout: 8000 });
       return;
     }
@@ -1062,12 +1075,11 @@ async function saveConfigForm() {
       }
     }
     const current = await window.yakusha.run("config", ["list"], {}, 0, false);
-    if (current && current.ok) {
-      const tested = settingsStatusState;
-      applyConfig(current);
-      if (tested?.checked && tested.kind === "ready" && JSON.stringify(values) === JSON.stringify(readConfigForm())) {
-        setSettingsStatus("ready", tested);
-      }
+    if (!current?.ok) throw new Error(current?.error?.message || t("settings.status.failed"));
+    const tested = settingsStatusState;
+    applyConfig(current);
+    if (tested?.checked && tested.kind === "ready" && JSON.stringify(values) === JSON.stringify(readConfigForm())) {
+      setSettingsStatus("ready", tested);
     }
     setConfigState("service.state.saved");
     window.playerView?.saved();
@@ -1098,7 +1110,7 @@ async function clearConfigForm() {
     renderConfigSummary();
     window.playerView?.setService({ values: {} });
     setConfigState("service.state.cleared");
-    setSettingsStatus("notConfigured", { checked: "", roundTrip: "" });
+    setSettingsStatus("notConfigured", { checked: "", roundTrip: "", reply:"" });
     setHidden("service-banner", false);
     showToast({ title: t("toast.settings"), detail: t("service.clearedToast"), kind: "success", timeout: 6000 });
   } catch (error) {
@@ -1401,10 +1413,10 @@ if (window.yakusha.hasApiKey) window.yakusha.hasApiKey().then((has) => {
   $("key-use").disabled = !has;
   setKeyState(has ? "credentials.stored" : "credentials.none");
 });
-for (const id of ["config-model", "config-api-format"]) $(id)?.addEventListener("input", resetProbe);
+$("config-model")?.addEventListener("input", resetProbe);
 const keyUse = $("key-use");
 if (keyUse) keyUse.addEventListener("change", () => {
-  resetProbe();
+  setSettingsStatus(configStateKey === "settings.status.draft" ? "draft" : "notConfigured", {checked:"", roundTrip:"", reply:""});
   if (!keyUse.checked) return;
   window.yakusha.hasApiKey().then((has) => {
     if (!has) { keyUse.checked = false; setKeyState("credentials.enterFirst"); }

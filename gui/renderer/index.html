@@ -86,7 +86,10 @@
         <section class="progress-strip" id="progress" hidden>
           <div class="progress-strip-head"><span class="progress-kicker" data-i18n="progress.kicker">Running</span><strong data-i18n="progress.title">Translation in progress</strong><span id="progress-text"></span></div>
           <div class="progress-track" id="progress-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100"><span id="bar-fill"></span></div>
-          <div id="live-time"></div><div id="live-example"></div>
+          <div id="live-time"></div><div id="live-example" hidden>
+            <span data-i18n="player.sourceLine"></span><div id="live-source"></div>
+            <span data-i18n="player.targetLine"></span><div id="live-target"></div>
+          </div>
           <div class="task-buttons"><button class="btn small ghost" id="background" type="button" data-i18n="player.background"></button>
           <button class="btn small ghost" id="cancel" type="button"><span data-i18n="progress.cancel">Cancel run</span></button></div>
         </section>
@@ -114,6 +117,7 @@
                 <select id="play-lang"><option value="ja" data-i18n="translation.ja">Japanese</option><option value="en" data-i18n="translation.en">English</option></select>
               </label>
               <button id="play-service" type="button"></button>
+              <button id="play-compare" type="button" data-i18n="player.compare" hidden></button>
               <button id="play-check" type="button" data-i18n="player.check">Check for new text</button>
               <button id="play-restore" type="button" data-i18n="player.restore">Restore original</button>
               <button id="open-folder" type="button" data-i18n="player.folder"></button>
@@ -325,14 +329,20 @@
                   <button id="play-key" type="button" data-i18n="player.key"></button>
                 </div>
                 <p class="small" id="setup-tip"></p>
+                <button class="btn ghost" type="button" id="service-details" aria-expanded="false" aria-controls="service-technical" hidden data-i18n="player.advanced"></button>
+                <div id="service-technical">
                 <div class="card-head"><div><div class="card-kicker" data-i18n="service.kicker">Translation service</div><h2 data-i18n="service.title">Provider and model</h2><p class="small" data-i18n="settings.service.copy">The model that turns source lines into your target language.</p></div><span class="chip teal" data-i18n="settings.openaiCompatible">OpenAI compatible</span></div>
                 <div class="form-grid">
                   <label class="form-field"><span data-i18n="service.provider">Provider</span><select id="config-provider"><option value="" data-i18n="service.provider.none">Not configured</option><option value="openai" data-i18n="service.provider.openai">OpenAI</option><option value="compatible" data-i18n="service.provider.compatible">Compatible endpoint</option><option value="mock" data-i18n="service.provider.mock">Mock / demo</option></select><small data-i18n="settings.providerHelp">Works with local and hosted OpenAI-compatible APIs.</small></label>
                   <label class="form-field"><span data-i18n="service.apiFormat">API format</span><select id="config-api-format"><option value="chat-completions" data-i18n="service.apiFormat.chat">Chat Completions (/chat/completions)</option><option value="responses" data-i18n="service.apiFormat.responses">Responses (/responses)</option></select><small data-i18n="settings.formatHelp">Use Responses only when the provider recommends it.</small></label>
                   <label class="form-field full"><span data-i18n="service.baseUrl">Base URL</span><input id="config-base-url" type="url" placeholder="http://127.0.0.1:11434/v1"><small data-i18n="settings.baseUrlHelp">Required for local services. Requests are sent from this machine only.</small></label>
-                  <label class="form-field"><span data-i18n="service.model">Model</span><span class="input-with-action"><input id="config-model" type="text" placeholder="model name"><button class="inline-action" id="config-query-models" type="button"><span data-i18n="service.fetchModels">Fetch models</span></button></span><small id="config-model-status"></small><div class="model-list" id="config-model-list" hidden></div></label>
+                </div>
+                </div>
+                <div class="form-grid">
+                  <label class="form-field full"><span data-i18n="service.model">Model</span><span class="input-with-action"><input id="config-model" type="text" placeholder="model name"><button class="inline-action" id="config-query-models" type="button"><span data-i18n="service.fetchModels">Fetch models</span></button></span><small id="config-model-status"></small><div class="model-list" id="config-model-list" hidden></div></label>
                 </div>
                 <div class="form-actions"><button class="btn primary" id="config-save" type="button"><span data-i18n="service.save">Save service</span></button><button class="btn" id="config-test" type="button"><span data-i18n="settings.test">Test connection</span></button><button class="btn ghost" id="config-clear" type="button"><span data-i18n="service.clear">Clear service</span></button></div>
+                <p id="probe-feedback" role="status" hidden></p>
                 <p class="state-line" id="config-state"></p><button class="btn" id="setup-back" type="button" hidden data-i18n="player.back"></button>
               </section>
 
@@ -412,6 +422,20 @@
   <script src="i18n.js"></script>
   <script src="delivery.js"></script>
   <script src="recent.js"></script>
+  <dialog id="compare" aria-labelledby="compare-title">
+    <header><h2 id="compare-title" data-i18n="player.compare"></h2>
+      <button class="btn ghost" id="compare-close" type="button" data-i18n="player.dismiss"></button></header>
+    <section aria-live="polite">
+      <h3 data-i18n="player.sourceLine"></h3><p id="compare-source"></p>
+      <h3 data-i18n="player.targetLine"></h3><p id="compare-target"></p>
+    </section>
+    <footer>
+      <button class="btn" id="compare-prev" type="button" data-i18n="player.prevLine"></button>
+      <span id="compare-count"></span>
+      <button class="btn" id="compare-next" type="button" data-i18n="player.nextLine"></button>
+      <button class="btn primary" id="compare-edit" type="button" data-i18n="player.editLine"></button>
+    </footer>
+  </dialog>
   <dialog id="setup-choice" aria-labelledby="setup-title">
     <form method="dialog">
       <h2 id="setup-title" data-i18n="player.need"></h2>

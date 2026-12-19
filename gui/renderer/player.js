@@ -28,11 +28,23 @@ window.playerView = (() => {
   const busy = () => Boolean(active || choosing);
   const configured = () => service.model && ["openai", "compatible"].includes(service.provider);
   const serviceName = () => service.provider === "mock" ? label("demo") : configured() ? service.model : label("need");
-  function serviceTip() {
+  const details = $("service-details");
+  function expandService(expanded) {
+    $("service-technical").hidden = !expanded;
+    details.setAttribute("aria-expanded", String(expanded));
+  }
+  details.onclick = () => expandService($("service-technical").hidden);
+  function serviceTip(reset = false) {
     const deepseek = /^https:\/\/api\.deepseek\.com(?:\/v1)?\/?$/i.test($("config-base-url").value.trim());
+    const simple = deepseek && $("config-provider").value === "compatible" &&
+      $("config-api-format").value === "chat-completions";
+    $("deepseek-preset").setAttribute("aria-pressed", String(simple));
+    details.hidden = !simple;
+    if (reset || !simple) expandService(!simple);
     setText("setup-tip", label(deepseek ? "deepseek" : "setup"));
   }
   function setService(envelope) {
+    serviceTip(true);
     const values = envelope.values || {};
     service = Object.fromEntries(["provider", "baseUrl", "model", "apiFormat"].map(k => [k, configEntry(values[k])]));
     render();
@@ -282,8 +294,8 @@ window.playerView = (() => {
     const ready = action === "play";
     $("play-action").dataset.action = action;
     $("player").classList.toggle("game-selected", has);
-    $("setup-back").hidden = !has || !configured();
-    const issues = verifyState && $("verify-stale").hidden ? label("issues", {
+    $("setup-back").hidden = !has || !configured() || configStateKey === "settings.status.draft";
+    const issues = (verifyState?.errors || verifyState?.warnings) && $("verify-stale").hidden ? label("issues", {
       errors: verifyState.errors || 0, warnings: verifyState.warnings || 0,
     }) : "";
     const progress = label("pending", { done:ui.translatedCount || 0, total:ui.total || 0, left:ui.pending ?? ui.total ?? 0 });
@@ -303,6 +315,7 @@ window.playerView = (() => {
     $("pick").hidden = !has && !YAKUSHA_RECENT.read(store).length;
     $("pick").disabled = busy();
     $("expert").hidden = $("game-controls").hidden = !has;
+    $("play-compare").hidden = !ui.readable || !(ui.translatedCount > 0);
     $("play-restore").hidden = !ui.installed && !ui.repair;
     for (const el of $("game-controls").querySelectorAll("button, select")) el.disabled = busy();
     setText("play-service", serviceName());
@@ -320,7 +333,9 @@ window.playerView = (() => {
       $("progress").classList.remove("compact");
       setText("background", label("background"));
       setText("live-time", "");
-      setText("live-example", "");
+      $("live-example").hidden = true;
+      setText("live-source", "");
+      setText("live-target", "");
       setText("progress-text", "");
       $("bar-fill").style.width = "0%";
       $("progress").hidden = false;
@@ -337,8 +352,64 @@ window.playerView = (() => {
         cost:(plannedTokens * value.done / value.total * pricePerMillion / 1e6).toFixed(3),
       });
     }
-    if (value.preview) setText("live-example", value.preview.source + "\n" + value.preview.target);
+    if (value.preview) {
+      setText("live-source", value.preview.source);
+      setText("live-target", value.preview.target);
+      $("live-example").hidden = false;
+    }
   }
+
+  const compare = $("compare");
+  let samples = [], sampleIndex = 0;
+  function showSample(index) {
+    if (!samples[index]) return;
+    sampleIndex = index;
+    setText("compare-source", samples[index].key);
+    setText("compare-target", samples[index].text);
+    setText("compare-count", (index + 1) + " / " + samples.length);
+    $("compare-prev").disabled = index === 0;
+    $("compare-next").disabled = index === samples.length - 1;
+    compare.querySelector("section").scrollTop = 0;
+  }
+  $("play-compare").onclick = async () => {
+    const root = currentDir;
+    if (!root || busy()) return;
+    $("play-compare").disabled = true;
+    try {
+      // Read the saved text separately so browsing never resets a dictionary draft.
+      const result = await window.yakusha.loadDictionary(root);
+      if (root !== currentDir || busy() || document.body.dataset.page !== "overview") return;
+      if (!result || result.ok === false) throw new Error(result?.error?.message || t("dict.cannotRead"));
+      samples = result.entries.filter(entry => dictionaryValue(entry).trim());
+      if (!samples.length) throw new Error(label("noSamples"));
+      showSample(0);
+      compare.showModal();
+      $("compare-next").focus();
+    } catch (error) {
+      showToast({ title:label("compare"), detail:brief(error.message), kind:"warning" });
+    } finally { $("play-compare").disabled = busy(); }
+  };
+  compare.onclose = () => { samples = []; };
+  $("compare-close").onclick = () => compare.close();
+  $("compare-prev").onclick = () => showSample(sampleIndex - 1);
+  $("compare-next").onclick = () => showSample(sampleIndex + 1);
+  compare.onkeydown = event => {
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    event.preventDefault();
+    showSample(sampleIndex + (event.key === "ArrowRight" ? 1 : -1));
+  };
+  $("compare-edit").onclick = async () => {
+    const entry = samples[sampleIndex];
+    compare.close();
+    const selected = dictionaryEntries().find(item => item.key === dictSelectedKey);
+    if (selected && $("dict-text").value !== selected.text) {
+      showPage("dictionary");
+      $("dict-text").focus();
+      showToast({ title:t("toast.dictionary"), detail:label("unsavedEntry"), kind:"warning" });
+      return;
+    }
+    if (entry) await jumpToProblem(entry);
+  };
 
   async function finish(command, result) {
     const home = guided;
@@ -466,8 +537,8 @@ window.playerView = (() => {
       $("config-base-url").value = url;
       $("config-model").value = id === "deepseek" ? "deepseek-flash" : "";
       $("key-use").checked = false;
-      serviceTip();
-      setSettingsStatus("notConfigured", { checked:"", roundTrip:"", reply:"" });
+      serviceTip(true);
+      resetProbe();
       renderModelList([]);
       $(url ? "config-model" : "config-base-url").focus();
     };
@@ -477,11 +548,11 @@ window.playerView = (() => {
     if (!active) render();
   }
 
-  for (const id of ["config-base-url", "config-provider"]) {
+  for (const id of ["config-base-url", "config-provider", "config-api-format"]) {
     $(id).addEventListener("input", () => {
       $("key-use").checked = false;
       serviceTip();
-      setSettingsStatus("notConfigured", { checked:"", roundTrip:"", reply:"" });
+      resetProbe();
     });
   }
   render();

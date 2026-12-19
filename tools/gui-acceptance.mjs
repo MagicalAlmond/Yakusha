@@ -673,6 +673,14 @@ async function checkPlayer(cdp, root, shots, timeout) {
   try {
     await setLanguage(cdp, "zh", timeout);
     await capturePage("player-start");
+    await click("#nav-settings");
+    await click("#deepseek-preset");
+    await wait('$("service-technical").hidden && $("config-model").value === "deepseek-flash"', "simple DeepSeek setup");
+    await wait('$("config-summary").hidden && $("settings-status-provider").textContent === "DeepSeek" && settingsStatusState.kind === "draft"', "unsaved preset");
+    await capturePage("deepseek-setup");
+    await click("#service-details");
+    await wait('!$("service-technical").hidden', "expand service settings");
+    await click("#nav-overview");
     await cdp.evaluate('run("scan", [' + JSON.stringify(root) + '])');
     await wait('ui.extracted && !playerView.busy()', "automatic extraction");
     await click("#play-action");
@@ -681,6 +689,7 @@ async function checkPlayer(cdp, root, shots, timeout) {
     await cdp.evaluate('$("config-base-url").value = "http://127.0.0.1:' + server.address().port + '/v1"; $("config-model").value = "acceptance"');
     await click("#config-test");
     await wait('$("settings-status-reply").textContent.includes("今天天气")', "sample translation");
+    await wait('!$("probe-feedback").hidden && $("probe-feedback").textContent.includes("今天天气")', "inline probe");
     await click("#config-save");
     await wait('!$("setup-back").hidden', "saved service");
     await click("#setup-back");
@@ -706,6 +715,7 @@ async function checkPlayer(cdp, root, shots, timeout) {
     await wait('$("player-confirm").open', "confirmation dialog");
     await click("#confirm-yes");
     await wait('$("live-example").textContent.includes("译:")', "live preview");
+    await wait('$("live-source").textContent.length && $("live-target").textContent.includes("译:")', "live comparison");
     await capturePage("player-translate");
     await click("#cancel");
     await wait('!playerView.busy() && ui.translatedCount > 0 && ui.pending > 0', "pause");
@@ -713,7 +723,30 @@ async function checkPlayer(cdp, root, shots, timeout) {
     await click("#play-action");
     await wait('$("player-confirm").open', "confirmation dialog");
     await click("#confirm-yes");
+    await click("#nav-settings");
     await wait('!playerView.busy() && ui.verified && ui.pending === 0', "resume and automatic check");
+    await click("#nav-overview");
+    await click("#play-compare");
+    await wait('$("compare").open && $("compare-prev").disabled && $("compare-target").textContent.includes("译:")', "compare saved translations");
+    await click("#compare-next");
+    await wait('$("compare-count").textContent === "2 / 512"', "next translation");
+    for (const [key, count] of [["ArrowLeft",1], ["ArrowRight",2]]) {
+      await cdp.send("Input.dispatchKeyEvent", {type:"keyDown", key});
+      await cdp.send("Input.dispatchKeyEvent", {type:"keyUp", key});
+      await wait('$("compare-count").textContent === "' + count + ' / 512"', "compare shortcut " + key);
+    }
+    await capturePage("player-compare");
+    const selected = await cdp.evaluate('$("compare-source").textContent');
+    await click("#compare-edit");
+    await wait('document.body.dataset.page === "dictionary" && dictSelectedKey === ' + JSON.stringify(selected), "edit selected translation");
+    await cdp.evaluate('$("dict-text").value = "temporary draft"');
+    await click("#nav-overview");
+    await click("#play-compare");
+    await wait('$("compare").open', "compare with unsaved draft");
+    await click("#compare-edit");
+    await wait('document.body.dataset.page === "dictionary" && $("dict-text").value === "temporary draft"', "preserve dictionary draft");
+    await cdp.evaluate('loadDictionary().then(() => true)');
+    await click("#nav-overview");
     await click("#play-action");
     await wait('$("player-confirm").open', "confirmation dialog");
     await click("#confirm-yes");

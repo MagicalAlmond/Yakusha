@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+- Simplify DeepSeek setup and show unsaved changes and connection results beside the controls.
+- Compare saved translations from My games with keyboard navigation and jump to the matching dictionary entry without overwriting a draft.
+
 - Keep the top navigation stationary when switching pages or folding the sidebar. Restore scroll positions and support arrow keys, Home and End.
 - Add a DeepSeek preset with endpoint-specific environment credentials. Distinguish saved settings from a successful probe and prevent duplicate connection tests.
 
