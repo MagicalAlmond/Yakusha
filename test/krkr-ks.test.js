@@ -137,3 +137,9 @@ test("name_set text records a literal name and clears it on a dynamic expression
   const {strings} = collectKsStrings('[name_set text="葵"]\n台詞\n@name_set text="&f.name"\n次',"scene.ks");
   assert.deepEqual(strings.map(s=>s.speaker),["葵",""]);
 });
+
+test("image and self-drawn tags stay out of the text dictionary", () => {
+  const result = collectKsStrings("[image storage='menu/title.png']\n[layopt layer=message0]\n本文", "scene.ks");
+  assert.deepEqual(result.strings.map(item => item.text), ["本文"]);
+  assert.equal(result.strings.some(item => item.text.includes("menu/title")), false);
+});
