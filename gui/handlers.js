@@ -83,6 +83,7 @@ export async function runGuiCommand(command, args, opts = {}) {
  *
  * @param {string} game game root directory
  * @param {string} [exe] optional executable override
+ * @param {string} [locale] optional launch locale
  * @returns {{args: string[], flags: Record<string, unknown>}}
  */
 export function launchInvocation(game, exe, locale) {

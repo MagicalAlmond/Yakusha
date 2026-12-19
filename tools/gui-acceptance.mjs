@@ -325,6 +325,10 @@ async function runChain(cdp, chain, dir, logFile, artifacts, timeout) {
   assertEnvelope("scan", scan, chain);
   if (scan.engine !== chain.engine) throw new Error(chain.id + " scan reported engine " + scan.engine);
   const launchUi = JSON.parse(await cdp.evaluate('JSON.stringify({ run: { hidden: document.getElementById("launch-run").hidden, disabled: document.getElementById("launch-run").disabled }, original: { hidden: document.getElementById("launch-original").hidden, disabled: document.getElementById("launch-original").disabled }, translated: { hidden: document.getElementById("launch-translated").hidden, disabled: document.getElementById("launch-translated").disabled, title: document.getElementById("launch-translated").title } })'));
+  const localeUi = JSON.parse(await cdp.evaluate('JSON.stringify({ exists: !!document.getElementById("launch-locale"), hidden: document.getElementById("launch-locale-wrap")?.hidden ?? true, value: document.getElementById("launch-locale")?.value || "" })'));
+  if (chain.engine === "rgss" || chain.engine === "mz" || chain.engine === "mv" || chain.engine === "renpy" || chain.engine === "krkr") {
+    if (!localeUi.exists || localeUi.hidden || localeUi.value !== "native") throw new Error(chain.id + " locale selector is not visible with native default: " + JSON.stringify(localeUi));
+  }
   if (chain.engine === "rgss") {
     if (launchUi.run.hidden !== true || launchUi.original.hidden !== false || launchUi.translated.hidden !== false) throw new Error(chain.id + " launch buttons do not show the RGSS original/translated pair");
     if (launchUi.translated.disabled !== true || launchUi.translated.title !== "The game has not been translated yet") throw new Error(chain.id + " translated launch button is not gated before translation");
@@ -342,7 +346,7 @@ async function runChain(cdp, chain, dir, logFile, artifacts, timeout) {
   const screenshot = await capture(cdp, path.join(artifacts, chain.id + "-scan.png"));
   const stageAfterScan = await readStages(cdp);
   if (stageAfterScan !== "Now|Later|Later") throw new Error(chain.id + " stage band after scan is " + JSON.stringify(stageAfterScan));
-  steps.push({ command: "scan", ok: scan.ok, engine: scan.engine, uniqueStrings: scan.uniqueStrings, deliveryTier: tier, stageBand: stageAfterScan, launchButtons: launchUi });
+  steps.push({ command: "scan", ok: scan.ok, engine: scan.engine, uniqueStrings: scan.uniqueStrings, deliveryTier: tier, stageBand: stageAfterScan, launchButtons: launchUi, locale: localeUi });
 
   const extract = await clickCommand(cdp, logFile, "[data-cmd=extract]", "extract", timeout);
   assertEnvelope("extract", extract, chain);

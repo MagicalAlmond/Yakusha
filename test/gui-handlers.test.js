@@ -178,6 +178,7 @@ test("gui handlers: progress and warning callbacks fire", async () => {
 test("gui handlers: launchInvocation mirrors the CLI argv shape", () => {
   assert.deepEqual(launchInvocation("D:/games/x"), { args: ["D:/games/x"], flags: {} });
   assert.deepEqual(launchInvocation("D:/games/x", "D:/games/x/game.exe"), { args: ["D:/games/x"], flags: { exe: "D:/games/x/game.exe" } });
+  assert.deepEqual(launchInvocation("D:/games/x", "D:/games/x/game.exe", "japanese"), { args: ["D:/games/x"], flags: { exe: "D:/games/x/game.exe", locale: "japanese" } });
 });
 
 test("gui handlers: launch without an .exe resolves to the CLI E_EXE envelope", async () => {

@@ -203,7 +203,7 @@ function spawnFailure(exe, error) {
  * turn a failed CreateProcess into E_IO instead of an unhandled error event.
  *
  * @param {import("../core/mzproject.js").Project} project
- * @param {{ exe?: string, platform?: string, spawn?: Function, env?: NodeJS.ProcessEnv }} [options]
+ * @param {{ exe?: string, locale?: "native"|"japanese", platform?: string, spawn?: Function, env?: NodeJS.ProcessEnv }} [options]
  * @returns {Promise<{ pid: number, exe: string, root: string }>}
  */
 export async function launchProject(project, options = {}) {

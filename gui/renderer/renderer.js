@@ -569,6 +569,7 @@ function summaryFor(command, envelope) {
     if (command === "launch" && error?.code === "E_EXE") {
       return t(error.details?.candidates?.length === 0 ? "player.noExe" : "player.launchFailed");
     }
+    if (command === "launch" && error?.code === "E_LOCALE") return t("player.localeMissing");
     return error ? error.code + " · " + brief(error.message) : t("summary.failed");
   }
   const e = envelope;
@@ -1319,7 +1320,11 @@ async function launchCurrent(original) {
     exe = await window.yakusha.pickExecutable(currentDir);
     if (exe === null) return;
   }
-  const flags = exe && String(exe).trim() ? { exe: String(exe).trim() } : {};
+  const localeEl = $("launch-locale");
+  const locale = localeEl?.value === "japanese" ? "japanese" : "native";
+  const flags = {};
+  if (locale === "japanese") flags.locale = locale;
+  if (exe && String(exe).trim()) flags.exe = String(exe).trim();
   if (original) flags.original = true;
   const envelope = await run("launch", [currentDir], flags);
   if (!envelope.ok && envelope.error && envelope.error.code === "E_EXE" && envelope.error.details && Array.isArray(envelope.error.details.candidates)) setProjectLine(t("launch.pickOne", { candidates: envelope.error.details.candidates.join(", ") }));

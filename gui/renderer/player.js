@@ -354,6 +354,8 @@ window.playerView = (() => {
     $("choose-launcher").hidden = !ui.capabilities?.launch || !ui.launchers?.length ||
       (ui.launchers.length === 1 && !record().launcher);
     setText("choose-launcher", preferredLauncher() ? label("exeName", {name:preferredLauncher()}) : label("setExe"));
+    const localeWrap = $("launch-locale-wrap");
+    if (localeWrap) localeWrap.hidden = !ui.capabilities?.launch;
     const more = $("play-more");
     more.hidden = !has;
     const original = ui.engine === "rgss" && ui.installed && ui.capabilities?.launch;
@@ -470,13 +472,16 @@ window.playerView = (() => {
         if (command === "launch") {
           const names = result?.error?.details?.candidates;
           if (Array.isArray(names)) ui.launchers = names;
-          note = label(Array.isArray(names) && !names.length ? "noExe" : "launchFailed");
+          note = result?.error?.code === "E_LOCALE"
+            ? label("localeMissing")
+            : label(Array.isArray(names) && !names.length ? "noExe" : "launchFailed");
         } else note = result?.error?.message || label("failed");
         return;
       }
       if (command === "scan") {
         $("find-game").value = "";
         $("play-lang").value = $("source-lang").value = record().lang || sourceLang();
+        const locale = $("launch-locale"); if (locale) locale.value = record().locale === "japanese" ? "japanese" : "native";
         $("expert").open = false;
         patch({ icon: ui.icon || "" });
         if (home && ui.readable) next = prepare;
@@ -512,7 +517,7 @@ window.playerView = (() => {
       }
       if (command === "launch") {
         lastLaunch = {root:currentDir, time:Date.now()};
-        patch({ played: lastLaunch.time });
+        patch({ played: lastLaunch.time, locale: result.locale === "japanese" ? "japanese" : "native" });
         note = label("launched", {name:baseName(result.exe || currentDir)});
         const launched = lastLaunch;
         setTimeout(() => {

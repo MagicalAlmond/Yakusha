@@ -38,7 +38,7 @@ import { fileURLToPath } from "node:url";
 import { copyFileAtomic, writeFileAtomic } from "../../core/atomic.js";
 import { dictionaryPath, loadDictionary } from "../../core/dict.js";
 import { assertInsideRoot } from "../../core/paths.js";
-import { childEnvironment, isWindows, selectExecutable } from "../launch.js";
+import { childEnvironment, isWindows, localeEmulatorPath, selectExecutable } from "../launch.js";
 
 /** Where install puts the native components, relative to the game root. */
 export const NATIVE_DIR = path.join("yakusha", "native");
@@ -374,7 +374,7 @@ export function uninstallNative(project, options = {}) {
  * `launchProject` does for the other engines.
  *
  * @param {{ root: string }} project
- * @param {{ exe?: string, spawn?: Function, env?: NodeJS.ProcessEnv }} [options]
+ * @param {{ exe?: string, locale?: "native"|"japanese", spawn?: Function, env?: NodeJS.ProcessEnv }} [options]
  * @returns {Promise<{ pid: number, exe: string, root: string, injector: string }>}
  */
 export async function launchNative(project, options = {}) {
@@ -399,11 +399,22 @@ export async function launchNative(project, options = {}) {
   const hook = path.join(status.dir, HOOK_FILE);
   const spawnFn = options.spawn || spawn;
   const env = childEnvironment(options.env || process.env);
+  const locale = options.locale || "native";
+  let command = injector;
+  let args = ["--game", exePath, "--dll", hook];
+  if (locale === "japanese") {
+    const emulator = localeEmulatorPath(options.env || process.env);
+    if (!emulator) throw coded("E_LOCALE", "Japanese locale launch requested, but Locale Emulator (LEProc.exe) was not found in PATH");
+    command = emulator;
+    args = [injector, ...args];
+  } else if (locale !== "native") {
+    throw coded("E_LOCALE", "unsupported launch locale: " + locale);
+  }
 
   return await new Promise((resolve, reject) => {
     let child;
     try {
-      child = spawnFn(injector, ["--game", exePath, "--dll", hook], {
+      child = spawnFn(command, args, {
         cwd: project.root,
         windowsHide: true,
         env,

@@ -583,6 +583,33 @@ test("launch: --original skips a damaged native layer and starts the stock execu
   assert.equal(result.pid, 4242);
   assert.match(spawned, /Game\.exe$/);
 });
+
+test("launch: Japanese locale wraps the RGSS injector with Locale Emulator", async () => {
+  const { root, project, adapter } = projectFor();
+  translateAll(project, adapter);
+  const assets = nativeAssets();
+  adapter.installRuntime(project, { native: true, assetsDir: assets.dir });
+  fs.writeFileSync(path.join(root, "Game.exe"), "");
+  const leDir = fs.mkdtempSync(path.join(os.tmpdir(), "yakusha-rgss-le-"));
+  fs.writeFileSync(path.join(leDir, "LEProc.exe"), "stub");
+  const calls = [];
+  const child = new EventEmitter();
+  child.stdout = new EventEmitter();
+  child.stderr = new EventEmitter();
+  child.unref = () => {};
+  queueMicrotask(() => { child.stdout.emit("data", "pid=4343"); child.emit("close", 0); });
+  const result = await adapter.launch(project, {
+    locale: "japanese",
+    platform: "win32",
+    env: { PATH: leDir, DEEPSEEK_API_KEY: "secret" },
+    spawn: (exe, args, options) => { calls.push({ exe, args, options }); return child; },
+  });
+  assert.equal(result.pid, 4343);
+  assert.equal(calls[0].exe, path.join(leDir, "LEProc.exe"));
+  assert.equal(calls[0].args[0], path.join(root, "yakusha", "native", "yakusha_injector.exe"));
+  assert.deepEqual(calls[0].args.slice(1), ["--game", path.join(root, "Game.exe"), "--dll", path.join(root, "yakusha", "native", "yakusha_rgss_hook.dll")]);
+  assert.equal(calls[0].options.env.DEEPSEEK_API_KEY, undefined);
+});
 test("doctor: diagnostics counts the documents the scan counts", () => {
   const { root, project, adapter } = projectFor();
   const before = adapter.scan(project).dataFiles;

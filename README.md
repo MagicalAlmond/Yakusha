@@ -324,6 +324,8 @@ node bin/yakusha.js launch "/games/MyGame"
 `yakusha_injector.exe`，输出仍是 `launched:` / `pid:` 两行；没装时照常启动项目根的 exe。
 `attach` 调试注入仍是桩，能力表里 `attach: false`，没有 CLI 入口。
 
+中文 Windows 上依赖日语 ANSI 区域的旧游戏可以传 `--locale japanese`，通过 PATH 中的 Locale Emulator `LEProc.exe` 启动。默认 `native` 不改变系统区域，缺少外部工具时返回 `E_LOCALE`。
+
 ## 图形界面（0.14 起步；0.72 重做；1.2 Calm Workbench）
 
 仓库自带一个 Electron 外壳，代码在 `gui/`。它与 CLI 调用同一份命令实现

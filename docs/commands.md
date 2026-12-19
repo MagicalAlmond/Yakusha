@@ -936,6 +936,8 @@ dictionary: <abs>\yakusha\dictionary.json
 
 `launch` 在项目根里找唯一的 `.exe` 并脱离父进程启动。0.18 仍然只支持 Windows，其他平台报 `E_UNSUPPORTED_PLATFORM`。Ren'Py 与 Kirikiri 项目走同一条契约（`src/engines/launch.js`，只看项目根里的 `.exe`）；RGSS 装了 native 层时改走注入器 `yakusha_injector.exe --game <exe> --dll <hook>`（cwd 仍是项目根，成功文本与载荷不变），没装时照常启动 `.exe`。本文没有在 Ren'Py 上实测成功启动的案例；RGSS 项目若一个 `.exe` 都没有，报的就是上面那条 `E_EXE`（实测退出 2，`details.candidates` 为 `[]`）——Kirikiri 项目上同样（实测合成项目无 `.exe` 时就是这条错误）。
 
+可选的 `--locale native|japanese` 控制启动区域，缺省为 `native`。`native` 直接启动游戏程序。`japanese` 通过 PATH 中的 `LEProc.exe`（Locale Emulator）启动，适合中文 Windows 上依赖日语 ANSI 区域的 Kirikiri 游戏。找不到外部工具或传入其他值时返回 `E_LOCALE`。Yakusha 不修改系统区域、不要求管理员权限，也不会把翻译凭据传给游戏或区域启动器。
+
 - 只扫项目根的直接子项（不递归），大小写不敏感地匹配 `.exe` 结尾的普通文件；符号链接和目录不算。
 - 恰好一个才启动；0 个报 `E_EXE`：`no .exe found in <dir> (start the game once, or pass --exe <name>)`；多个也报 `E_EXE`：`found 2 .exe files in <dir>, pass --exe <name>`，`details.candidates` 列出候选文件名（最多 20 个，`MAX_CANDIDATES`；`message` 里的总数不受这个上限影响）。
 - `--exe` 必须是裸文件名：`Game` 报 `--exe must be a bare .exe file name: Game`，`../x.exe` 同样被拒；文件不存在报 `no NOPE.exe in <dir>`。不做任何「帮用户修正输入」的事。

@@ -320,6 +320,25 @@ test("launch: japanese locale delegates to an installed Locale Emulator", async 
   });
   assert.equal(calls[0].exe, path.join(le, "LEProc.exe"));
   assert.deepEqual(calls[0].args, [path.join(game, "Game.exe")]);
+  assert.equal(calls[0].options.env.DEEPSEEK_API_KEY, undefined);
+});
+
+test("launch: native is the default and unknown locales fail before spawn", async () => {
+  const game = tempGame();
+  writeExe(game, "Game.exe");
+  const { project } = projectFor(game);
+  const calls = [];
+  const result = await launchProject(project, {
+    platform: "win32",
+    env: { PATH: "", DEEPSEEK_API_KEY: "secret" },
+    spawn(exe, args) { calls.push({ exe, args }); return fakeChild(56); },
+  });
+  assert.deepEqual(result, { pid: 56, exe: path.join(game, "Game.exe"), root: project.root });
+  assert.deepEqual(calls[0], { exe: path.join(game, "Game.exe"), args: [] });
+  await assert.rejects(
+    launchProject(project, { platform: "win32", locale: "system", env: { PATH: "" }, spawn() { assert.fail("spawn must not run"); } }),
+    (error) => error.code === "E_LOCALE" && /unsupported/.test(error.message)
+  );
 });
 
 test("launch: japanese locale reports an actionable error when Locale Emulator is absent", async () => {

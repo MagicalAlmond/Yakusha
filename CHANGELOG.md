@@ -1377,3 +1377,5 @@ First stable release.
 [0.4.0]: https://github.com/MagicalAlmond/Yakusha/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/MagicalAlmond/Yakusha/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/MagicalAlmond/Yakusha/releases/tag/v0.2.0
+
+- P2 区域启动体验：支持为游戏选择原生或日语区域启动。日语模式通过 PATH 中的 Locale Emulator LEProc.exe 启动，不修改 Windows 系统区域。缺少外部工具时返回明确提示，Kirikiri 中文 Windows 的 ANSI 启动边界已在隔离副本记录。
