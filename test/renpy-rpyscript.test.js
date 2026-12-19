@@ -46,6 +46,13 @@ test("collects say statements of every shape", () => {
   ]);
 });
 
+test("keeps Character name-box declarations out of script text while extracting its dialogue", () => {
+  const result = fixture("markers");
+  const texts = result.strings.map((unit) => unit.text);
+  assert.ok(texts.includes("Beta dialogue with _ ( loose parens )"));
+  assert.equal(texts.includes("Tau Speaker"), false);
+});
+
 test("takes the dialogue and not the speaker name of a literal character line", () => {
   const { strings } = fixture("dialogue");
   const said = strings.filter((unit) => unit.kind === "say").map((unit) => unit.text);
