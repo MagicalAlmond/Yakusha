@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+- Fix the terminology scan dialog when a project contains source-name candidates. Alias and name candidates now render reliably before offline rename and undo workflows.
+
 - Detect character aliases, honorific forms and repeated alternate Chinese spellings locally. Let players assign an alias to one canonical character and keep conflicting ownership explicit.
 
 - Scan untranslated source lines for names, locations, database terms and frequent katakana. Use saved glossary entries in desktop translation and verification. Prioritize structured names within each approved translation run.

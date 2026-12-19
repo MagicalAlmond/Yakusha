@@ -3,7 +3,7 @@ window.termEditor = (() => {
   const dialog = $("terms-dialog");
   const label = (key, data) => t("terms." + key, data);
   const list = $("terms-list"), submit = $("terms-submit");
-  let root, mode, candidates, preview, input, busy = false, page = 0;
+  let root, mode, candidates, hints = {}, preview, input, busy = false, page = 0;
   function marked(text, term) {
     const span = document.createElement("span");
     const parts = text.split(term);
@@ -128,6 +128,7 @@ window.termEditor = (() => {
     if (root !== currentDir || glossaryState.loadedFor !== root) { announce(label("failed")); return; }
     const result = await call({action:"scan"});
     if (!result) return;
+    hints = result.hints || {};
     $("terms-undo").hidden = !result.undo;
     const bySource = new Map(result.terms.map(e => [e.source, e]));
     for (const term of glossaryEntries()) {

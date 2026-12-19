@@ -607,8 +607,8 @@ async function checkLargeDictionary(cdp, root, shots, timeout) {
       Object.keys(entries).some((key, i) => after[key].text !== (i >= 40000 ? "" : entries[key].text))) {
     throw new Error("unexpected changes outside the selected translations or lost review status");
   }
-  after["リーナ"] = {text:"莉娜",contexts:["Actors.json:name"]};
-  after["リーナの手紙"] = {text:"莉娜的信",contexts:["Map001.json:401"]};
+  after["アリス"] = {text:"莉娜",contexts:["Actors.json:name"]};
+  after["アリスの手紙"] = {text:"莉娜的信",contexts:["Map001.json:401"]};
   after["別の人"] = {text:"莉娜的朋友",contexts:[]};
   fs.writeFileSync(file, JSON.stringify({format:"yakusha/1",entries:after}));
   const original = fs.readFileSync(file,"utf8");
@@ -616,7 +616,7 @@ async function checkLargeDictionary(cdp, root, shots, timeout) {
   await click("#nav-settings");
   await click("#tab-glossary");
   await click("#terms-scan");
-  await waitFor(cdp, '$("terms-dialog").open && $("terms-list").textContent.includes("リーナ")',timeout,"source terms");
+  await waitFor(cdp, '$("terms-dialog").open && $("terms-list").textContent.includes("アリス")',timeout,"source terms");
   await click("#terms-list button");
   await cdp.evaluate('$("terms-after").value = "丽娜"');
   await click("#terms-submit");
@@ -625,7 +625,7 @@ async function checkLargeDictionary(cdp, root, shots, timeout) {
   await click("#terms-submit");
   await waitFor(cdp, '!$("terms-dialog").open && !$("terms-undo").hidden && $("glossary-state").textContent.includes("2")',timeout,"saved rename");
   const changed = JSON.parse(fs.readFileSync(file,"utf8")).entries;
-  if (changed["リーナの手紙"].text !== "丽娜的信" || changed["別の人"].text !== "莉娜的朋友") throw new Error("offline rename escaped its source");
+  if (changed["アリスの手紙"].text !== "丽娜的信" || changed["別の人"].text !== "莉娜的朋友") throw new Error("offline rename escaped its source");
   await click("#terms-undo");
   await waitFor(cdp, '$("terms-undo").hidden && $("glossary-state").textContent.includes("已恢复")', timeout,"undo rename");
   if (fs.readFileSync(file,"utf8") !== original) throw new Error("undo did not restore exact dictionary");
