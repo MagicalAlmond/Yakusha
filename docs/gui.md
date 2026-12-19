@@ -1,5 +1,24 @@
 # GUI 设计与用户流程（Electron 外壳，0.14 起；0.72 重做界面；1.2 起 Calm Workbench；1.3 起四页工作台；1.4 起中英双语；1.5 起 COMPASS；1.6 起翻译质量工作台）
 
+## 玩家版预览（未发布）
+
+首页「我的游戏」接受整个游戏目录或游戏 exe。首次使用选择游戏，已有记录时可搜索、收藏、更换封面或移出游戏库。游戏库在本机保存最近 500 个项目和上次启动记录，封面会缩为 480 × 220 的预览图。移出游戏库只移除快捷记录和封面。顶栏主题按钮循环切换系统、深色、浅色。
+
+顶栏支持方向键切页，Home 和 End 分别跳到首页与设置。切回某页会恢复上次滚动位置。更换游戏后清空这些位置。
+
+选择 DeepSeek 会填入官方地址 `https://api.deepseek.com`、模型 `deepseek-flash` 和 Chat Completions 格式。默认读取 `DEEPSEEK_API_KEY`，在 Windows 当前进程未继承变量时尝试读取系统级变量。此变量仅用于官方 HTTPS 地址及其 `/v1` 路径，密钥不会写入配置文件。手动勾选已保存密钥时优先使用所选密钥。「服务已配置」只说明设置已保存，点击「测试连接」成功后可查看试译结果与耗时。
+
+1. 在首页打开游戏会扫描并将新文本合并到游戏目录的 `yakusha/dictionary.json`。已有译文保留。字典无法读取时停止自动提取。游戏更新后可以点击「检查新增文本」。
+2. 确认原文是日语还是英语。点「设置翻译服务」可选 DeepSeek、OpenAI、本机兼容服务、自定义接口或导入翻译表。演示服务只适合测试。配置模型后保存，按需在「凭据」保存密钥并明确授权使用。测试连接会发出一条日文试译，可能产生费用。
+3. 确认所选服务地址和待翻译条数。未授权存储密钥时，本机回环兼容服务使用占位值 `local`，其他请求依然可能使用已配置的环境变量。云端服务会收到请求文本和所用凭据。确认框可填写每百万 Token 综合单价。日文按每字符 2 Token、英文按每字符 0.85 Token 粗估输入和输出总量，不计提示、重试、缓存和阶梯定价。条数限制按最长原文优先执行，不保证账单上限。
+4. 进度区显示速度、剩余时间、最近一条译文和失败数。可收起进度继续在窗口中查看其他页面，暂停后从已保存的结果继续。未翻译条目可以重试，关闭程序不会在后台继续。
+5. 全部译完后自动检查。必须修复的问题可在词典定位。单条 AI 重译只替换编辑框中的草稿，保存后才写入词典。「加入术语表」将原文和草稿带入术语表，需要确认添加和保存。
+6. 确认要应用的变更，再启动游戏。再次从游戏库打开时会检查本地安装状态。需要移除时选择「恢复原版」，保留译文字典。具体变更、卸载条件和引擎限制见 [limitations](limitations.md)。
+
+保留「高级工具」用于手动操作。原有版本记录见下。预览版新增 `openFolder`（`gui:open-folder`，仅接受绝对目录路径），共 26 个 preload API 和 20 个 IPC 通道。可用 `node tools/gui-acceptance.mjs --player-only` 在独立配置和测试游戏上运行本机 HTTP 模拟服务，验证限量、暂停、继续、应用、重载窗口及恢复原版。
+
+
+
 > 状态：0.14 已交付最小外壳（`gui/main.js` + `preload.js` + `renderer/`，含原生目录选择、export/import/speaker/terms/config/launch 按钮、「记住密钥」（safeStorage，见 §5）、最小字典编辑器（见 §3 字典编辑分区）），长任务接口（进度事件 + 取消）随 0.14 的 runner seam 落地；0.16 起按钮可用性按 §3 的规则由 `capabilities` 驱动（`scan` 载荷新增 `capabilities`，不支持交付层的引擎灰掉 install/uninstall 并写明原因；0.18 起 RGSS 的注入交付层落地（0.71 起普通 `install` 自动选择原生注入器，不再需要 `--native`），install/uninstall 不再灰）；本文其余部分仍是演进的设计稿（完整字典编辑界面未做——已交付的是 §3 描述的最小逐条编辑器）。0.20 起渲染层另有 `test/gui-renderer.test.js` 的 stub-DOM 契约测试（0.75 起 19 条，1.1.0 起 25 条，1.2.0 起 30 条，1.3.0 起 39 条、1.3.1 起 41 条、1.4.0 起 42 条、1.6.0 起 46 条（另 gui-i18n 5 条、gui-glossary 6 条）），并在每次扫描开始时清空上一个引擎的能力位；0.57 起主进程另有 `test/gui-main.test.js` 的 stub-Electron 契约测试（0.72 起 20 条，1.1.0 起 22 条，1.3.0 起 25 条、1.6.0 起 29 条），该轮修复两条主进程接缝缺陷（取消信号从未传进 runner、「记住密钥」撞 `const` 崩溃，见 §6/§9）；0.58 起 preload 桥也有 `test/gui-preload.test.js`（11 条，1.1.0 起 12 条，1.3.0 起 13 条、1.6.0 起 14 条），钉死三方一致（桥 ↔ handlers 白名单 ↔ index.html 按钮）。0.65 起单实例锁拿不到不再静默退出：打 stderr、弹错误框并指明 profile 目录与 `--user-data-dir` 出路（见 §10 启动与排障）。0.72 重做界面（左侧导航 + 三阶段工作台），并把运行日志改成右下角 toast 摘要：详细请求、警告与结果写入 JSONL 日志文件，界面只显示一行结论和日志路径（见 §3/§5/§10）。0.73 起每条命令都跑在 `gui/worker.js` 的 worker 线程里，主进程只保留窗口、IPC、单飞与取消转发；信封、界面与按钮契约不变，另加 `test/gui-worker.test.js` 4 条跨线程契约测试。0.78 起交付卡按 `capabilities.runtime` 显示五档交付说明（L4-plugin / L4-resource / L4-inject / L4-patch / L3-only），并新增 `tools/gui-acceptance.mjs` 真机窗口走查（五引擎 install → uninstall → doctor）。1.2.0 起界面改为 Calm Workbench（左侧导航 + 项目卡 + 三阶段带 + Current task），Settings 增加 provider / model / base URL 表单与 load/save/clear 流程（`config set/unset/list`）。1.3.0 起界面收成四页工作台（Overview / Workflow / Dictionary / Settings），左栏分成 Workspace 与 Recent games 两层并可收成 76px 图标条，Settings 分 Service / Credentials / Translation / Glossary 四个标签页，底部 Log 抽屉显示日志尾部；Service 表单增加 API 格式（Chat Completions / Responses）与模型列表查询，RGSS 项目卡提供 Launch original / Launch translated 双启动。1.4.0 起界面支持 English / 中文切换：Settings 页头的语言选择器立即重绘静态与动态文案，默认跟随系统语言（中文系统首次启动显示中文），选择写入 `localStorage`，下次启动沿用；词典文案与交付卡说明也随语言切换。1.4.1 起修复首轮 GUI 评审的 Blockers：折叠图标导航补齐可访问名称与焦点样式，Settings 标签页使用 tab 语义并支持方向键，日志改为右滑全高 dialog（焦点陷阱 / Escape / 背景关闭 / 还原焦点），阶段带按 scan+extract / verify / install 真实推进，Overview 收敛为单一主 CTA 并去重项目路径，Settings 表单加宽且保存栏吸底，日志不再遮挡工作流。1.5.0 起按 COMPASS 方案重做：顶部三页导航（Workspace / Dictionary / Settings）配随页左栏，Workspace 改为单步任务卡 + Route ahead + Project Compass / Last run / Why this step，Dictionary 增加统计卡、搜索、全部/待检查筛选、表格与右侧详情，Settings 改为左表单右状态卡（Ready / Not configured / Test connection），保留 config / key / source-lang 全部既有通道。
 
 > 1.6.0 起界面增加翻译质量工作台：Dictionary 支持全部条目编辑、All / Needs review / Translated / Flagged 四筛选、批量选择与批量清空、问题标记；Dictionary 右栏新增 Verify 问题面板（errors / warnings 汇总、按 severity 排序、点一条跳到对应条目）；Settings 的 Glossary 从占位变成项目级词表页（读取 / 保存 / 导入 / 导出 `yakusha/glossary/1`、从字典挖掘、`translate --glossary --glossary-only` 应用并可选覆盖）；Test connection 改为真实生成探测（`gui:test-provider` + 极小 prompt，显示回复与往返毫秒）；新增原生文件选择器 `pickOpenFile` / `pickSaveFile`，修复 Export / Import 原先依赖 `window.prompt` 的不可用路径；导入策略改为页面内 only-empty / overwrite 选择。preload 暴露面 25 个 API、主进程 19 个 IPC 通道。
@@ -245,3 +264,8 @@ npm start               # 等价于 npx electron gui/main.js
 - [export-format.md](export-format.md)：导出格式（字典编辑分区的输入/输出）
 - [dev/ENGINE-STRATEGY.md](dev/ENGINE-STRATEGY.md)：§5.5 四档交付与 L3-only 状态、§6.3 版本排期、§9 签名决策
 - [../README.md](../README.md)：安装与快速上手
+
+
+### 交互回归与可选联网测试
+
+`node tools/gui-acceptance.mjs --navigation` 检查中英文、三种宽度、侧栏折叠、键盘导航和滚动位置。`node tools/gui-acceptance.mjs --deepseek-test --timeout 45000` 仅在显式指定时调用真实服务，查询模型、试译一句并翻译两条人工日文样例，可能产生费用。验收使用独立配置和临时游戏副本。

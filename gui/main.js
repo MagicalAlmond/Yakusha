@@ -39,11 +39,13 @@ import {
 } from "./credentials.js";
 import { readDictionary, writeEntries, writeEntry } from "./dictionary.js";
 import { readGlossary, saveGlossary } from "./glossary.js";
+import { translateDictionary } from "../src/pipeline/translate.js";
+import { getAdapter } from "../src/engines/registry.js";
 import { projectState } from "./project-state.js";
 import { resolveProfileDir } from "./profile.js";
 import { readWindowState, WINDOW_STATE_FILE, writeWindowState } from "./window-state.js";
 import { configFilePath } from "../src/cli/config.js";
-import { createProvider, listModels } from "../src/pipeline/provider.js";
+import { createProvider, listModels, isDeepSeekEndpoint } from "../src/pipeline/provider.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
@@ -173,6 +175,9 @@ function registerIpc() {
       });
     }
     if (command === "translate") {
+      if (command === "translate" && !request.useStoredKey && localEndpoint(flags.provider, flags["base-url"])) {
+        flags = { ...flags, "api-key": "local" };
+      }
       // Opt-in secret reuse: the renderer asks for the stored key with a
       // checkbox; the key itself crosses IPC once (input) and never returns.
       if (request.useStoredKey === true && flags["api-key"] === undefined) {
@@ -218,11 +223,19 @@ function registerIpc() {
     const file = logFilePath();
     return { ok: true, path: file, lines: readLogTail(file, { limit: 200, maxBytes: 256 * 1024 }) };
   });
+  // A local, unauthenticated service must never receive a cloud credential.
+  function localEndpoint(provider, url) {
+    if (provider !== "compatible") return false;
+    try {
+      return ["127.0.0.1", "localhost", "[::1]"].includes(new URL(url).hostname);
+    } catch { return false; }
+  }
   ipcMain.handle("gui:list-models", async (_event, request) => {
     const provider = request && typeof request.provider === "string" ? request.provider.trim().toLowerCase() : "openai";
     const baseUrl = request && typeof request.baseUrl === "string" && request.baseUrl.trim() ? request.baseUrl.trim() : undefined;
     let apiKey;
-    if (provider !== "mock") {
+    if (localEndpoint(provider, baseUrl) && !request.useStoredKey) apiKey = "local";
+    else if (provider !== "mock" && request?.useStoredKey === true) {
       const file = credentialsPath();
       if (file && hasApiKey(file)) {
         const stored = readApiKey(file, safeStorage);
@@ -245,9 +258,24 @@ function registerIpc() {
       };
     }
   });
-  ipcMain.handle("gui:project-state", (_event, root, engine) => {
+  ipcMain.handle("gui:open-folder", async (_event, root) => {
+    if (typeof root !== "string" || !path.isAbsolute(root) || !fs.statSync(root, { throwIfNoEntry:false })?.isDirectory()) return false;
+    return !(await shell.openPath(root));
+  });
+  ipcMain.handle("gui:project-state", async (_event, root, engine) => {
     try {
-      return projectState(String(root || ""), typeof engine === "string" ? engine : undefined);
+      const state = projectState(String(root || ""), typeof engine === "string" ? engine : undefined);
+      if (state.ok && root && app.getFileIcon) {
+        try {
+          const games = fs.readdirSync(root, { withFileTypes:true }).filter(f => f.isFile() && /[.]exe$/i.test(f.name));
+          const exe = games.find(f => /^game[.]exe$/i.test(f.name)) || (games.length === 1 ? games[0] : null);
+          if (exe) {
+            const icon = await app.getFileIcon(path.join(root, exe.name), { size:"large" });
+            if (!icon.isEmpty()) state.icon = icon.toDataURL();
+          }
+        } catch { /* artwork is optional */ }
+      }
+      return state;
     } catch (error) {
       return {
         ok: false,
@@ -364,7 +392,9 @@ function registerIpc() {
       const baseUrl = typeof input.baseUrl === "string" ? input.baseUrl.trim() : "";
       const apiFormat = input.apiFormat === "responses" ? "responses" : "chat-completions";
       let apiKey = "";
-      if (provider !== "mock") {
+      if (localEndpoint(provider, baseUrl) && !input.useStoredKey) apiKey = "local";
+      else if (provider !== "mock" && (!isDeepSeekEndpoint(baseUrl) || input.useStoredKey)) {
+        if (!input.useStoredKey) return { ok: false, error: { code: "E_CONFIG", message: "Enable the stored key under Credentials to test this service." } };
         if (!model) return { ok: false, error: { code: "E_CONFIG", message: "no model configured" } };
         const file = credentialsPath();
         const stored = file ? readApiKey(file, safeStorage) : null;
@@ -376,20 +406,39 @@ function registerIpc() {
         model: model || undefined,
         apiFormat,
         apiKey: apiKey || undefined,
-        maxTokens: 32,
+        maxTokens: input.entry ? 2048 : 160,
         timeoutMs: 20000,
       });
+      // A suggestion uses the engine's normal validation in a disposable dictionary.
+      // It becomes a project edit only when the player saves the draft.
+      if (input.entry) {
+        const adapter = getAdapter(input.engine);
+        const source = input.entry.key;
+        if (!adapter || typeof source !== "string" || !source) throw new Error("invalid selection");
+        const entry = { text:"", contexts:[] };
+        const dictionary = { entries:{ [source]: entry } };
+        const result = await translateDictionary(dictionary, {
+          provider:instance, profile:adapter.profile, sourceLanguage:input.lang === "en" ? "en" : "ja",
+        });
+        if (!entry.text) throw new Error(result.rejected[0]?.reason || "no suggestion");
+        return { ok:true, reply:entry.text };
+      }
       const userPrompt = provider === "mock"
         ? JSON.stringify({ items: [{ i: 0, text: "ping" }] })
-        : "Reply with the single word OK.";
+        : "今日はいい天気ですね。";
       const reply = await instance.complete({
-        systemPrompt: "You are a connection test. Answer in one short line.",
+        systemPrompt: 'Translate Japanese to Simplified Chinese. Reply as JSON: {"translation":"..."}',
         userPrompt,
       });
+      let sample = String(reply || "").trim();
+      if (provider !== "mock" && sample.startsWith("{")) {
+        sample = JSON.parse(sample).translation;
+      }
+      if (typeof sample !== "string" || !sample.trim()) throw new Error("Empty translation sample");
       return {
         ok: true,
         latencyMs: Date.now() - started,
-        reply: String(reply || "").trim().slice(0, 200),
+        reply: sample.trim().slice(0, 200),
         provider,
         model: model || "mock",
       };

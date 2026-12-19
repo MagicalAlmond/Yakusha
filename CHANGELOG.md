@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+- Keep the top navigation stationary when switching pages or folding the sidebar. Restore scroll positions and support arrow keys, Home and End.
+- Add a DeepSeek preset with endpoint-specific environment credentials. Distinguish saved settings from a successful probe and prevent duplicate connection tests.
+
+- Start from My games with searchable favorites, local covers, theme switching and a guided path from game selection to play. Advanced commands and dictionary editing remain available.
+- Review the destination and estimated translation size, limit the run by entry count, pause and resume, preview results and check the completed dictionary. Restore original game components while retaining translations.
+- Recheck installation state for all five supported engines on reopen. A single AI suggestion now stays in the dictionary editor until saved.
+
 - Browse every dictionary entry and verification finding with page controls. Filter findings by severity and type and jump directly to the affected entry.
 - Mark entries for follow-up or approve a saved translation. Editing the translation invalidates approval.
 - Select only the current page and confirm the number of translations to clear. A changed translation aborts the batch.

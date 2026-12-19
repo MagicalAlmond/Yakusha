@@ -21,6 +21,7 @@
  */
 import { spawn, execFileSync } from "node:child_process";
 import fs from "node:fs";
+import http from "node:http";
 import net from "node:net";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -55,6 +56,9 @@ function parseArgs(argv) {
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
     if (arg === "--only") options.only = argv[++index];
+    else if (arg === "--deepseek-test") options.deepseek = true;
+    else if (arg === "--navigation") options.navigation = true;
+    else if (arg === "--player-only") options.playerOnly = true;
     else if (arg === "--quality-only") options.qualityOnly = true;
     else if (arg === "--timeout") options.timeout = Number(argv[++index]);
     else if (arg === "--port") options.port = Number(argv[++index]);
@@ -111,6 +115,7 @@ class Cdp {
       const message = JSON.parse(event.data);
       if (!message.id || !this.pending.has(message.id)) return;
       const request = this.pending.get(message.id);
+      clearTimeout(request.timer);
       this.pending.delete(message.id);
       if (message.error) request.reject(new Error(JSON.stringify(message.error)));
       else request.resolve(message.result);
@@ -129,7 +134,12 @@ class Cdp {
   send(method, params = {}) {
     return new Promise((resolve, reject) => {
       const id = ++this.nextId;
-      this.pending.set(id, { resolve, reject });
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        reject(new Error("CDP timed out during " + method));
+      }, method.startsWith("Input.") ? 5000 : 60000);
+      timer.unref();
+      this.pending.set(id, { resolve, reject, timer });
       this.socket.send(JSON.stringify({ id, method, params }));
     });
   }
@@ -204,6 +214,10 @@ async function clickJs(cdp, selector) {
 async function clickCommand(cdp, logFile, selector, command, timeout) {
   const before = countResults(logFile, command);
   await clickSelector(cdp, selector);
+  if (["translate", "install", "uninstall"].includes(command)) {
+    await waitFor(cdp, '$("player-confirm").open', timeout, command + " confirmation");
+    await clickJs(cdp, "#confirm-yes");
+  }
   const event = await waitForRunResult(logFile, command, before, timeout);
   return event.envelope;
 }
@@ -349,11 +363,16 @@ async function runChain(cdp, chain, dir, logFile, artifacts, timeout) {
   const install = await clickCommand(cdp, logFile, "[data-cmd=install]", "install", timeout);
   assertEnvelope("install", install, chain);
   checkInstalled(chain, dir, install);
+  const restored = await cdp.evaluate('window.yakusha.projectState(currentDir, ui.engine)');
+  if (!restored.installed) throw new Error(chain.id + " failed to detect installation: " + JSON.stringify(restored));
   steps.push({ command: "install", ok: install.ok, pluginPath: install.pluginPath });
 
   const uninstall = await clickCommand(cdp, logFile, "[data-cmd=uninstall]", "uninstall", timeout);
   assertEnvelope("uninstall", uninstall, chain);
   checkUninstalled(chain, dir, uninstall, originalPlugins, originalArchive);
+  if (await cdp.evaluate('window.yakusha.projectState(currentDir, ui.engine).then(state => state.installed)')) {
+    throw new Error(chain.id + " still reported installed after removal");
+  }
   steps.push({ command: "uninstall", ok: uninstall.ok, removed: uninstall.removed, restored: uninstall.restored });
 
   const doctor = await clickCommand(cdp, logFile, "[data-cmd=doctor]", "doctor", timeout);
@@ -381,13 +400,52 @@ async function setLanguage(cdp, lang, timeout) {
 async function checkLanguage(cdp, artifacts, timeout) {
   const initial = await cdp.evaluate('document.documentElement.lang');
   await setLanguage(cdp, "zh", timeout);
-  await waitFor(cdp, 'document.querySelector("[data-i18n=\'topnav.workspace\']").textContent === "工作区"', timeout, "Chinese nav");
+  await waitFor(cdp, 'document.querySelector("[data-i18n=\'topnav.workspace\']").textContent === "我的游戏"', timeout, "Chinese nav");
   const nav = await cdp.evaluate('document.querySelector("[data-i18n=\'topnav.workspace\']").textContent');
   const stages = await readStages(cdp);
   if (!/完成|当前|下一步|稍后/.test(stages)) throw new Error("Chinese stage band is " + JSON.stringify(stages));
   const shot = await capture(cdp, path.join(artifacts, "language-zh.png"));
   await setLanguage(cdp, "en", timeout);
   return { initial, chineseNav: nav, chineseStages: stages, screenshot: shot };
+}
+
+async function checkNavigation(cdp, shots, timeout) {
+  const checks = [];
+  for (const width of [980, 1180, 1440]) {
+    await cdp.send("Emulation.setDeviceMetricsOverride", { width, height:760, deviceScaleFactor:1, mobile:false });
+    for (const lang of ["zh", "en"]) {
+      await setLanguage(cdp, lang, timeout);
+      const bounds = () => cdp.evaluate(`Array.from(document.querySelectorAll("#top-nav button"), (el) => {
+        const r = el.getBoundingClientRect();
+        return [r.x, r.y, r.width, r.height];
+      }).flat()`);
+      const initial = await bounds();
+      let drift = 0;
+      for (const page of ["settings","dictionary","workflow","overview"]) {
+        await clickSelector(cdp, "#nav-" + page);
+        await waitFor(cdp, 'document.body.dataset.page === ' + JSON.stringify(page), timeout, page);
+        if (page === "settings") {
+          await clickSelector(cdp, "#rail-toggle");
+          const folded = await bounds();
+          drift = Math.max(drift, ...folded.map((n, i) => Math.abs(n - initial[i])));
+          await clickSelector(cdp, "#rail-toggle");
+          const offset = await cdp.evaluate('($("workspace").scrollTo({top:100, behavior:"instant"}), $("workspace").scrollTop)');
+          for (const [key, target] of [["Home","overview"],["ArrowRight","workflow"],["End","settings"]]) {
+            await cdp.evaluate('document.querySelector("#top-nav .is-active").dispatchEvent(new KeyboardEvent("keydown", {key:"' + key + '"}))');
+            await waitFor(cdp, 'document.activeElement.id === "nav-' + target + '" && document.body.dataset.page === "' + target + '"', timeout, key);
+          }
+          if (!offset || await cdp.evaluate('$("workspace").scrollTop') !== offset) throw new Error("scroll not restored");
+        }
+        const current = await bounds();
+        drift = Math.max(drift, ...current.map((n, i) => Math.abs(n - initial[i])));
+        if (page === "settings" && width === 980 && lang === "zh") {
+          await capture(cdp, path.join(shots, "settings-compact.png"));
+        }
+      }
+      checks.push({ width, lang, drift });
+    }
+  }
+  return checks;
 }
 
 async function checkPages(cdp, artifacts, timeout) {
@@ -404,6 +462,7 @@ async function checkPages(cdp, artifacts, timeout) {
 }
 
 async function checkRailCollapse(cdp, artifacts, timeout) {
+  await clickSelector(cdp, "#nav-dictionary");
   await clickSelector(cdp, "#rail-toggle");
   await waitFor(cdp, 'document.body.classList.contains("rail-collapsed") === true', timeout, "rail collapse");
   const width = await cdp.evaluate('getComputedStyle(document.querySelector(".app-shell")).gridTemplateColumns');
@@ -550,6 +609,161 @@ async function checkLargeDictionary(cdp, root, shots, timeout) {
   return { total: 40002, pages: 401, cleared: 2, screenshot };
 }
 
+// No external accounts or billed calls. Exercise the real HTTP adapter, worker,
+// game files, modal confirmations and saved service configuration on loopback.
+// Explicit opt-in only. Two billable requests, using synthetic text in a disposable game.
+async function checkDeepSeek(cdp, root, shots, timeout) {
+  const wait = (expr, name) => waitFor(cdp, expr, timeout, name);
+  const click = selector => clickJs(cdp, selector);
+  await setLanguage(cdp, "zh", timeout);
+  await click("#nav-settings");
+  await click("#tab-service");
+  await click("#deepseek-preset");
+  await click("#config-save");
+  await wait('configStateKey === "service.state.saved"', "saved service");
+  await wait('$("config-base-url").value === "https://api.deepseek.com" && $("config-model").value === "deepseek-flash" && !$("key-use").checked', "official endpoint");
+  await click("#config-query-models");
+  await wait('$("config-model-list").textContent.includes("deepseek-flash")', "authenticated model list");
+  await click("#config-test");
+  await wait('["ready","error"].includes(settingsStatusState.kind)', "service probe");
+  const probe = await cdp.evaluate('({...settingsStatusState})');
+  if (probe.kind !== "ready" || !probe.reply.includes("天")) throw new Error("sample probe failed");
+  await capture(cdp, path.join(shots, "service.png"));
+  await click("#nav-overview");
+  await cdp.evaluate('run("scan", [' + JSON.stringify(root) + '])');
+  await wait('ui.extracted && !playerView.busy()', "automatic extraction");
+  const file = path.join(root, "yakusha", "dictionary.json");
+  const keys = ["おはようございます。","ここで少し休みましょう。"];
+  const entries = Object.fromEntries(keys.map(key => [key, {text:"", contexts:[]}]));
+  fs.writeFileSync(file, JSON.stringify({format:"yakusha/1", entries}));
+  await cdp.evaluate("loadDictionary().then(() => true)");
+  await wait('ui.pending === 2', "two synthetic entries");
+  await click("#play-action");
+  await wait('$("player-confirm").open', "translation confirmation");
+  await click("#confirm-yes");
+  await wait('!playerView.busy() && ui.verified && ui.pending === 0', "translation and automatic check");
+  const saved = JSON.parse(fs.readFileSync(file, "utf8")).entries;
+  const translations = keys.map(key => saved[key].text);
+  if (!translations[0].includes("早") || !translations[1].includes("休")) throw new Error("unexpected translation");
+  await capture(cdp, path.join(shots, "translated.png"));
+  return { model:"deepseek-flash", reply:probe.reply, roundTrip:probe.roundTrip, translations, verified:true };
+}
+
+async function checkPlayer(cdp, root, shots, timeout) {
+  let calls = 0, wrongKey = false;
+  const server = http.createServer(async (req, res) => {
+    if (req.headers.authorization !== "Bearer local") wrongKey = true;
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    const prompt = JSON.parse(body).messages.at(-1).content;
+    let content = "今天天气真好。";
+    if (prompt.startsWith("{")) {
+      calls++;
+      const { items } = JSON.parse(prompt);
+      content = JSON.stringify({ translations: items.map(({ i, text }) => ({ i, t: "译:" + text })) });
+      await sleep(350);
+    }
+    res.end(JSON.stringify({ choices: [{ message: { content } }] }));
+  });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  const wait = (expression, name) => waitFor(cdp, expression, timeout, name);
+  const click = selector => clickJs(cdp, selector);
+  const capturePage = name => capture(cdp, path.join(shots, name + ".png"));
+  const file = path.join(root, "yakusha", "dictionary.json");
+  try {
+    await setLanguage(cdp, "zh", timeout);
+    await capturePage("player-start");
+    await cdp.evaluate('run("scan", [' + JSON.stringify(root) + '])');
+    await wait('ui.extracted && !playerView.busy()', "automatic extraction");
+    await click("#play-action");
+    await wait('$("setup-choice").open', "service setup");
+    await click('#setup-choice button[value=local]');
+    await cdp.evaluate('$("config-base-url").value = "http://127.0.0.1:' + server.address().port + '/v1"; $("config-model").value = "acceptance"');
+    await click("#config-test");
+    await wait('$("settings-status-reply").textContent.includes("今天天气")', "sample translation");
+    await click("#config-save");
+    await wait('!$("setup-back").hidden', "saved service");
+    await click("#setup-back");
+    const dict = JSON.parse(fs.readFileSync(file, "utf8"));
+    for (let i = 0; i < 480; i++) dict.entries["村の人" + i] = { text:"", contexts:[] };
+    fs.writeFileSync(file, JSON.stringify(dict));
+    await click("#play-check");
+    await wait('ui.pending > 480 && !playerView.busy()', "incremental scan");
+    await click("#play-action");
+    await wait('$("player-confirm").open', "translation confirmation");
+    await cdp.evaluate('$("price").value = "10"; $("entry-limit").value = "10"; $("entry-limit").dispatchEvent(new Event("input"))');
+    await capturePage("player-price");
+    await click('#player-confirm button[value=no]');
+    await wait('!playerView.busy() && !$("player-confirm").open', "cancelled confirmation");
+    if (calls !== 0) throw new Error("translation began before confirmation");
+    await click("#play-action");
+    await wait('$("player-confirm").open', "limit dialog");
+    await cdp.evaluate('$("entry-limit").value = "10"; $("entry-limit").dispatchEvent(new Event("input"))');
+    await wait('$("player-confirm").open', "confirmation dialog");
+    await click("#confirm-yes");
+    await wait('!playerView.busy() && ui.translatedCount === 10', "translation limit");
+    await click("#play-action");
+    await wait('$("player-confirm").open', "confirmation dialog");
+    await click("#confirm-yes");
+    await wait('$("live-example").textContent.includes("译:")', "live preview");
+    await capturePage("player-translate");
+    await click("#cancel");
+    await wait('!playerView.busy() && ui.translatedCount > 0 && ui.pending > 0', "pause");
+    const pausedAt = await cdp.evaluate("ui.translatedCount");
+    await click("#play-action");
+    await wait('$("player-confirm").open', "confirmation dialog");
+    await click("#confirm-yes");
+    await wait('!playerView.busy() && ui.verified && ui.pending === 0', "resume and automatic check");
+    await click("#play-action");
+    await wait('$("player-confirm").open', "confirmation dialog");
+    await click("#confirm-yes");
+    await wait('ui.installed && !playerView.busy()', "apply");
+    await click(".game-footer button");
+    await click("#only-stars");
+    await click(".game-open");
+    await wait('!playerView.busy() && $("play-action").textContent === "启动中文版"', "reopen installed game");
+    await capturePage("player-library");
+    await click("#play-more");
+    await wait('dictState && dictSelectedKey !== ""', "open dictionary");
+    const original = fs.readFileSync(file, "utf8");
+    await cdp.evaluate('$("dict-text").value = "draft"');
+    await click("#suggest");
+    await wait('$("player-confirm").open', "confirmation dialog");
+    await click("#confirm-yes");
+    await wait('$("dict-text").value.startsWith("译:")', "single suggestion");
+    if (fs.readFileSync(file, "utf8") !== original) throw new Error("draft saved without approval");
+    await click("#to-terms");
+    await wait('$("glossary-source").value === dictSelectedKey && $("glossary-target").value === $("dict-text").value', "copy term");
+    await click("#nav-overview");
+    await click("#theme");
+    await cdp.send("Emulation.setDeviceMetricsOverride", { width:980, height:700, deviceScaleFactor:1, mobile:false });
+    await capturePage("player-dark");
+    await cdp.send("Page.reload");
+    await wait('document.readyState === "complete" && !!window.playerView && document.querySelector(".game-open") && document.body.dataset.theme === "dark"', "persistent library");
+    await wait('$("config-provider").value === "compatible"', "loaded service");
+    await click("#only-stars");
+    await click(".game-open");
+    await wait('!playerView.busy() && $("play-action").dataset.action === "play"', "restored play action");
+    if (await cdp.evaluate('$("workspace").scrollWidth > $("workspace").clientWidth || document.body.scrollWidth > innerWidth')) {
+      throw new Error("horizontal overflow");
+    }
+    await click("#play-restore");
+    await wait('$("player-confirm").open', "confirmation dialog");
+    await click("#confirm-yes");
+    await wait('!ui.installed && !playerView.busy()', "restore original");
+    if (wrongKey || !calls || !fs.existsSync(file)) throw new Error("credentials or dictionary not isolated");
+    const total = await cdp.evaluate("ui.total");
+    fs.writeFileSync(file, "{invalid");
+    await click(".game-open");
+    await wait('!playerView.busy() && ui.readable === false', "damaged dictionary warning");
+    if (fs.readFileSync(file,"utf8") !== "{invalid") throw new Error("damaged dictionary overwritten");
+    fs.writeFileSync(file, original);
+    return { calls, pausedAt, total, restored:true };
+  } finally {
+    server.close();
+  }
+}
+
 function killTree(child) {
   if (!child || child.exitCode !== null) return;
   if (process.platform === "win32" && child.pid) {
@@ -564,7 +778,7 @@ function killTree(child) {
 async function main() {
   const options = parseArgs(process.argv.slice(2));
   if (options.help) {
-    console.log("Usage: node tools/gui-acceptance.mjs [--only mz,mv,renpy,rgss,krkr] [--quality-only] [--timeout ms] [--port n] [--exe path/to/Yakusha.exe]");
+    console.log("Usage: node tools/gui-acceptance.mjs [--deepseek-test (billable)] [--only mz,mv,renpy,rgss,krkr] [--quality-only] [--player-only] [--navigation] [--timeout ms] [--port n] [--exe path/to/Yakusha.exe]");
     return;
   }
   const executable = options.exe ? path.resolve(options.exe) : ELECTRON;
@@ -572,7 +786,7 @@ async function main() {
     throw new Error(options.exe ? "portable executable is missing: " + executable : "Electron is not installed; run pnpm install first");
   }
   if (!options.exe && !fs.existsSync(path.join(NATIVE_ASSETS, "manifest.json"))) throw new Error("native/prebuilt/manifest.json is missing");
-  const chains = selectChains(options.qualityOnly ? "mz" : options.only);
+  const chains = selectChains((options.deepseek || options.playerOnly || options.qualityOnly) ? "mz" : options.only);
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
   const artifactDir = path.join(ROOT, ".dsh-scratch", "gui-acceptance-" + stamp + "-" + process.pid);
   const profile = path.join(artifactDir, "profile");
@@ -606,6 +820,22 @@ async function main() {
     summary.detectedLanguage = await cdp.evaluate('document.documentElement.lang');
     await setLanguage(cdp, "en", options.timeout);
     const logFile = path.join(config, "logs", "gui.log");
+    if (options.deepseek) {
+      summary.deepseek = await checkDeepSeek(cdp, prepared[0].dir, shots, options.timeout);
+      summary.ok = true;
+      return;
+    }
+    if (options.navigation) {
+      summary.navigation = await checkNavigation(cdp, shots, options.timeout);
+      if (summary.navigation.some(row => row.drift > 0.5)) throw new Error("navigation buttons moved");
+      summary.ok = true;
+      return;
+    }
+    if (options.playerOnly) {
+      summary.player = await checkPlayer(cdp, prepared[0].dir, shots, options.timeout);
+      summary.ok = true;
+      return;
+    }
     if (options.qualityOnly) {
       summary.quality = await checkLargeDictionary(cdp, prepared[0].dir, shots, options.timeout);
       summary.ok = true;
@@ -632,7 +862,11 @@ async function main() {
     summary.guiStderr = stderr.slice(-4000);
     process.exitCode = 1;
   } finally {
-    if (cdp) cdp.close();
+    if (cdp) {
+      // The portable launcher can exit while its Electron child still runs.
+      if (options.exe) cdp.send("Browser.close").catch(() => {});
+      cdp.close();
+    }
     killTree(child);
     summary.finishedAt = new Date().toISOString();
     summary.summaryPath = path.join(artifactDir, "summary.json");

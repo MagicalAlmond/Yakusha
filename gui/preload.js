@@ -44,6 +44,7 @@ contextBridge.exposeInMainWorld(WORLD, {
   /** The GUI log file: where full command envelopes and warnings are written. */
   logPath: () => ipcRenderer.invoke("gui:log-path"),
   logTail: () => ipcRenderer.invoke("gui:log-tail"),
+  openFolder: (root) => ipcRenderer.invoke("gui:open-folder", root),
   openLog: () => ipcRenderer.invoke("gui:open-log"),
 
   /** Query the configured endpoint for selectable model ids; mock returns ["mock"]. */

@@ -868,7 +868,7 @@ test("fetch models lists clickable models and fills the model field", async () =
   };
   await dom.elements.get("config-query-models").click();
   await flush();
-  assert.deepEqual({ ...dom.modelRequest }, { provider: "compatible", baseUrl: "http://127.0.0.1:8080/v1" });
+  assert.deepEqual({ ...dom.modelRequest }, { provider: "compatible", baseUrl: "http://127.0.0.1:8080/v1", useStoredKey: false });
   const list = dom.elements.get("config-model-list");
   assert.equal(list.hidden, false);
   assert.equal(list.children.length, 2);
@@ -1253,4 +1253,27 @@ test("recent project glossary copy is read-only for the source and saved to the 
   assert.equal(destination, undefined);
   await el("glossary-save").click();
   assert.equal(destination, "C:/games/beta");
+});
+
+test("connection test ignores repeated clicks and stale results after a model change", async () => {
+  const dom = makeDom();
+  const el = id => dom.elements.get(id);
+  el("config-provider").value = "openai";
+  el("config-model").value = "first";
+  let finish;
+  let calls = 0;
+  dom.window.yakusha.testProvider = () => {
+    calls++;
+    return new Promise(resolve => { finish = resolve; });
+  };
+  const request = el("config-test").click();
+  assert.equal(el("settings-test").disabled, true);
+  await el("settings-test").click();
+  assert.equal(calls, 1);
+  el("config-model").value = "second";
+  await el("config-model").dispatch("input");
+  finish({ok:true, reply:"obsolete"});
+  await request;
+  assert.equal(el("config-test").disabled, false);
+  assert.notEqual(el("settings-status-reply").textContent, "obsolete");
 });

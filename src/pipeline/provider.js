@@ -1,3 +1,6 @@
+import { execFileSync } from "node:child_process";
+import path from "node:path";
+
 /**
  * Translation providers.
  *
@@ -139,6 +142,29 @@ export function extractProviderText(body, apiFormat = "chat-completions") {
   return choice.message.content;
 }
 
+/** A provider-specific environment key must never reach a custom endpoint. */
+export function isDeepSeekEndpoint(url) {
+  return typeof url === "string" && /^https:\/\/api\.deepseek\.com(?:\/v1)?\/?$/i.test(url);
+}
+
+function providerKey(options, baseUrl) {
+  if (options.apiKey) return options.apiKey;
+  if (!isDeepSeekEndpoint(baseUrl)) return process.env.YAKUSHA_API_KEY || process.env.OPENAI_API_KEY || "";
+  return deepSeekKey();
+}
+
+export function deepSeekKey(env = process.env) {
+  const key = env.DEEPSEEK_API_KEY?.trim();
+  if (key || env !== process.env || process.platform !== "win32" || !process.env.SystemRoot) return key || "";
+  // Query just this machine variable, without a shell or logging its value.
+  try {
+    const value = execFileSync(path.join(process.env.SystemRoot, "System32", "reg.exe"), [
+      "query", "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment", "/v", "DEEPSEEK_API_KEY",
+    ], { encoding:"utf8", windowsHide:true, stdio:["ignore","pipe","ignore"], timeout:2000 });
+    return value.match(/^\s*DEEPSEEK_API_KEY\s+REG_(?:EXPAND_)?SZ\s+(.+)$/mi)?.[1].trim() || "";
+  } catch { return ""; }
+}
+
 /**
  * Any OpenAI compatible chat completion or Responses endpoint.
  *
@@ -152,13 +178,14 @@ export function openaiProvider(options = {}) {
   // endpoint). Both values must come from a flag, an environment variable or
   // the user config file, so a missing setup fails locally before any request.
   const baseUrl = (options.baseUrl || process.env.YAKUSHA_BASE_URL || DEFAULT_BASE_URL).replace(/\/+$/, "");
-  const apiKey = options.apiKey || process.env.YAKUSHA_API_KEY || process.env.OPENAI_API_KEY || "";
+  const apiKey = providerKey(options, baseUrl);
   const model = options.model || process.env.YAKUSHA_MODEL;
   const apiFormat = String(options.apiFormat || "chat-completions").toLowerCase();
   if (!model) {
     throw providerError("no model configured: pass --model or set YAKUSHA_MODEL", "E_CONFIG");
   }
   if (!apiKey) {
+    if (isDeepSeekEndpoint(baseUrl)) throw providerError("DEEPSEEK_API_KEY is not configured", "E_CONFIG");
     throw providerError("no API key configured: pass --api-key or set YAKUSHA_API_KEY or OPENAI_API_KEY", "E_CONFIG");
   }
   if (!API_FORMATS.has(apiFormat)) {
@@ -183,7 +210,11 @@ export function openaiProvider(options = {}) {
             "content-type": "application/json",
             ...(apiKey ? { authorization: "Bearer " + apiKey } : {}),
           },
-          body: JSON.stringify(requestBody(apiFormat, model, context.systemPrompt, context.userPrompt, temperature, maxTokens)),
+          body: JSON.stringify({
+            ...requestBody(apiFormat, model, context.systemPrompt, context.userPrompt, temperature, maxTokens),
+            ...(isDeepSeekEndpoint(baseUrl) ? { thinking: { type:"disabled" } } : {}),
+          }),
+          redirect:"error",
           signal: controller.signal,
         });
         const text = await response.text();
@@ -229,8 +260,9 @@ export async function listModels(options = {}) {
   if (provider === "compatible" && !options.baseUrl && !process.env.YAKUSHA_BASE_URL) {
     throw providerError("no base URL configured for provider compatible: pass --base-url or configure baseUrl", "E_CONFIG");
   }
-  const apiKey = options.apiKey || process.env.YAKUSHA_API_KEY || process.env.OPENAI_API_KEY || "";
+  const apiKey = providerKey(options, baseUrl);
   if (!apiKey) {
+    if (isDeepSeekEndpoint(baseUrl)) throw providerError("DEEPSEEK_API_KEY is not configured", "E_CONFIG");
     throw providerError("no API key configured: pass --api-key or set YAKUSHA_API_KEY or OPENAI_API_KEY", "E_CONFIG");
   }
   const timeoutMs = options.timeoutMs || 30000;
@@ -239,6 +271,7 @@ export async function listModels(options = {}) {
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const response = await fetchImpl(baseUrl + "/models", {
+      redirect:"error",
       method: "GET",
       headers: { authorization: "Bearer " + apiKey },
       signal: controller.signal,

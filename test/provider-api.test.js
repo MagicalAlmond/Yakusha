@@ -102,3 +102,23 @@ test("provider: createProvider names the format so the progress line is honest",
   const provider = createProvider("openai", { apiKey: "k", model: "m", apiFormat: "responses" });
   assert.equal(provider.name, "openai:m (responses)");
 });
+
+test("DeepSeek environment credentials only reach the official HTTPS endpoint", async (t) => {
+  const previous = process.env;
+  process.env = { ...previous, DEEPSEEK_API_KEY:["synthetic","deepseek"].join("-"), YAKUSHA_API_KEY:["synthetic","other"].join("-") };
+  t.after(() => { process.env = previous; });
+  const fetchImpl = async (url, options) => {
+    const official = url.startsWith("https://api.deepseek.com/");
+    assert.equal(options.headers.authorization, "Bearer synthetic-" + (official ? "deepseek" : "other"));
+    assert.equal(options.redirect, "error");
+    if (options.method === "GET") return reply({data:[{id:"sample"}]});
+    assert.equal(JSON.parse(options.body).thinking?.type, official ? "disabled" : undefined);
+    return reply({choices:[{message:{content:"ok"}}]});
+  };
+  for (const baseUrl of ["https://api.deepseek.com", "https://api.deepseek.com/v1/",
+    "http://api.deepseek.com", "https://api.deepseek.com.example.org", "https://api.deepseek.com@example.org"]) {
+    const options = {provider:"compatible", baseUrl, model:"sample", fetchImpl};
+    await listModels(options);
+    await createProvider("compatible", options).complete({systemPrompt:"test", userPrompt:"test"});
+  }
+});

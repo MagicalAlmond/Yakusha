@@ -94,13 +94,6 @@ function setConfigState(key) {
   setText("config-state", key ? t(key) : "");
 }
 
-function currentSettingsValues() {
-  const provider = configValues ? configEntry(configValues.provider) : ($("config-provider") ? $("config-provider").value.trim() : "");
-  const model = configValues ? configEntry(configValues.model) : ($("config-model") ? $("config-model").value.trim() : "");
-  const baseUrl = configValues ? configEntry(configValues.baseUrl) : ($("config-base-url") ? $("config-base-url").value.trim() : "");
-  return { provider, model, baseUrl };
-}
-
 function setSettingsStatus(kind, extra) {
   const previous = settingsStatusState || {};
   settingsStatusState = {
@@ -113,12 +106,14 @@ function setSettingsStatus(kind, extra) {
 }
 
 function renderSettingsStatus() {
-  const values = currentSettingsValues();
+  const values = readConfigForm();
   setText("settings-status-provider", values.provider || "—");
-  setText("settings-status-endpoint", values.baseUrl || "—");
+  setText("settings-status-endpoint", values.provider === "mock" ? "—" : values.baseUrl || "—");
   const fallback = values.provider && values.model ? "ready" : "notConfigured";
   const state = settingsStatusState || { kind: fallback, checked: "", roundTrip: "" };
-  const kind = state.kind || fallback;
+  const kind = state.kind === "ready"
+    ? values.provider === "mock" ? "demo" : state.checked ? "ready" : "configured"
+    : state.kind || fallback;
   setText("settings-status", t("settings.status." + kind));
   setText("settings-status-copy", kind === "checking" ? t("settings.status.testing") : t("settings.status.copy." + kind));
   setText("settings-status-checked", state.checked || t("settings.status.untested"));
@@ -133,7 +128,12 @@ function renderSettingsStatus() {
   }
 }
 
+function resetProbe() {
+  setSettingsStatus("notConfigured", { checked:"", roundTrip:"", reply:"" });
+}
+
 async function testConnection() {
+  if ($("config-test")?.disabled) return;
   const values = readConfigForm();
   if (!values.provider) {
     setSettingsStatus("notConfigured");
@@ -147,18 +147,12 @@ async function testConnection() {
   }
   const started = Date.now();
   setSettingsStatus("checking", { checked: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }), roundTrip: "", reply: "" });
-  const probe = typeof window.yakusha.testProvider === "function"
-    ? window.yakusha.testProvider({ provider: values.provider, model: values.model, baseUrl: values.baseUrl, apiFormat: values.apiFormat })
-    : typeof window.yakusha.listModels === "function"
-      ? window.yakusha.listModels({ provider: values.provider, baseUrl: values.baseUrl })
-      : null;
-  if (!probe) {
-    setSettingsStatus("error", { roundTrip: "—" });
-    showToast({ title: t("toast.settings"), detail: t("settings.status.failed"), kind: "error", timeout: 8000 });
-    return;
-  }
+  const pending = settingsStatusState;
+  const buttons = [$("config-test"), $("settings-test")].filter(Boolean);
+  for (const button of buttons) button.disabled = true;
   try {
-    const result = await probe;
+    const result = await window.yakusha.testProvider({ ...values, useStoredKey: $("key-use").checked });
+    if (pending !== settingsStatusState) return;
     const ms = result && result.latencyMs !== undefined ? result.latencyMs : Date.now() - started;
     if (!result || result.ok === false) {
       setSettingsStatus("error", { roundTrip: ms + " ms", reply: "" });
@@ -167,7 +161,7 @@ async function testConnection() {
       return;
     }
     if (Array.isArray(result.models)) renderModelList(result.models);
-    const reply = result.reply ? brief(result.reply, 80) : "";
+    const reply = values.provider === "mock" ? t("player.demo") : result.reply ? brief(result.reply, 80) : "";
     setSettingsStatus("ready", { roundTrip: ms + " ms", reply });
     showToast({
       title: t("toast.settings"),
@@ -176,8 +170,11 @@ async function testConnection() {
       timeout: 6000,
     });
   } catch (error) {
+    if (pending !== settingsStatusState) return;
     setSettingsStatus("error", { roundTrip: "—", reply: "" });
     showToast({ title: t("toast.settings"), detail: brief(error && error.message ? error.message : error), kind: "error", timeout: 8000 });
+  } finally {
+    for (const button of buttons) button.disabled = false;
   }
 }
 
@@ -273,6 +270,8 @@ function selectDictionaryEntry(entry) {
   setText("dict-selected-source", entry ? entry.key : "—");
   setText("dict-selected-target", entry && dictionaryValue(entry) ? dictionaryValue(entry) : "—");
   refreshReview(entry);
+  if ($("suggest")) $("suggest").disabled = !entry;
+  if ($("to-terms")) $("to-terms").disabled = !entry?.text;
   const keySelect = $("dict-key");
   if (keySelect) {
     // The hidden select is only a keyboard fallback now; keep one option for
@@ -426,6 +425,7 @@ async function jumpToProblem(problem) {
 function invalidateVerification() {
   ui.verified = false;
   if (verifyState) setHidden("verify-stale", false);
+  window.playerView?.edited();
   updateTask();
 }
 
@@ -444,7 +444,8 @@ function renderVerifyProblems(envelope) {
   for (const value of ["", ...Array.from(new Set(problems.map((p) => p.kind).filter(Boolean))).sort()]) {
     const option = document.createElement("option");
     option.value = value;
-    option.textContent = value || t("quality.kind");
+    const label = t("problem." + value);
+    option.textContent = value ? label.startsWith("problem.") ? value : label : t("quality.kind");
     kind.appendChild(option);
   }
   kind.value = "";
@@ -475,7 +476,8 @@ function renderProblemPage() {
       item.className = "problem-row " + (problem.severity === "error" ? "is-error" : "is-warning");
       const badge = document.createElement("span");
       badge.className = "problem-kind";
-      badge.textContent = problem.kind || "?";
+      const problemLabel = t("problem." + problem.kind);
+      badge.textContent = problemLabel.startsWith("problem.") ? problem.kind || "?" : problemLabel;
       const copy = document.createElement("span");
       copy.className = "problem-copy";
       copy.textContent = brief(problem.detail || problem.target || problem.key || "", 140);
@@ -674,9 +676,14 @@ function setProjectTitle(title) {
   setText("sidebar-project-name", resolved, resolved);
 }
 
+const pageOffsets = new Map();
+
 /** Show page navigation without rebuilding any panel (running jobs keep their state). */
 function showPage(name) {
   const page = PAGES.includes(name) ? name : "overview";
+  const previous = document.body.dataset.page;
+  const workspace = $("workspace");
+  if (workspace && previous !== page) pageOffsets.set(previous, workspace.scrollTop);
   document.body.dataset.page = page;
   for (const id of PAGES) {
     setHidden("page-" + id, id !== page);
@@ -686,21 +693,17 @@ function showPage(name) {
     if (id === page) nav.classList.add("is-active");
     if (typeof nav.setAttribute === "function") nav.setAttribute("aria-current", id === page ? "page" : "false");
   }
-  // The top bar only has three destinations; Workflow is reached from Workspace.
-  const topPage = page === "workflow" ? "overview" : page;
-  for (const id of ["overview", "dictionary", "settings"]) {
-    const nav = $("nav-" + id);
-    if (!nav || !nav.classList) continue;
-    nav.classList.toggle("is-active", id === topPage);
-    if (typeof nav.setAttribute === "function") nav.setAttribute("aria-current", id === topPage ? "page" : "false");
+  if (workspace && previous !== page) {
+    const top = pageOffsets.get(page) || 0;
+    if (workspace.scrollTo) workspace.scrollTo({ top, behavior:"instant" });
+    else workspace.scrollTop = top;
   }
-  const workspace = $("workspace");
-  if (workspace) workspace.scrollTop = 0;
   if (page === "settings" && currentDir && glossaryState.loadedFor !== currentDir) loadGlossaryFromProject();
 }
 
 function showSettingsTab(name) {
   const tab = SETTINGS_TABS.includes(name) ? name : "service";
+  if (document.body.dataset.page === "settings") $("workspace")?.scrollTo?.({top:0, behavior:"instant"});
   for (const id of SETTINGS_TABS) {
     setHidden("settings-" + id, id !== tab);
     const button = $("tab-" + id);
@@ -811,6 +814,7 @@ function renderRecent() {
     chip.appendChild(name);
     chip.appendChild(engine);
     chip.addEventListener("click", () => {
+      if (window.playerView?.busy()) return;
       const input = entry.input || entry.root;
       const target = entry.scan || entry.root;
       currentDir = null;
@@ -954,6 +958,7 @@ function setUiLanguage(lang, persist) {
   setValue("ui-language", uiLanguage);
   if (persist) { try { localStorage.setItem(UI_LANG_KEY, uiLanguage); } catch { /* storage is optional */ } }
   refreshLanguageDependentUi();
+  window.playerView?.render();
 }
 
 function refreshLanguageDependentUi() {
@@ -989,19 +994,24 @@ async function refreshProjectState(root, engine) {
   if (!root || typeof window.yakusha.projectState !== "function") return;
   try {
     const state = await window.yakusha.projectState(root, engine);
-    if (!state || state.ok === false) return;
+    if (root !== currentDir || !state || state.ok === false) return;
+    ui.readable = true;
+    ui.icon = state.icon || "";
     const dictionary = state.dictionary || {};
     if (dictionary.translated !== undefined) ui.translatedCount = dictionary.translated;
-    if (dictionary.total !== undefined) ui.total = dictionary.total;
+    if (dictionary.exists && dictionary.total !== undefined) ui.total = dictionary.total;
     if (dictionary.pending !== undefined) ui.pending = dictionary.pending;
     ui.translated = Number(dictionary.translated || 0) > 0;
-    if (state.native && state.native.installed) ui.installed = true;
+    ui.extracted = Boolean(dictionary.exists);
+    ui.installed = state.installed ?? Boolean(state.native?.installed);
+    ui.repair = Boolean(state.needsRepair);
     updateTask();
     updateHealth();
   } catch { /* project state is convenience, not a gate */ }
 }
 
 function applyConfig(envelope) {
+
   const values = envelope && envelope.values ? envelope.values : null;
   if (!values) return;
   const provider = configEntry(values.provider);
@@ -1014,11 +1024,12 @@ function applyConfig(envelope) {
   setValue("config-model", model);
   setValue("config-base-url", baseUrl);
   configValues = values;
+  window.playerView?.setService(envelope);
   configEmpty = false;
   renderConfigSummary();
   setHidden("service-banner", Boolean(provider));
   if (provider) setConfigState("service.state.configured");
-  setSettingsStatus(provider && (model || provider === "mock") ? "ready" : "notConfigured", { checked: "", roundTrip: "" });
+  setSettingsStatus(provider && (model || provider === "mock") ? "ready" : "notConfigured", { checked: "", roundTrip: "", reply:"" });
 }
 
 function readConfigForm() {
@@ -1040,6 +1051,7 @@ async function saveConfigForm() {
   }
   const jobs = [["provider", values.provider], ["apiFormat", values.apiFormat || "chat-completions"]];
   if (values.baseUrl) jobs.push(["baseUrl", values.baseUrl]);
+  else if (values.provider === "openai") jobs.push(["baseUrl", "https://api.openai.com/v1"]);
   if (values.model) jobs.push(["model", values.model]);
   try {
     for (const [key, value] of jobs) {
@@ -1050,8 +1062,15 @@ async function saveConfigForm() {
       }
     }
     const current = await window.yakusha.run("config", ["list"], {}, 0, false);
-    if (current && current.ok) applyConfig(current);
+    if (current && current.ok) {
+      const tested = settingsStatusState;
+      applyConfig(current);
+      if (tested?.checked && tested.kind === "ready" && JSON.stringify(values) === JSON.stringify(readConfigForm())) {
+        setSettingsStatus("ready", tested);
+      }
+    }
     setConfigState("service.state.saved");
+    window.playerView?.saved();
     showToast({ title: t("toast.settings"), detail: t("service.savedToast"), kind: "success", timeout: 6000 });
   } catch (error) {
     showToast({ title: t("toast.settings"), detail: brief(error && error.message ? error.message : error), kind: "error", timeout: 8000 });
@@ -1077,6 +1096,7 @@ async function clearConfigForm() {
     configValues = null;
     configEmpty = true;
     renderConfigSummary();
+    window.playerView?.setService({ values: {} });
     setConfigState("service.state.cleared");
     setSettingsStatus("notConfigured", { checked: "", roundTrip: "" });
     setHidden("service-banner", false);
@@ -1100,6 +1120,7 @@ function renderModelList(models) {
     button.title = t("service.useModel", { model });
     button.addEventListener("click", () => {
       setValue("config-model", model);
+      resetProbe();
       for (const child of list.children) if (child.classList) child.classList.remove("is-selected");
       button.classList.add("is-selected");
       setText("config-model-status", t("service.modelSelected", { model }));
@@ -1116,7 +1137,7 @@ async function queryModels() {
   setModelStatus("service.fetching");
   if (typeof window.yakusha.listModels !== "function") { setModelStatus("service.fetchUnavailable"); return; }
   try {
-    const result = await window.yakusha.listModels({ provider: values.provider, baseUrl: values.baseUrl });
+    const result = await window.yakusha.listModels({ provider: values.provider, baseUrl: values.baseUrl, useStoredKey: $("key-use").checked });
     if (!result || result.ok === false) {
       const error = result && result.error;
       modelStatusState = null; setText("config-model-status", error ? error.code + " · " + brief(error.message) : t("service.fetchFailed"));
@@ -1131,6 +1152,21 @@ async function queryModels() {
 }
 
 async function run(command, args, flags) {
+  if (window.playerView?.busy()) return { ok: false, error: { code: "E_BUSY" } };
+  if (command === "translate") flags = { ...flags };
+  if (window.playerView && !(await window.playerView.confirm(command, flags))) return { ok: false, cancelled: true };
+  if (window.playerView?.busy()) return { ok: false, error: { code: "E_BUSY" } };
+  window.playerView?.start(command);
+  let result;
+  try {
+    result = await executeCommand(command, args, flags);
+    return result;
+  } finally {
+    await window.playerView?.finish(command, result);
+  }
+}
+
+async function executeCommand(command, args, flags) {
   const runId = ++runSeq;
   const requestArgs = args || (currentDir ? [currentDir] : []);
   if (command === "scan") {
@@ -1141,7 +1177,7 @@ async function run(command, args, flags) {
     }
   }
   const cancel = $("cancel"); if (cancel) cancel.disabled = false;
-  const useStoredKey = command === "translate" && $("key-use") && $("key-use").checked;
+  const useStoredKey = command === "translate" && !flags?.["glossary-only"] && $("key-use") && $("key-use").checked;
   const target = requestArgs[0] ? baseName(requestArgs[0]) : "";
   setLastRunBusy(command, target);
   const pending = showToast({ title: commandLabel(command), detail: target ? t("toast.workingOn", { target }) : t("toast.working"), kind: "busy", timeout: 0 });
@@ -1155,8 +1191,8 @@ async function run(command, args, flags) {
   }
   if (cancel) cancel.disabled = true;
   setHidden("progress", true);
-  const toastKind = envelope.ok ? "success" : envelope.outcome === "findings" ? "warning" : "error";
-  updateToast(pending, { title: commandLabel(command), detail: summaryFor(command, envelope), kind: toastKind, timeout: envelope.ok ? 4200 : 8000 });
+  const toastKind = envelope.cancelled ? "warning" : envelope.ok ? "success" : envelope.outcome === "findings" ? "warning" : "error";
+  updateToast(pending, { title: commandLabel(command), detail: envelope.cancelled ? t("player.paused") : summaryFor(command, envelope), kind: toastKind, timeout: envelope.ok ? 4200 : 8000 });
   setLastRunResult(command, envelope);
   if (envelope.error && envelope.error.code === "E_CONFIG") setHidden("service-banner", false);
   if (command === "config" && envelope.ok && envelope.values) applyConfig(envelope);
@@ -1170,6 +1206,9 @@ async function run(command, args, flags) {
     rememberProject(e);
     const caps = e.capabilities || null;
     showDelivery(caps);
+    pageOffsets.clear();
+    $("workspace")?.scrollTo?.({top:0,behavior:"instant"});
+    ui.icon = ""; ui.readable = false; ui.repair = false;
     ui.scanned = true; ui.extracted = false; ui.translated = false; ui.verified = false; ui.installed = false;
     ui.engine = e.engine || ""; ui.engineVersion = e.engineVersion || ""; ui.capabilities = caps;
     ui.total = e.uniqueStrings !== undefined ? e.uniqueStrings : (e.totalStrings !== undefined ? e.totalStrings : null);
@@ -1210,9 +1249,14 @@ async function run(command, args, flags) {
   }
   if (command === "extract" && envelope.ok) { ui.extracted = true; if (envelope.total !== undefined) ui.total = envelope.total; updateTask(); updateHealth(); }
   if ((command === "status" || command === "translate") && envelope.ok) {
-    if (command === "translate") ui.translated = true;
-    if (envelope.translated !== undefined) ui.translatedCount = envelope.translated;
-    if (envelope.total !== undefined) ui.total = envelope.total;
+    if (command === "translate") ui.translated = !envelope.cancelled;
+    if (envelope.progress) {
+      ui.pending = envelope.progress.pending;
+      ui.translatedCount = envelope.progress.translated;
+      ui.total = envelope.progress.total;
+    }
+    if (!envelope.progress && envelope.translated !== undefined) ui.translatedCount = envelope.translated;
+    if (!envelope.progress && envelope.total !== undefined) ui.total = envelope.total;
     if (envelope.pending !== undefined) ui.pending = envelope.pending;
     updateTask(); updateHealth();
   }
@@ -1224,7 +1268,10 @@ async function run(command, args, flags) {
     updateTask(); updateHealth();
     if (!ui.verified) {
       showToast({ title: t("toast.verify"), detail: t("toast.verifyErrors", { errors: envelope.errors || 0 }), kind: "warning", timeout: 9000 });
-      if (Array.isArray(envelope.problems) && envelope.problems.length > 0) showPage("dictionary");
+      if (Array.isArray(envelope.problems) && envelope.problems.length > 0) {
+        showPage("dictionary");
+        if (!dictState && window.playerView) await loadDictionary();
+      }
     }
   }
   if (command === "install" && envelope.ok) { ui.installed = true; ui.verified = true; updateTask(); }
@@ -1277,7 +1324,19 @@ if (serviceConfig) serviceConfig.addEventListener("click", () => { showPage("set
 
 for (const id of PAGES) {
   const nav = $("nav-" + id);
-  if (nav) nav.addEventListener("click", () => showPage(id));
+  if (nav) {
+    nav.addEventListener("click", () => showPage(id));
+    nav.addEventListener("keydown", (event) => {
+      const index = PAGES.indexOf(id);
+      const target = { ArrowRight:(index + 1) % PAGES.length, ArrowLeft:(index + PAGES.length - 1) % PAGES.length,
+        Home:0, End:PAGES.length - 1 }[event.key];
+      if (target === undefined) return;
+      event.preventDefault();
+      const next = $("nav-" + PAGES[target]);
+      next.focus();
+      next.click();
+    });
+  }
 }
 const RAIL_KEY = "yakusha.rail.collapsed";
 function setRailCollapsed(collapsed) {
@@ -1328,6 +1387,7 @@ if (keySave) keySave.addEventListener("click", async () => {
   if (!key) return;
   const result = await window.yakusha.saveApiKey(key);
   $("key-input").value = "";
+  if (result.saved) $("key-use").disabled = false;
   if (result.saved) setKeyState("credentials.keyStored"); else setKeyState("credentials.notStored", { reason: result.reason || "?" });
 });
 const keyClear = $("key-clear");
@@ -1335,13 +1395,16 @@ if (keyClear) keyClear.addEventListener("click", async () => {
   await window.yakusha.clearApiKey();
   setKeyState("credentials.removed");
   $("key-use").checked = false;
+  $("key-use").disabled = true;
 });
 if (window.yakusha.hasApiKey) window.yakusha.hasApiKey().then((has) => {
-  if (!has) $("key-use").disabled = true;
+  $("key-use").disabled = !has;
   setKeyState(has ? "credentials.stored" : "credentials.none");
 });
+for (const id of ["config-model", "config-api-format"]) $(id)?.addEventListener("input", resetProbe);
 const keyUse = $("key-use");
 if (keyUse) keyUse.addEventListener("change", () => {
+  resetProbe();
   if (!keyUse.checked) return;
   window.yakusha.hasApiKey().then((has) => {
     if (!has) { keyUse.checked = false; setKeyState("credentials.enterFirst"); }
@@ -1395,6 +1458,7 @@ async function loadDictionary(selectKey) {
   ui.translatedCount = result.translated;
   ui.pending = result.pendingCount;
   updateHealth();
+  window.playerView?.render();
   dictSelection.clear();
   refreshDictionarySummary();
   refreshDictionaryStats();
@@ -1418,6 +1482,7 @@ async function saveDictionaryEntry(key, value) {
   if (!dictState || !key) return;
   const root = currentDir;
   if (!root) return false;
+  if (window.playerView?.busy()) return false;
   const result = await window.yakusha.saveEntry(root, key, value);
   if (root !== currentDir) return false;
   if (!result || result.ok === false) {
@@ -1446,6 +1511,7 @@ if (dictClear) dictClear.addEventListener("click", async () => {
 async function commitDictionaryUpdates(updates, selectKey) {
   const root = currentDir;
   if (!root || !updates.length) return false;
+  if (window.playerView?.busy()) return false;
   const result = await window.yakusha.saveEntries(root, updates);
   if (currentDir !== root) return false;
   if (!result || result.ok === false) {
@@ -1695,6 +1761,7 @@ async function applyGlossary() {
 
 const pick = $("pick");
 if (pick) pick.addEventListener("click", async () => {
+  if (window.playerView?.busy()) return;
   const picked = await window.yakusha.pickDirectory();
   if (picked) { currentDir = null; currentTitle = ""; setProjectInput(picked, "directory", picked); showPage("overview"); run("scan", [picked]); }
 });
@@ -1705,6 +1772,7 @@ if (cancel) cancel.addEventListener("click", () => window.yakusha.cancel());
 window.yakusha.onProgress(({ runId, progress }) => {
   if (runId !== runSeq) return;
   setHidden("progress", false);
+  window.playerView?.progress(progress);
   const pct = progress.total > 0 ? Math.round((progress.done / progress.total) * 100) : 0;
   $("bar-fill").style.width = pct + "%";
   const bar = $("progress-bar"); if (bar && bar.setAttribute) bar.setAttribute("aria-valuenow", String(pct));
@@ -1914,5 +1982,6 @@ window.addEventListener("drop", async (e) => {
   }
   let resolved = { input: dropped, path: dropped, kind: "directory" };
   if (typeof window.yakusha.resolveInput === "function") { const answer = await window.yakusha.resolveInput(dropped); if (answer && answer.path) resolved = answer; }
+  if (window.playerView?.busy()) return;
   currentDir = null; currentTitle = ""; setProjectInput(resolved.input || dropped, resolved.kind, resolved.path || dropped); showPage("overview"); run("scan", [resolved.path || dropped]);
 }, true);

@@ -1,0 +1,492 @@
+// The player view coordinates existing commands. The library stores display
+// metadata only. Re-scan a selected game before trusting cached state.
+window.playerView = (() => {
+  const label = (key, params) => t("player." + key, params);
+  const store = recentStorage();
+  const system = matchMedia("(prefers-color-scheme: dark)");
+  const key = "yakusha.library.v1";
+  function read(name, fallback) {
+    try { return JSON.parse(store.getItem(name)) ?? fallback; } catch { return fallback; }
+  }
+  function write(name, value) {
+    try { store.setItem(name, JSON.stringify(value)); return true; } catch { return false; }
+  }
+  const library = new Map();
+  const stored = read(key, []);
+  if (Array.isArray(stored)) for (const item of stored) {
+    if (Array.isArray(item) && typeof item[0] === "string" && item[1]) library.set(item[0], item[1]);
+  }
+  const record = (root = currentDir) => library.get(root?.toLowerCase()) || {};
+  function patch(changes, root = currentDir) {
+    if (!root) return;
+    library.set(root.toLowerCase(), { ...record(root), ...changes });
+    write(key, [...library]);
+  }
+  let mode = read("yakusha.theme", "auto");
+  let active = "", started = 0, note = "", choosing = false, guided = false;
+  let service = {}, coverRoot, stars = false, pricePerMillion = 0, plannedTokens = 0;
+  const busy = () => Boolean(active || choosing);
+  const configured = () => service.model && ["openai", "compatible"].includes(service.provider);
+  const serviceName = () => service.provider === "mock" ? label("demo") : configured() ? service.model : label("need");
+  function serviceTip() {
+    const deepseek = /^https:\/\/api\.deepseek\.com(?:\/v1)?\/?$/i.test($("config-base-url").value.trim());
+    setText("setup-tip", label(deepseek ? "deepseek" : "setup"));
+  }
+  function setService(envelope) {
+    const values = envelope.values || {};
+    service = Object.fromEntries(["provider", "baseUrl", "model", "apiFormat"].map(k => [k, configEntry(values[k])]));
+    render();
+  }
+
+  function theme() {
+    document.body.dataset.theme = mode === "auto" ? (system.matches ? "dark" : "light") : mode;
+    setText("theme", label(mode));
+  }
+  system.addEventListener("change", theme);
+  $("theme").onclick = () => {
+    mode = mode === "auto" ? "dark" : mode === "dark" ? "light" : "auto";
+    write("yakusha.theme", mode);
+    theme();
+  };
+
+  function ask(title, message, action, lengths) {
+    const dialog = $("player-confirm");
+    setText("confirm-title", title);
+    setText("confirm-info", message);
+    setText("confirm-yes", action);
+    $("price-row").hidden = !lengths;
+    $("confirm-key-row").hidden = !lengths || $("key-use").disabled;
+    $("confirm-key").checked = !$("key-use").disabled && $("key-use").checked;
+    const limit = $("entry-limit");
+    $("limit-row").hidden = !lengths;
+    limit.value = "";
+    limit.max = String(lengths?.length || 1);
+    limit.placeholder = String(lengths?.length || 1);
+    const price = $("price");
+    price.value = "";
+    const update = () => {
+      const tokens = lengths ? Math.ceil(lengths.slice(0, Number(limit.value) || lengths.length).reduce((a, b) => a+b, 0)) : 0;
+      if (lengths) plannedTokens = tokens;
+      const cost = price.value ? (Number(price.value) * tokens / 1e6).toFixed(3) : label("unknown");
+      setText("estimate", tokens ? label("cost", { tokens: tokens.toLocaleString(), cost }) : "");
+    };
+    limit.oninput = price.oninput = update;
+    update();
+    dialog.returnValue = "";
+    dialog.showModal();
+    return new Promise(resolve => {
+      dialog.onclose = () => resolve(dialog.returnValue === "yes");
+    });
+  }
+
+  async function confirm(command, flags) {
+    if (command === "extract" && currentDir && !ui.readable) {
+      showToast({ title:label("failed"), detail:label("damaged"), kind:"error" });
+      return false;
+    }
+    if (!currentDir || !["translate", "install", "uninstall"].includes(command) || flags?.["glossary-only"]) return true;
+    choosing = true;
+    try {
+      const info = [$("delivery-copy").textContent, $("delivery-caution").textContent].filter(Boolean).join("\n");
+      if (command === "uninstall") return await ask(label("restore"), label("remove") + "\n" + info, label("restore"));
+      if (command === "install") return await ask(label("apply"), currentTitle + "\n" + info, label("apply"));
+      if (!configured()) {
+        if (service.provider === "mock" && document.body.dataset.page === "workflow") {
+          return await ask(label("demo"), label("demoHelp"), t("service.provider.mock"));
+        }
+        setup();
+        return false;
+      }
+      Object.assign(flags, {
+        provider: service.provider, model: service.model, "api-format": service.apiFormat || "chat-completions",
+        "base-url": service.baseUrl || "https://api.openai.com/v1",
+      });
+      const dict = await window.yakusha.loadDictionary(currentDir);
+      if (!dict?.entries) {
+        showToast({ title: label("prepare"), detail: dict?.error?.message || label("failed"), kind: "warning" });
+        return false;
+      }
+      const pending = dict.entries.filter(e => e.pending);
+      // The pipeline processes the longest entries first, including when limited.
+      const ratio = sourceLang() === "ja" ? 2 : 0.85;
+      const lengths = pending.map(e => e.key.length * ratio).sort((a,b) => b-a);
+      const approved = await ask(label("confirm"), label("send", {
+        count: pending.length, endpoint: service.baseUrl || "https://api.openai.com/v1", model: service.model,
+      }) + ($("key-use").checked ? "\n" + label("credential") : ""), label("start"), lengths);
+      if (approved) {
+        $("key-use").checked = $("confirm-key").checked;
+        if ($("entry-limit").value) flags.limit = Number($("entry-limit").value);
+        pricePerMillion = Number($("price").value);
+      }
+      return approved;
+    } finally { choosing = false; }
+  }
+
+  function chooseGame(entry) {
+    if (busy()) return;
+    const input = entry.input || entry.root;
+    const target = entry.scan || entry.root;
+    currentDir = null;
+    currentTitle = "";
+    setProjectInput(input, input === target ? "directory" : "file", target);
+    showPage("overview");
+    run("scan", [target]);
+  }
+
+  function button(name, action) {
+    const el = document.createElement("button");
+    el.type = "button";
+    el.textContent = name;
+    el.onclick = action;
+    el.disabled = busy();
+    return el;
+  }
+
+  function tile(entry) {
+    const state = record(entry.root);
+    const article = document.createElement("article");
+    article.className = "game-tile";
+    const open = button("", () => chooseGame(entry));
+    open.className = "game-open";
+    open.title = entry.root;
+    const art = document.createElement("span");
+    art.className = "game-cover";
+    const cover = read("cover:" + entry.root, null);
+    const name = entry.title && entry.title !== "(untitled)" ? entry.title : baseName(entry.root);
+    if (cover || state.icon) {
+      const img = document.createElement("img");
+      img.src = cover || state.icon;
+      if (!cover) img.className = "game-icon";
+      img.alt = "";
+      art.append(img);
+    } else {
+      art.style.filter = "hue-rotate(" + (entry.root.length * 29 % 285) + "deg)";
+      art.textContent = name.slice(0, 2);
+    }
+    const title = document.createElement("b");
+    title.textContent = name;
+    const meta = document.createElement("span");
+    meta.className = "shelf-meta";
+    const status = state.installed && !state.dirty ? label("ready") : state.total ? state.done + " / " + state.total : "";
+    meta.textContent = [entry.engine.toUpperCase(), status, state.played && label("last", { date: new Date(state.played).toLocaleDateString() })].filter(Boolean).join(" · ");
+    open.append(art, title, meta);
+    const footer = document.createElement("div");
+    footer.className = "game-footer";
+    const star = button(state.star ? "★" : "☆", () => { patch({ star: !state.star }, entry.root); shelf(); });
+    star.setAttribute("aria-label", label(state.star ? "unstar" : "star"));
+    footer.append(star, button(label("cover"), () => {
+      coverRoot = entry.root;
+      $("cover-file").click();
+    }), button(label("forget"), async () => {
+      if (!await ask(label("forget"), name + "\n" + label("forgetNote"), label("forget"))) return;
+      const rest = YAKUSHA_RECENT.read(store).filter(e => e.root !== entry.root);
+      if (!write(YAKUSHA_RECENT.KEY, rest)) return;
+      library.delete(entry.root.toLowerCase());
+      write(key, [...library]);
+      store.removeItem("cover:" + entry.root);
+      if (entry.root === currentDir) {
+        showProjectRoot(null, "");
+        currentDir = null;
+        dictState = null;
+        dictSelection.clear();
+        selectDictionaryEntry(null);
+        refreshDictionaryTable();
+        refreshDictionaryStats();
+        setHidden("verify-panel", true);
+        glossaryState.entries = [];
+        glossaryState.loadedFor = "";
+        renderGlossary();
+        Object.assign(ui, { scanned:false, extracted:false, translated:false, verified:false, installed:false, capabilities:null });
+        updateTask();
+      }
+      renderRecent();
+      render();
+    }));
+    article.append(open, footer);
+    return article;
+  }
+
+  $("cover-file").onchange = async event => {
+    const file = event.target.files[0];
+    event.target.value = "";
+    if (!file) return;
+    const root = coverRoot;
+    try {
+      const image = await createImageBitmap(file);
+      const canvas = document.createElement("canvas");
+      canvas.width = 480;
+      canvas.height = 220;
+      const scale = Math.max(480 / image.width, 220 / image.height);
+      const w = image.width * scale, h = image.height * scale;
+      canvas.getContext("2d").drawImage(image, (480-w)/2, (220-h)/2, w, h);
+      image.close();
+      if (!write("cover:" + root, canvas.toDataURL("image/webp", .8))) throw new Error();
+      shelf();
+    } catch { showToast({ title:label("cover"), detail:label("coverFail"), kind:"warning" }); }
+  };
+
+  function shelf() {
+    const items = YAKUSHA_RECENT.read(store);
+    const query = $("find-game").value.trim().toLowerCase();
+    const matches = items.filter(e => (!stars || record(e.root).star) &&
+      [e.title, e.root, e.engine].join(" ").toLowerCase().includes(query));
+    $("game-list").hidden = !items.length;
+    $("welcome").hidden = Boolean(items.length || currentDir);
+    $("hero").hidden = Boolean(items.length && !currentDir && !note && !active);
+    $("no-games").hidden = Boolean(matches.length);
+    $("games").replaceChildren(...matches.map(tile));
+  }
+  $("find-game").oninput = shelf;
+  $("only-stars").onclick = () => {
+    stars = !stars;
+    $("only-stars").setAttribute("aria-pressed", String(stars));
+    shelf();
+  };
+
+  const setup = () => {
+    $("setup-choice").showModal();
+  };
+  $("setup-choice").onclose = () => {
+    const pick = $("setup-choice").returnValue;
+    $("setup-choice").returnValue = "";
+    if (pick === "import") { $("import-run").click(); return; }
+    if (!["cloud", "local", "custom", "deepseek", "settings"].includes(pick)) return;
+    showPage("settings");
+    showSettingsTab("service");
+    if (pick !== "settings") $(pick + "-preset").click();
+  };
+  function saved() {
+    $("setup-back").hidden = !currentDir;
+  }
+  $("setup-back").onclick = () => showPage("overview");
+  const edit = () => { showPage("dictionary"); loadDictionary(); };
+  const verify = () => run("verify", undefined, { "source-lang": sourceLang() });
+  const translate = () => run("translate", undefined, { "source-lang": sourceLang(), "save-every": 50 });
+  const prepare = () => run("extract");
+  function nextAction() {
+    if (!currentDir) return ["choose", () => $("pick").click()];
+    if (!ui.readable) return ["details", () => showPage("workflow")];
+    if (ui.installed && ui.translatedCount > 0 && !ui.pending && !record().dirty && !ui.repair && ui.capabilities?.launch) return ["play", () => launchCurrent(false)];
+    if (!ui.extracted || !ui.total) return ["prepare", prepare];
+    if (ui.pending > 0 && record().retry && configured()) return ["retry", translate];
+    if (ui.pending > 0) return !configured() ? ["need", setup] : [ui.translatedCount ? "continue" : "start", translate];
+    if (!ui.verified) return ["verify", verify];
+    return ["apply", () => run("install")];
+  }
+
+  function render() {
+    theme();
+    const has = Boolean(currentDir);
+    const [action, handler] = nextAction();
+    const title = currentTitle && currentTitle !== "(untitled)" ? currentTitle : baseName(currentDir || "");
+    const ready = action === "play";
+    $("play-action").dataset.action = action;
+    $("player").classList.toggle("game-selected", has);
+    $("setup-back").hidden = !has || !configured();
+    const issues = verifyState && $("verify-stale").hidden ? label("issues", {
+      errors: verifyState.errors || 0, warnings: verifyState.warnings || 0,
+    }) : "";
+    const progress = label("pending", { done:ui.translatedCount || 0, total:ui.total || 0, left:ui.pending ?? ui.total ?? 0 });
+    setText("player-title", has ? title : label("title"));
+    setText("project-state", active ? commandLabel(active) : has ? [ui.engine.toUpperCase(), ready ? label("ready") : progress].join("  ·  ") : label("empty"));
+    const hint = !ui.readable ? label("damaged") : ui.repair ? label("repair") : ui.verified ? label("ok") : verifyState?.errors ? label("blocked") : progress;
+    setText("player-hint", note || (!has ? label("drop") : ready ? progress : [issues, hint === progress ? serviceName() : hint].filter(Boolean).join(" · ")));
+    $("play-action").disabled = busy();
+    $("play-action").onclick = handler;
+    setText("play-action", active ? label("working") : label(action));
+    const more = $("play-more");
+    more.hidden = !has;
+    const original = ui.engine === "rgss" && ui.installed && ui.capabilities?.launch;
+    more.textContent = label(original ? "original" : verifyState?.errors ? "fix" : "edit");
+    more.onclick = original ? () => launchCurrent(true) : edit;
+    more.disabled = busy();
+    $("pick").hidden = !has && !YAKUSHA_RECENT.read(store).length;
+    $("pick").disabled = busy();
+    $("expert").hidden = $("game-controls").hidden = !has;
+    $("play-restore").hidden = !ui.installed && !ui.repair;
+    for (const el of $("game-controls").querySelectorAll("button, select")) el.disabled = busy();
+    setText("play-service", serviceName());
+    serviceTip();
+    setText("cancel", label("pause"));
+    shelf();
+  }
+
+  function start(command) {
+    active = command;
+    guided = document.body.dataset.page === "overview";
+    started = Date.now();
+    note = "";
+    if (command === "translate") {
+      $("progress").classList.remove("compact");
+      setText("background", label("background"));
+      setText("live-time", "");
+      setText("live-example", "");
+      setText("progress-text", "");
+      $("bar-fill").style.width = "0%";
+      $("progress").hidden = false;
+    }
+    render();
+  }
+  function progress(value) {
+    const seconds = Math.max(.1, (Date.now() - started) / 1000);
+    if (value.done) setText("live-time", label("eta", {
+      speed:(value.done / seconds).toFixed(1), minutes:Math.ceil((value.total-value.done)*seconds/value.done/60), failed:value.rejected || 0,
+    }));
+    if (pricePerMillion && value.total) {
+      $("live-time").textContent += " · " + label("runningCost", {
+        cost:(plannedTokens * value.done / value.total * pricePerMillion / 1e6).toFixed(3),
+      });
+    }
+    if (value.preview) setText("live-example", value.preview.source + "\n" + value.preview.target);
+  }
+
+  async function finish(command, result) {
+    const home = guided;
+    let next;
+    try {
+      if (!result?.ok) {
+        note = result?.error?.message || label("failed");
+        return;
+      }
+      if (command === "scan") {
+        $("find-game").value = "";
+        $("play-lang").value = $("source-lang").value = record().lang || sourceLang();
+        $("expert").open = false;
+        patch({ icon: ui.icon || "" });
+        if (home && ui.readable) next = prepare;
+      }
+      if (["extract","import","translate"].includes(command)) {
+        const state = await window.yakusha.projectState(currentDir, ui.engine);
+        if (state.ok) {
+          ui.total = state.dictionary.total;
+          ui.pending = state.dictionary.pending;
+          ui.translatedCount = state.dictionary.translated;
+          ui.extracted = state.dictionary.exists;
+          ui.translated = ui.translatedCount > 0;
+          updateTask();
+          updateHealth();
+        }
+        if (command === "extract" && !ui.total) note = label("noText");
+        if (command === "extract" && result.added) {
+          note = label("added", {count:result.added});
+          if (ui.installed) patch({ dirty:true });
+        }
+        if (command === "translate") {
+          const retry = !result.cancelled && ui.pending && (result.rejected || result.failedBatches);
+          patch({ retry: Boolean(retry) });
+          if (retry) note = label("failedCount", { count:result.rejected || ui.pending });
+          if (result.cancelled) note = label("paused");
+        }
+        if (home && ui.translated && !result.cancelled && !ui.pending && (!ui.installed || record().dirty)) next = verify;
+      }
+      if (command === "launch") patch({ played: Date.now() });
+      if (command === "translate") pricePerMillion = 0;
+      if (command === "install" || command === "uninstall") {
+        ui.repair = false;
+        patch({ dirty:false });
+      }
+      if (currentDir) patch({ installed:ui.installed, done:ui.translatedCount, total:ui.total });
+    } finally {
+      active = "";
+      render();
+    }
+    if (next) await next();
+  }
+
+  $("background").onclick = () => {
+    const compact = $("progress").classList.toggle("compact");
+    setText("background", label(compact ? "expand" : "background"));
+  };
+  $("open-folder").onclick = async () => {
+    if (currentDir && !await window.yakusha.openFolder(currentDir)) {
+      showToast({ title:label("folder"), detail:label("failed"), kind:"error" });
+    }
+  };
+  $("dict-text").addEventListener("input", () => { $("to-terms").disabled = !$("dict-text").value; });
+  $("manage-key").onclick = () => showSettingsTab("credentials");
+  $("suggest").onclick = async () => {
+    const source = dictSelectedKey, root = currentDir, draft = $("dict-text").value;
+    if (!source || !root || busy()) return;
+    if (!configured()) { setup(); return; }
+    if (!await ask(label("suggest"), label("single", { model:service.model, endpoint:service.baseUrl || "https://api.openai.com/v1" }), label("suggest"))) return;
+    $("suggest").disabled = true;
+    try {
+      const reply = await window.yakusha.testProvider({
+        ...service, useStoredKey:$("key-use").checked, engine:ui.engine, lang:sourceLang(), entry:{key:source},
+      });
+      if (source !== dictSelectedKey || currentDir !== root || draft !== $("dict-text").value) return;
+      if (!reply.ok) throw new Error(reply.error?.message || label("failed"));
+      $("dict-text").value = reply.reply;
+      $("dict-text").focus();
+    } catch (error) {
+      showToast({ title:label("suggest"), detail:brief(error.message), kind:"error" });
+    } finally { $("suggest").disabled = false; }
+  };
+  $("to-terms").onclick = async () => {
+    const source = dictSelectedKey, target = $("dict-text").value;
+    if (!currentDir || !source || !target || busy()) return;
+    if (glossaryState.loadedFor !== currentDir) await loadGlossaryFromProject();
+    showPage("settings");
+    showSettingsTab("glossary");
+    $("glossary-source").value = source;
+    $("glossary-target").value = target;
+    $("glossary-add").focus();
+  };
+  $("play-service").onclick = setup;
+  $("play-check").onclick = prepare;
+  $("play-restore").onclick = () => run("uninstall");
+  $("play-import").onclick = () => $("import-run").click();
+  $("play-lang").onchange = () => {
+    $("source-lang").value = $("play-lang").value;
+    patch({lang:sourceLang()});
+    ui.verified = false;
+    setHidden("verify-stale",false);
+    render();
+  };
+  $("source-lang").addEventListener("change", () => {
+    $("play-lang").value = sourceLang();
+    patch({lang:sourceLang()});
+    ui.verified = false;
+    setHidden("verify-stale",false);
+    render();
+  });
+  $("play-key").onclick = () => showSettingsTab("credentials");
+  $("nav-dictionary").addEventListener("click", () => {
+    if (currentDir && !dictState && !busy()) loadDictionary();
+  });
+  for (const [id, provider, url] of [
+    ["deepseek", "compatible", "https://api.deepseek.com"],
+    ["cloud", "openai", "https://api.openai.com/v1"],
+    ["local", "compatible", "http://127.0.0.1:11434/v1"],
+    ["custom", "compatible", ""],
+  ]) {
+    $(id + "-preset").onclick = () => {
+      $("config-provider").value = provider;
+      $("config-api-format").value = "chat-completions";
+      $("config-base-url").value = url;
+      $("config-model").value = id === "deepseek" ? "deepseek-flash" : "";
+      $("key-use").checked = false;
+      serviceTip();
+      setSettingsStatus("notConfigured", { checked:"", roundTrip:"", reply:"" });
+      renderModelList([]);
+      $(url ? "config-model" : "config-base-url").focus();
+    };
+  }
+  function edited() {
+    if (ui.installed && active !== "extract") patch({ dirty:true });
+    if (!active) render();
+  }
+
+  for (const id of ["config-base-url", "config-provider"]) {
+    $(id).addEventListener("input", () => {
+      $("key-use").checked = false;
+      serviceTip();
+      setSettingsStatus("notConfigured", { checked:"", roundTrip:"", reply:"" });
+    });
+  }
+  render();
+  window.yakusha.run("config", ["list"], {}, 0, false).then(result => {
+    if (result?.ok && result.values) applyConfig(result);
+  }).catch(() => {});
+  return { render, busy, start, finish, progress, confirm, setService, edited, saved };
+})();

@@ -15,6 +15,7 @@ import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 
+import { deepSeekKey, isDeepSeekEndpoint } from "../pipeline/provider.js";
 import { CliError } from "./envelope.js";
 
 /** The endpoint used when provider is openai and no base URL is configured. */
@@ -302,6 +303,10 @@ export function resolveEffective(loaded, options = {}) {
   let apiKey;
   const keyFlag = text(flags["api-key"]);
   if (keyFlag) apiKey = { set: true, source: "--api-key" };
+  else if (isDeepSeekEndpoint(baseUrl.value)) {
+    const set = Boolean(deepSeekKey(env));
+    apiKey = { set, source: set ? "DEEPSEEK_API_KEY" : null };
+  }
   else if (env.YAKUSHA_API_KEY) apiKey = { set: true, source: "YAKUSHA_API_KEY" };
   else if (env.OPENAI_API_KEY) apiKey = { set: true, source: "OPENAI_API_KEY" };
   else apiKey = { set: false, source: null };

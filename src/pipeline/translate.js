@@ -614,9 +614,10 @@ export async function translateDictionary(dict, options) {
   const concurrency = Math.max(1, Math.min(options.concurrency || 2, batches.length || 1));
   let cursor = 0;
 
+  let preview;
   const report = () => {
     if (typeof options.onProgress === "function") {
-      options.onProgress({ done, total: items.length, translated, rejected: rejected.length });
+      options.onProgress({ done, total: items.length, translated, rejected: rejected.length, ...(preview ? { preview } : {}) });
     }
   };
   report();
@@ -632,6 +633,7 @@ export async function translateDictionary(dict, options) {
           const entry = dict.entries[key];
           if (entry) {
             entry.text = value;
+            preview = { source: key.slice(0, 140), target: value.slice(0, 140) };
             delete entry.error;
             translated += 1;
           }

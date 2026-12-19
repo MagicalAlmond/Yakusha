@@ -42,6 +42,7 @@ const IPC_CHANNELS = [
   "gui:list-models",
   "gui:log-path",
   "gui:log-tail",
+  "gui:open-folder",
   "gui:open-log",
   "gui:pick-directory",
   "gui:pick-file",
@@ -578,4 +579,17 @@ test("gui-main: the window reopens at its saved size and writes it back on close
     maximized: false,
   });
   fs.rmSync(tmp, { recursive: true, force: true });
+});
+
+test("gui-main: the player can reveal directories but cannot launch files with open-folder", async () => {
+  const file = import.meta.filename;
+  assert.equal(await stub.ipcMain.__invoke("gui:open-folder", null, file), false);
+  assert.equal(await stub.ipcMain.__invoke("gui:open-folder", null, path.dirname(file)), true);
+});
+
+test("gui-main: a single translation draft uses the selected engine without a project write", async () => {
+  const result = await stub.ipcMain.__invoke("gui:test-provider", null, {
+    provider:"mock", entry:{key:"村人"}, engine:"mz", lang:"ja",
+  });
+  assert.equal(result.reply, "译:村人");
 });

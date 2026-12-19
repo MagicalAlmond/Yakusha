@@ -1,4 +1,4 @@
-// Recent projects: the last few folders scanned successfully.
+// Recent projects: library folders scanned successfully.
 //
 // This file is a classic script, like delivery.js: the renderer loads it with
 // a plain <script> tag, and the renderer tests load it in a vm context. It
@@ -7,7 +7,7 @@
 
 var YAKUSHA_RECENT = (function () {
   var KEY = "yakusha.recent.v1";
-  var LIMIT = 5;
+  var LIMIT = 500;
 
   function cleanEntry(entry) {
     if (!entry || typeof entry.root !== "string") return null;

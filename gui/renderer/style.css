@@ -8,7 +8,7 @@
   --ink: #17231e;
   --ink-soft: #26362f;
   --muted: #5c6d65;
-  --faint: #87978f;
+  --faint: #60736b;
   --line: #d7e1dd;
   --line-strong: #c3d2cd;
   --teal: #0f5364;
@@ -170,8 +170,6 @@ body.rail-collapsed .rail-actions, body.rail-collapsed .settings-nav { display: 
 body.rail-collapsed .rail-bottom { padding: 0; }
 body.rail-collapsed .local-card { display: none; }
 body.rail-collapsed .rail-footer { justify-content: center; }
-body.rail-collapsed .topbar { grid-template-columns: 76px minmax(260px, 1fr) auto; }
-body.rail-collapsed .brand-copy { display: none; }
 
 /* Main workspace */
 .workspace { min-height: 0; overflow: auto; padding: 26px 30px 40px; scroll-behavior: smooth; }

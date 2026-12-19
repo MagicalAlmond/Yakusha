@@ -9,6 +9,11 @@
  * @module gui/project-state
  */
 
+import path from "node:path";
+import { installedEntry, isInstalled } from "../src/core/install.js";
+import { translationStatus } from "../src/engines/renpy/runtime.js";
+import { openKrkrProject } from "../src/engines/krkr/project.js";
+import { patchStatus } from "../src/engines/krkr/patch.js";
 import { nativeStatus } from "../src/engines/rgss/native.js";
 import { readDictionary } from "./dictionary.js";
 
@@ -20,6 +25,8 @@ import { readDictionary } from "./dictionary.js";
 export function projectState(root, engine) {
   const result = {
     ok: true,
+    installed: false,
+    needsRepair: false,
     dictionary: { exists: false, translated: 0, pending: 0, total: 0 },
     native: { installed: false, intact: false },
   };
@@ -45,13 +52,29 @@ export function projectState(root, engine) {
     }
   }
 
-  if (engine === "rgss") {
-    try {
+  try {
+    if (engine === "rgss") {
       const status = nativeStatus({ root });
       result.native = { installed: status.installed === true, intact: status.intact === true };
-    } catch {
-      // A damaged native layer must not break the page: report "not installed".
+      result.installed = result.native.installed && result.native.intact;
+      result.needsRepair = result.native.installed && !result.installed;
+    } else if (engine === "mz" || engine === "mv") {
+      const project = { pluginDir: path.join(root, "js", "plugins"), pluginsFile: path.join(root, "js", "plugins.js") };
+      const status = isInstalled(project);
+      const registration = installedEntry(project);
+      result.installed = status.installed && registration?.status === true;
+      result.needsRepair = Boolean(status.installed || registration) && !result.installed;
+    } else if (engine === "renpy") {
+      const status = translationStatus({ gameDir: path.join(root, "game") });
+      result.installed = status.exists && status.entries > 0;
+      result.needsRepair = status.exists && !result.installed;
+    } else if (engine === "krkr") {
+      const status = patchStatus(openKrkrProject(root));
+      result.installed = status.exists && status.intact && !status.dictionaryStale;
+      result.needsRepair = status.exists && !result.installed;
     }
+  } catch {
+    result.needsRepair = true;
   }
   return result;
 }

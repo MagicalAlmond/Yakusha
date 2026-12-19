@@ -30,7 +30,7 @@ test("gui-preload: the bridge is exposed as window.yakusha with the documented s
   assert.equal(WORLD, "yakusha");
   assert.deepEqual(Object.keys(api).sort(), [
     "cancel", "clearApiKey", "commands", "hasApiKey", "listModels", "loadDictionary",
-    "loadGlossary", "logPath", "logTail", "onProgress", "onResult", "onWarning", "openLog",
+    "loadGlossary", "logPath", "logTail", "onProgress", "onResult", "onWarning", "openFolder", "openLog",
     "pathForFile", "pickDirectory", "pickOpenFile", "pickSaveFile", "projectState",
     "resolveInput", "run", "saveApiKey", "saveEntries", "saveEntry", "saveGlossary",
     "testProvider",
