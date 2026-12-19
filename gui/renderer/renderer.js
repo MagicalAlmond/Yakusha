@@ -169,8 +169,9 @@ async function testConnection() {
     const ms = result && result.latencyMs !== undefined ? result.latencyMs : Date.now() - started;
     if (!result || result.ok === false) {
       const error = result && result.error;
-      setSettingsStatus("error", { roundTrip: ms + " ms", reply: "", error:brief(error?.message || t("settings.status.failed")) });
-      showToast({ title: t("toast.settings"), detail: error ? error.code + " · " + brief(error.message) : t("settings.status.failed"), kind: "error", timeout: 8000 });
+      const detail = error?.code === "E_BALANCE" ? t("player.balance") : brief(error?.message || t("settings.status.failed"));
+      setSettingsStatus("error", { roundTrip: ms + " ms", reply: "", error:detail });
+      showToast({ title: t("toast.settings"), detail, kind: "error", timeout: 8000 });
       return;
     }
     if (Array.isArray(result.models)) renderModelList(result.models);
@@ -562,6 +563,7 @@ function configEntry(entry) {
 }
 
 function summaryFor(command, envelope) {
+  if (envelope?.stopReason === "E_BALANCE") return t("player.balanceSaved");
   if (!envelope || (!envelope.ok && envelope.outcome === "error")) {
     const error = envelope && envelope.error;
     if (command === "launch" && error?.code === "E_EXE") {
@@ -1058,6 +1060,7 @@ function readConfigForm() {
 }
 
 async function saveConfigForm() {
+  if (window.playerView?.ready) await window.playerView.ready;
   const values = readConfigForm();
   if (!values.provider) { showToast({ title: t("toast.settings"), detail: t("service.chooseProvider"), kind: "warning", timeout: 6000 }); return; }
   if ((values.provider === "openai" || values.provider === "compatible") && !values.model) {
@@ -1094,6 +1097,7 @@ async function saveConfigForm() {
 }
 
 async function clearConfigForm() {
+  if (window.playerView?.ready) await window.playerView.ready;
   try {
     for (const key of ["provider", "model", "baseUrl", "apiFormat"]) {
       const envelope = await window.yakusha.run("config", ["unset", key], {}, 0, false);
@@ -1168,6 +1172,7 @@ async function queryModels() {
 }
 
 async function run(command, args, flags) {
+  if (window.playerView?.ready) await window.playerView.ready;
   if (window.playerView?.busy()) return { ok: false, error: { code: "E_BUSY" } };
   if (command === "translate") flags = { ...flags };
   if (window.playerView && !(await window.playerView.confirm(command, flags))) return { ok: false, cancelled: true };
@@ -1259,13 +1264,14 @@ async function executeCommand(command, args, flags) {
     if (!currentDir) setProjectTitle(t("project.none"));
     updateTask();
   }
-  if (envelope.ok && ["extract", "translate", "import"].includes(command)) {
+  const saved = envelope.ok || envelope.stopReason === "E_BALANCE";
+  if (saved && ["extract", "translate", "import"].includes(command)) {
     invalidateVerification();
     if (dictState) await loadDictionary(dictSelectedKey);
   }
   if (command === "extract" && envelope.ok) { ui.extracted = true; if (envelope.total !== undefined) ui.total = envelope.total; updateTask(); updateHealth(); }
-  if ((command === "status" || command === "translate") && envelope.ok) {
-    if (command === "translate") ui.translated = !envelope.cancelled;
+  if ((command === "status" || command === "translate") && saved) {
+    if (command === "translate") ui.translated = envelope.stopReason ? envelope.progress.translated > 0 : !envelope.cancelled;
     if (envelope.progress) {
       ui.pending = envelope.progress.pending;
       ui.translatedCount = envelope.progress.translated;
@@ -1760,6 +1766,19 @@ async function generateGlossaryTerms() {
   renderGlossary();
 }
 
+// The stock VX title commands are script literals, absent from Data/*.rvdata.
+function addVxMenuTerms() {
+  const entries = glossaryEntries();
+  for (const [source, target] of [["ニューゲーム","新游戏"], ["コンティニュー","继续游戏"], ["シャットダウン","退出游戏"]]) {
+    if (!entries.some(entry => entry.source === source)) entries.push({source,target});
+  }
+  glossaryState.entries = entries;
+  glossaryState.query = $("glossary-search").value = "";
+  $("glossary-overwrite").checked = false;
+  renderGlossary();
+  setGlossaryState("player.vxHelp");
+}
+
 async function applyGlossary() {
   if (!currentDir) { setProjectLine(t("toast.pickFirst")); return; }
   if (glossaryEntries().length === 0) { setGlossaryState("glossary.state.none"); return; }
@@ -1773,7 +1792,7 @@ async function applyGlossary() {
     "source-lang": sourceLang(),
   });
   if (envelope && envelope.ok) {
-    setGlossaryState("glossary.state.applied", { translated: envelope.translated || 0, pending: envelope.pending || 0 });
+    setGlossaryState("glossary.state.applied", { translated: (envelope.translated || 0) + (envelope.seeded || 0), pending: envelope.progress?.pending ?? envelope.pending ?? 0 });
     if (!dictState) await loadDictionary();
   }
 }

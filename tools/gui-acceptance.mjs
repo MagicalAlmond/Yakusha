@@ -745,11 +745,11 @@ async function checkPlaythrough(cdp, root, shots, timeout) {
     return result;
   }
   try {
-    await setLanguage(cdp,"zh",timeout);
     for (const type of ["dragEnter","dragOver","drop"]) {
       await cdp.send("Input.dispatchDragEvent",{type,x:430,y:300,data:{items:[],files:[root],dragOperationsMask:1}});
     }
     await wait('ui.extracted && !playerView.busy()', "add game via drop");
+    await setLanguage(cdp,"zh",timeout);
     await click("#play-action");
     await wait('$("setup-choice").open', "choose service");
     await click('#setup-choice button[value=local]');
@@ -810,16 +810,29 @@ async function checkPlaythrough(cdp, root, shots, timeout) {
 }
 
 async function checkPlayer(cdp, root, shots, timeout) {
-  let calls = 0, wrongKey = false;
+  let exhausted = true;
+  let calls = 0, wrongKey = false, failNext = false, retryBatch = 0;
   const server = http.createServer(async (req, res) => {
     if (req.headers.authorization !== "Bearer local") wrongKey = true;
     let body = "";
     for await (const chunk of req) body += chunk;
     const prompt = JSON.parse(body).messages.at(-1).content;
+    if (exhausted) {
+      res.writeHead(402);
+      res.end(JSON.stringify({ error:{ message:"Insufficient Balance" } }));
+      return;
+    }
     let content = "今天天气真好。";
     if (prompt.startsWith("{")) {
       calls++;
       const { items } = JSON.parse(prompt);
+      if (failNext) {
+        failNext = false;
+        res.writeHead(503);
+        res.end();
+        return;
+      }
+      if (retryBatch < 0) retryBatch = items.length;
       content = JSON.stringify({ translations: items.map(({ i, text }) => ({ i, t: "译:" + text })) });
       await sleep(350);
     }
@@ -847,6 +860,9 @@ async function checkPlayer(cdp, root, shots, timeout) {
     await wait('$("setup-choice").open', "service setup");
     await click('#setup-choice button[value=local]');
     await cdp.evaluate('$("config-base-url").value = "http://127.0.0.1:' + server.address().port + '/v1"; $("config-model").value = "acceptance"');
+    await click("#config-test");
+    await wait('$("probe-feedback").textContent.includes("余额不足")', "insufficient balance on service test");
+    exhausted = false;
     await click("#config-test");
     await wait('$("settings-status-reply").textContent.includes("今天天气")', "sample translation");
     await wait('!$("probe-feedback").hidden && $("probe-feedback").textContent.includes("今天天气")', "inline probe");
@@ -880,8 +896,24 @@ async function checkPlayer(cdp, root, shots, timeout) {
     await click("#cancel");
     await wait('!playerView.busy() && ui.translatedCount > 0 && ui.pending > 0', "pause");
     const pausedAt = await cdp.evaluate("ui.translatedCount");
+    exhausted = true;
+    await click("#play-action");
+    await wait('$("player-confirm").open', "balance check confirmation");
+    await click("#confirm-yes");
+    await wait('!playerView.busy() && $("player-hint").textContent.includes("余额不足") && $("play-action").dataset.action === "continue"', "balance pause");
+    if (await cdp.evaluate("ui.translatedCount") !== pausedAt) throw new Error("credit pause lost progress");
+    await capturePage("player-balance");
+    exhausted = false;
+    failNext = true;
+    await click("#play-action");
+    await wait('$("player-confirm").open', "failed batch setup");
+    await cdp.evaluate('$("entry-limit").value = "30"; $("entry-limit").dispatchEvent(new Event("input"))');
+    await click("#confirm-yes");
+    await wait('!playerView.busy() && $("play-action").dataset.action === "retry"', "retry after service interruption");
+    retryBatch = -1;
     await click("#play-action");
     await wait('$("player-confirm").open', "confirmation dialog");
+    await wait('$("confirm-info").textContent.includes("16")', "retry size and cost notice");
     await click("#confirm-yes");
     await click("#nav-settings");
     await wait('!playerView.busy() && ui.verified && ui.pending === 0', "resume and automatic check");
@@ -951,7 +983,8 @@ async function checkPlayer(cdp, root, shots, timeout) {
     await wait('!playerView.busy() && ui.readable === false', "damaged dictionary warning");
     if (fs.readFileSync(file,"utf8") !== "{invalid") throw new Error("damaged dictionary overwritten");
     fs.writeFileSync(file, original);
-    return { calls, pausedAt, total, restored:true };
+    if (retryBatch !== 16) throw new Error("retry did not reduce the batch size");
+    return { calls, pausedAt, retryBatch, total, restored:true };
   } finally {
     server.close();
   }
@@ -1011,7 +1044,7 @@ async function main() {
     await cdp.send("Page.bringToFront");
     await waitFor(cdp, "document.readyState === \"complete\" && typeof currentDir !== \"undefined\" && !!document.querySelector(\"[data-cmd=scan]\")", options.timeout, "renderer ready");
     summary.detectedLanguage = await cdp.evaluate('document.documentElement.lang');
-    await setLanguage(cdp, "en", options.timeout);
+    if (!options.playthrough) await setLanguage(cdp, "en", options.timeout);
     const logFile = path.join(config, "logs", "gui.log");
     if (options.playthrough) {
       summary.playthrough = await checkPlaythrough(cdp, prepared[0].dir, shots, options.timeout);

@@ -404,3 +404,46 @@ test("translate: hasKanaOutsideMarkup ignores tags and escape codes", () => {
   assert.equal(hasKanaOutsideMarkup(bs + "C[2]ＨＰ" + bs + "C[0]"), false);
 });
 
+
+test("translate: preserve layout spaces locally and clear stale empty rejections", async () => {
+  const dict = emptyDictionary("spacers");
+  dict.entries["　"] = { text:"", contexts:[], error:"empty" };
+  let calls = 0;
+  const result = await translateDictionary(dict, { provider:{ complete() { calls++; } } });
+  assert.equal(calls, 0);
+  assert.equal(result.translated, 1);
+  assert.deepEqual(dict.entries["　"], { text:"　", contexts:[] });
+  assert.equal(selectPending(dict).length, 0);
+  assert.equal(validateTranslation("こんにちは", "　").ok, false);
+});
+
+test("402 stops concurrent workers including validation retries, keeps in-flight successes and resumes", async () => {
+  const d = dictOf({ a:"", b:"", c:"", d:"", e:"", f:"", g:"" });
+  let calls = 0;
+  const provider = { name:"billing", async complete() {
+    if (++calls === 1) throw Object.assign(new Error("HTTP 402"), { code:"E_BALANCE" });
+    await new Promise(resolve => setTimeout(resolve, 10));
+    return JSON.stringify({ translations:[{ i:0, t:"完成" }] });
+  } };
+  const result = await translateDictionary(d, { provider, batchSize:2, concurrency:2 });
+  assert.equal(calls, 2);
+  assert.equal(result.stopReason, "E_BALANCE");
+  assert.equal(result.translated, 1);
+  assert.equal(selectPending(d).length, 6);
+  const resumed = await translateDictionary(d, { provider:mockProvider() });
+  assert.equal(resumed.total, 6);
+  assert.equal(resumed.translated, 6);
+});
+
+test("402 during retry preserves accepted items from the same batch", async () => {
+  const d = dictOf({ a:"", b:"" });
+  let calls = 0;
+  const provider = { name:"billing", async complete() {
+    if (++calls === 1) return JSON.stringify({ translations:[{ i:0, t:"完成" }] });
+    throw Object.assign(new Error("HTTP 402"), { code:"E_BALANCE" });
+  } };
+  const result = await translateDictionary(d, { provider });
+  assert.equal(result.stopReason, "E_BALANCE");
+  assert.equal(result.translated, 1);
+  assert.equal(selectPending(d).length, 1);
+});

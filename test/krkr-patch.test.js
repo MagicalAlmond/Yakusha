@@ -179,3 +179,24 @@ test("patchStatus reports a missing patch and an installed one", () => {
   assert.equal(status.intact, true);
   assert.equal(status.dictionaryStale, false);
 });
+
+test("literal KAG search paths also deliver unambiguous scenario names at the archive root", () => {
+  const names = ["script/scenario/adv/story.ks","script/scenario/adv/shared.ks","script/system/ui.ks"];
+  const project = writeProject(tempDir(), [{ name:"data.xp3", files:[
+    {name:"script/system/Initialize.tjs", data:source('Storages.addAutoPath("script/scenario/adv/");\nStorages.addAutoPath("script/system/");')},
+    ...names.map(name => ({name,data:source("こんにちは\n")})),
+    {name:"other/SHARED.ks", data:source("別の話\n")},
+  ] }]);
+  const dict = {entries:{"こんにちは":{text:"你好",locator:names.map(name => "data.xp3:"+name+":1")}}};
+  const result = installPatch(project,dict);
+  const patch = openXp3(result.path);
+  assert.equal(result.entries,3);
+  assert.equal(result.files,4);
+  const alias = decodeKs(patch.entry("story.ks").read());
+  assert.equal(alias.encoding,"utf-16le");
+  assert.equal(alias.text,"你好\n");
+  assert.ok(patch.entry(names[0]));
+  assert.ok(!patch.entry("shared.ks"));
+  assert.ok(!patch.entry("ui.ks"));
+  assert.equal(installPatch(project,dict).changed,false);
+});

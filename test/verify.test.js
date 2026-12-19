@@ -361,3 +361,9 @@ test("plainText: keeps inline markup, drops escape codes", () => {
   assert.equal(plainText(String.raw`\C[2]abc\C[0]`), "abc");
   assert.equal(plainText(undefined), "");
 });
+
+test("verify: only the exact saved layout spacer counts as complete", () => {
+  const result = verifyDictionary(dictionary({ "　":{text:"　"}, "台詞":{text:"　"}, " ":{text:""} }));
+  assert.equal(result.translated, 1);
+  assert.equal(result.pending, 2);
+});

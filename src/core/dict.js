@@ -60,14 +60,14 @@ function defineEntry(map, key, value) {
  * @param {string} text
  */
 export function addEntry(dict, key, text) {
-  defineEntry(dict.entries, key, { text, contexts: [] });
+  defineEntry(dict.entries, key, { text, contexts: [], seeded: true });
 }
 
 export const DICT_DIR = "yakusha";
 export const DICT_FILE = "dictionary.json";
 
 /**
- * @typedef {{ text: string, contexts: string[], engine?: string, locator?: string[], error?: string, review?: string }} Entry
+ * @typedef {{ text: string, contexts: string[], seeded?: boolean, engine?: string, locator?: string[], error?: string, review?: string }} Entry
  * @typedef {{ format: string, game: string|null, updatedAt: string, entries: Record<string, Entry> }} Dictionary
  */
 
@@ -110,6 +110,7 @@ export function loadDictionary(file) {
       // Optional provenance (0.17). Malformed values are dropped rather than
       // failing the whole dictionary: they never change what is translated.
       if (typeof value.engine === "string" && value.engine.length > 0) entry.engine = value.engine;
+      if (value.seeded === true) entry.seeded = true;
       if (Array.isArray(value.locator)) {
         const locator = value.locator.filter((item) => typeof item === "string" && item.length > 0);
         if (locator.length > 0) entry.locator = locator;
@@ -180,6 +181,7 @@ export function recordExtracted(entries, source, engine) {
     defineEntry(entries, source.text, entry);
     return true;
   }
+  delete before.seeded;
   for (const context of source.contexts) {
     if (!before.contexts.includes(context)) before.contexts.push(context);
   }
@@ -213,7 +215,7 @@ export function mergeExtracted(entries, extracted, engine, options = {}) {
     if (recordExtracted(entries, entry, engine)) added += 1;
   }
   const current = new Set(found.map((entry) => entry.text));
-  const stale = Object.keys(entries).filter((key) => !current.has(key));
+  const stale = Object.keys(entries).filter((key) => !current.has(key) && !entries[key].seeded);
   let pruned = 0;
   if (options.prune === true) {
     for (const key of stale) {

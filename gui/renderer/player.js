@@ -43,8 +43,8 @@ window.playerView = (() => {
     if (reset || !simple) expandService(!simple);
     setText("setup-tip", label(deepseek ? "deepseek" : "setup"));
   }
-  function setService(envelope) {
-    serviceTip(true);
+  function setService(envelope, reset = true) {
+    serviceTip(reset);
     const values = envelope.values || {};
     service = Object.fromEntries(["provider", "baseUrl", "model", "apiFormat"].map(k => [k, configEntry(values[k])]));
     render();
@@ -113,6 +113,10 @@ window.playerView = (() => {
         provider: service.provider, model: service.model, "api-format": service.apiFormat || "chat-completions",
         "base-url": service.baseUrl || "https://api.openai.com/v1",
       });
+      const retrySize = record().retrySize;
+      if (record().retry && [16, 6].includes(retrySize) && document.body.dataset.page === "overview") {
+        flags["batch-size"] = retrySize;
+      }
       const dict = await window.yakusha.loadDictionary(currentDir);
       if (!dict?.entries) {
         showToast({ title: label("prepare"), detail: dict?.error?.message || label("failed"), kind: "warning" });
@@ -124,7 +128,7 @@ window.playerView = (() => {
       const lengths = pending.map(e => e.key.length * ratio).sort((a,b) => b-a);
       const approved = await ask(label("confirm"), label("send", {
         count: pending.length, endpoint: service.baseUrl || "https://api.openai.com/v1", model: service.model,
-      }) + ($("key-use").checked ? "\n" + label("credential") : ""), label("start"), lengths);
+      }) + (flags["batch-size"] ? "\n" + label("smallRetry", {count:flags["batch-size"]}) : "") + ($("key-use").checked ? "\n" + label("credential") : ""), label("start"), lengths);
       if (approved) {
         $("key-use").checked = $("confirm-key").checked;
         if ($("entry-limit").value) flags.limit = Number($("entry-limit").value);
@@ -362,6 +366,7 @@ window.playerView = (() => {
     $("play-compare").hidden = !ui.readable || !(ui.translatedCount > 0);
     $("play-restore").hidden = !ui.installed && !ui.repair;
     for (const el of $("game-controls").querySelectorAll("button, select")) el.disabled = busy();
+    $("vx-menu").hidden = !(ui.engine === "rgss" && String(ui.engineVersion) === "2" && sourceLang() === "ja" && ui.extracted);
     setText("play-service", serviceName());
     serviceTip();
     setText("cancel", label("pause"));
@@ -459,7 +464,7 @@ window.playerView = (() => {
     const home = guided;
     let next;
     try {
-      if (!result?.ok) {
+      if (!result?.ok && result?.stopReason !== "E_BALANCE") {
         if (command === "launch") {
           const names = result?.error?.details?.candidates;
           if (Array.isArray(names)) ui.launchers = names;
@@ -485,18 +490,22 @@ window.playerView = (() => {
           updateTask();
           updateHealth();
         }
+        if (command === "import" && ui.installed) patch({ dirty:true });
         if (command === "extract" && !ui.total) note = label("noText");
         if (command === "extract" && result.added) {
           note = label("added", {count:result.added});
           if (ui.installed) patch({ dirty:true });
         }
         if (command === "translate") {
-          const retry = !result.cancelled && ui.pending && (result.rejected || result.failedBatches);
-          patch({ retry: Boolean(retry) });
+          const retry = !result.stopReason && !result.cancelled && ui.pending && (result.rejected || result.failedBatches);
+          const retrySize = retry ? (record().retrySize ? 6 : 16) : 0;
+          patch({ retry: Boolean(retry), retrySize });
+          if (ui.installed && (result.translated || result.seeded || result.overwritten)) patch({ dirty:true });
           if (retry) note = label("failedCount", { count:result.rejected || ui.pending });
-          if (result.cancelled) note = label("paused");
+          if (result.stopReason === "E_BALANCE") note = label("balanceSaved");
+          else if (result.cancelled) note = label("paused");
         }
-        if (home && ui.translated && !result.cancelled && !ui.pending && (!ui.installed || record().dirty)) next = verify;
+        if (home && ui.translated && !result.stopReason && !result.cancelled && !ui.pending && (!ui.installed || record().dirty)) next = verify;
       }
       if (command === "launch") {
         lastLaunch = {root:currentDir, time:Date.now()};
@@ -544,7 +553,7 @@ window.playerView = (() => {
         ...service, useStoredKey:$("key-use").checked, engine:ui.engine, lang:sourceLang(), entry:{key:source},
       });
       if (source !== dictSelectedKey || currentDir !== root || draft !== $("dict-text").value) return;
-      if (!reply.ok) throw new Error(reply.error?.message || label("failed"));
+      if (!reply.ok) throw new Error(reply.error?.code === "E_BALANCE" ? label("balance") : reply.error?.message || label("failed"));
       $("dict-text").value = reply.reply;
       $("dict-text").focus();
     } catch (error) {
@@ -560,6 +569,16 @@ window.playerView = (() => {
     $("glossary-source").value = source;
     $("glossary-target").value = target;
     $("glossary-add").focus();
+  };
+  $("vx-menu").onclick = async () => {
+    const root = currentDir;
+    if (!root || busy()) return;
+    if (glossaryState.loadedFor !== root) await loadGlossaryFromProject();
+    if (root !== currentDir || busy() || glossaryState.loadedFor !== root) return;
+    showPage("settings");
+    showSettingsTab("glossary");
+    addVxMenuTerms();
+    $("glossary-apply").focus();
   };
   $("play-service").onclick = setup;
   $("play-check").onclick = prepare;
@@ -614,8 +633,10 @@ window.playerView = (() => {
     });
   }
   render();
-  window.yakusha.run("config", ["list"], {}, 0, false).then(result => {
-    if (result?.ok && result.values) applyConfig(result);
+  const ready = window.yakusha.run("config", ["list"], {}, 0, false).then(result => {
+    if (!result?.ok || !result.values) return;
+    if (configStateKey === "settings.status.draft") setService(result, false);
+    else applyConfig(result);
   }).catch(() => {});
-  return { render, busy, start, finish, progress, confirm, setService, edited, saved, chooseLauncher };
+  return { ready, render, busy, start, finish, progress, confirm, setService, edited, saved, chooseLauncher };
 })();

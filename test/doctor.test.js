@@ -168,3 +168,10 @@ test("diagnose reports a damaged plugins.js instead of throwing", () => {
   assert.equal(result.install.entryPresent, false);
   assert.equal(Object.hasOwn(levels(result), "backup"), false);
 });
+
+test("doctor excludes seeded script labels from stale extracted text", () => {
+  const project = openProject(sandbox());
+  const dictionary = dictionaryFor(project);
+  dictionary.entries["ニューゲーム"] = {text:"新游戏",contexts:[],seeded:true};
+  assert.equal(diagnose(project, {dictionary}).sync.stale, 0);
+});

@@ -221,6 +221,10 @@ export function verifyDictionary(dictionary, options = {}) {
       // untranslatable (a lone full width space, a line of pure punctuation).
       report("rejected", "warn", key, target, String(entry.error));
     }
+    if (target.length && target === key && !key.trim()) {
+      translated += 1;
+      continue;
+    }
     if (target.trim().length === 0) {
       pending += 1;
       // An empty target is a pending entry, not a defect: the runtime plugin

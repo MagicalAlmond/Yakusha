@@ -169,11 +169,12 @@ function archiveRank(name) {
  * @param {{ archives: string[], root: string, dataDir: string }} project
  * @param {string|null} skipArchive our own installed archive, which must not
  *   be used as source (its lines are already translated)
- * @returns {{ files: Map<string, {archiveName: string, archivePath: string}>, undecodable: string[] }}
+ * @returns {{ files: Map<string, {archiveName: string, archivePath: string}>, undecodable: string[], scenarioPaths: Set<string> }}
  */
 function collectKsFiles(project, skipArchive) {
   const files = new Map();
   const undecodable = [];
+  const scenarioPaths = new Set();
   const ordered = [...project.archives].sort((a, b) => {
     const left = archiveRank(path.basename(a));
     const right = archiveRank(path.basename(b));
@@ -191,6 +192,17 @@ function collectKsFiles(project, skipArchive) {
       continue;
     }
     for (const entry of archive.entries) {
+      // Some KAG games register a scenario directory but mount patches at
+      // the archive root. Only recognise literal declarations, never run TJS.
+      if (/(?:^|\/)initialize\.tjs$/i.test(entry.name)) {
+        try {
+          const {text} = decodeKs(entry.read());
+          for (const match of text.matchAll(/^\s*Storages\.addAutoPath\(\s*["']([\w/-]+\/)["']\s*\)/gm)) {
+            const dir = match[1].toLowerCase();
+            if (/(?:^|\/)scenario\/(?:adv\/)?$/.test(dir)) scenarioPaths.add(dir);
+          }
+        } catch { /* Without readable declarations keep the exact path only. */ }
+      }
       if (!entry.name.toLowerCase().endsWith(".ks")) continue;
       const previous = files.get(entry.name);
       if (!previous || archiveRank(archiveName) >= archiveRank(previous.archiveName)) {
@@ -198,7 +210,7 @@ function collectKsFiles(project, skipArchive) {
       }
     }
   }
-  return { files, undecodable };
+  return { files, undecodable, scenarioPaths };
 }
 
 /**
@@ -342,7 +354,7 @@ function chooseArchive(project, manifest) {
  */
 function buildPatchFiles(project, dict, skipArchive) {
   const pairs = krkrPairs(dict);
-  const { files: candidates, undecodable } = collectKsFiles(project, skipArchive);
+  const { files: candidates, undecodable, scenarioPaths } = collectKsFiles(project, skipArchive);
   /** @type {Map<string, Map<number, { source: string, target: string }>>} */
   const wanted = new Map();
   const unanchored = [];
@@ -407,6 +419,11 @@ function buildPatchFiles(project, dict, skipArchive) {
     }
   }
 
+  const basenameCounts = new Map();
+  for (const name of candidates.keys()) {
+    const basename = path.posix.basename(name).toLowerCase();
+    basenameCounts.set(basename, (basenameCounts.get(basename) || 0) + 1);
+  }
   const files = [];
   let entries = 0;
   for (const [name, byLine] of wanted) {
@@ -463,7 +480,15 @@ function buildPatchFiles(project, dict, skipArchive) {
         changed = true;
       }
     }
-    if (changed) files.push({ name, data: encodeKs(lines.join(eol), decoded.encoding) });
+    if (!changed) continue;
+    const text = lines.join(eol);
+    files.push({ name, data: encodeKs(text, decoded.encoding) });
+    const basename = path.posix.basename(name);
+    const dir = name.slice(0, -basename.length).toLowerCase();
+    // Do not shadow system scripts or ambiguous names in other directories.
+    if (!undecodable.length && scenarioPaths.has(dir) && basenameCounts.get(basename.toLowerCase()) === 1) {
+      files.push({ name:basename, data:encodeKs(text, "utf-16le") });
+    }
   }
 
   return { files, entries, skipped, undecodable };

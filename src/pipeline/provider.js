@@ -217,6 +217,10 @@ export function openaiProvider(options = {}) {
           redirect:"error",
           signal: controller.signal,
         });
+        if (response.status === 402) {
+          await response.body?.cancel().catch(() => {});
+          throw providerError("Insufficient provider balance (HTTP 402)", "E_BALANCE");
+        }
         const text = await response.text();
         if (!response.ok) {
           // The body can echo the whole request, Authorization header included,

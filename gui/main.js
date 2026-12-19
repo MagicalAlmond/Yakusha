@@ -423,6 +423,7 @@ function registerIpc() {
         const result = await translateDictionary(dictionary, {
           provider:instance, profile:adapter.profile, sourceLanguage:input.lang === "en" ? "en" : "ja",
         });
+        if (result.stopReason) return { ok:false, error:{ code:result.stopReason, message:"Insufficient provider balance (HTTP 402)" } };
         if (!entry.text) throw new Error(result.rejected[0]?.reason || "no suggestion");
         return { ok:true, reply:entry.text };
       }

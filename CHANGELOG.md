@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+- Stop dispatching translation batches on HTTP 402, save partial results and explain how to resume after topping up or changing providers.
+
+- Wait for startup configuration before accepting game scans. Reduce batch size on player-confirmed translation retries and preserve layout-only whitespace locally.
+- Add editable Japanese VX title menu suggestions. Preserve glossary-only script labels through dictionary pruning and mark installed translations for reapplication after edits.
+- Resolve KAG scenario overrides for registered search paths with unique script filenames. See the four real-game checks in [games.md](docs/games.md).
+
 - Choose and remember the executable for games with multiple launchers. Improve launch feedback, prevent rapid duplicate starts and keep the primary action legible on hover.
 - Strip the DeepSeek API key from the child environment when launching games.
 - Exercise the installed MZ plugin in a disposable Windows test host, including first launch and replay from the library.

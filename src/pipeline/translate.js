@@ -442,9 +442,10 @@ export function validateTranslation(source, target, options = {}) {
  * @param {PendingItem[]} batch
  * @param {TranslateOptions} options
  * @param {import("./glossary.js").GlossaryIndex} glossaryIndex
+ * @param {{ exhausted: boolean }} billing
  * @returns {Promise<{ accepted: Map<string,string>, rejected: Rejection[] }>}
  */
-async function runBatch(batch, options, glossaryIndex) {
+async function runBatch(batch, options, glossaryIndex, billing) {
   const provider = options.provider;
   const accepted = new Map();
   /** @type {Map<string,Rejection>} only the last verdict per key is kept */
@@ -455,6 +456,8 @@ async function runBatch(batch, options, glossaryIndex) {
   let pending = batch;
 
   for (let attempt = 0; attempt < maxAttempts && pending.length > 0; attempt += 1) {
+    // Keep accepted entries even if credit runs out on a validation retry.
+    if (billing.exhausted) break;
     const reply = await provider.complete({
       systemPrompt: systemPrompt({
         targetLang: options.targetLang,
@@ -464,7 +467,12 @@ async function runBatch(batch, options, glossaryIndex) {
       }),
       userPrompt: userPrompt(pending),
       signal: options.signal,
+    }).catch(error => {
+      if (error?.code !== "E_BALANCE") throw error;
+      billing.exhausted = true;
+      return null;
     });
+    if (billing.exhausted && reply === null) break;
     const parsed = parseReply(reply);
     const stillPending = [];
     for (let index = 0; index < pending.length; index += 1) {
@@ -497,7 +505,7 @@ async function runBatch(batch, options, glossaryIndex) {
  *
  * @param {import("../core/dict.js").Dictionary} dict
  * @param {TranslateOptions} options
- * @returns {Promise<{ total: number, translated: number, rejected: Rejection[], failed: number, rewrapped: number, cancelled: boolean }>}
+ * @returns {Promise<{ total: number, translated: number, rejected: Rejection[], failed: number, rewrapped: number, cancelled: boolean, stopReason?: string }>}
  */
 export async function translateDictionary(dict, options) {
   const provider = options.provider;
@@ -595,6 +603,15 @@ export async function translateDictionary(dict, options) {
   const remaining = [];
   let translated = 0;
   for (const item of items) {
+    // Some RPG Maker messages use an ideographic space as a layout spacer.
+    // Keep its exact bytes locally, even when retrying an old empty rejection.
+    if (item.key.length && !item.key.trim()) {
+      const entry = dict.entries[item.key];
+      entry.text = item.key;
+      delete entry.error;
+      translated += 1;
+      continue;
+    }
     const fixed = glossary[item.key];
     if (typeof fixed === "string" && fixed.length > 0) {
       if (validateTranslation(item.key, fixed, options).ok) {
@@ -622,13 +639,14 @@ export async function translateDictionary(dict, options) {
   };
   report();
 
+  const billing = { exhausted:false };
   const worker = async () => {
-    while (cursor < batches.length && !options.signal?.aborted) {
+    while (!billing.exhausted && cursor < batches.length && !options.signal?.aborted) {
       const index = cursor;
       cursor += 1;
       const batch = batches[index];
       try {
-        const result = await runBatch(batch, options, glossaryIndex);
+        const result = await runBatch(batch, options, glossaryIndex, billing);
         for (const [key, value] of result.accepted) {
           const entry = dict.entries[key];
           if (entry) {
@@ -664,6 +682,7 @@ export async function translateDictionary(dict, options) {
     rejected,
     failed,
     rewrapped,
+    ...(billing.exhausted ? { stopReason:"E_BALANCE" } : {}),
     cancelled: options.signal?.aborted === true,
   };
 }

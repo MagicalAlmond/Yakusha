@@ -204,7 +204,7 @@ function makeDom(options = {}) {
   vm.runInContext(fs.readFileSync(DELIVERY, "utf8"), context, { filename: "delivery.js" });
   vm.runInContext(fs.readFileSync(RECENT, "utf8"), context, { filename: "recent.js" });
   vm.runInContext(fs.readFileSync(RENDERER, "utf8"), context, { filename: "renderer.js" });
-  return { elements, actions, runCalls, envelopes, document, window, storage, docListeners, progressFns, warningFns, translatable };
+  return { context, elements, actions, runCalls, envelopes, document, window, storage, docListeners, progressFns, warningFns, translatable };
 }
 
 const flush = () => new Promise((resolve) => setImmediate(resolve));
@@ -1276,4 +1276,13 @@ test("connection test ignores repeated clicks and stale results after a model ch
   await request;
   assert.equal(el("config-test").disabled, false);
   assert.notEqual(el("settings-status-reply").textContent, "obsolete");
+});
+
+test("VX menu suggestions preserve existing choices until the player applies them", async () => {
+  const dom = makeDom();
+  const ctx = dom.context;
+  vm.runInContext('glossaryState.entries = [{source:"ニューゲーム",target:"启程"}]; addVxMenuTerms(); addVxMenuTerms()', ctx);
+  assert.equal(vm.runInContext("glossaryEntries().length", ctx), 3);
+  assert.equal(vm.runInContext("glossaryEntries()[0].target", ctx), "启程");
+  assert.equal(dom.elements.get("glossary-overwrite").checked, false);
 });

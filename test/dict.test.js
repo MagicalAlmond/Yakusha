@@ -9,7 +9,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { emptyDictionary, loadDictionary, mergeExtracted, note, recordExtracted, saveDictionary, translatedOnly } from "../src/core/dict.js";
+import { addEntry, emptyDictionary, loadDictionary, mergeExtracted, note, recordExtracted, saveDictionary, translatedOnly } from "../src/core/dict.js";
 
 const created = [];
 
@@ -155,4 +155,16 @@ test("mergeExtracted: prune drops the stale keys, including translated ones", ()
   assert.deepEqual(result, { added: 0, stale: 1, pruned: 1 });
   assert.equal(Object.hasOwn(entries, "gone"), false);
   assert.deepEqual(entries.kept, { text: "留", contexts: ["Map001.json:402"], engine: "mz" });
+});
+
+test("script labels survive a save, reload and prune until extraction sees them", () => {
+  const dict = emptyDictionary("test");
+  addEntry(dict, "ニューゲーム", "新游戏");
+  const file = tempFile({});
+  saveDictionary(file, dict);
+  const {entries} = loadDictionary(file);
+  assert.equal(mergeExtracted(entries, [], "rgss", {prune:true}).stale, 0);
+  assert.equal(entries["ニューゲーム"].text, "新游戏");
+  recordExtracted(entries, {text:"ニューゲーム",contexts:new Set(["DB"])}, "rgss");
+  assert.equal(mergeExtracted(entries, [], "rgss", {prune:true}).pruned, 1);
 });

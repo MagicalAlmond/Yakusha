@@ -137,11 +137,12 @@ export function diagnose(project, options = {}) {
       const extracted = extract(project.root);
       const current = new Set(extracted.entries.keys());
       const known = new Set(Object.keys(dictionary.entries || {}));
-      const stale = [...known].filter((key) => !current.has(key));
+      const stale = [...known].filter((key) => !current.has(key) && !dictionary.entries[key].seeded);
       const fresh = [...current].filter((key) => !known.has(key));
       sync = { stale: stale.length, new: fresh.length };
       if (stale.length === 0 && fresh.length === 0) {
-        add("sync", "ok", "every dictionary key still appears in " + sourceLabel);
+        const seeded = [...known].some(key => dictionary.entries[key].seeded);
+        add("sync", "ok", (seeded ? "every extracted dictionary key" : "every dictionary key") + " still appears in " + sourceLabel);
       } else {
         const parts = [];
         if (fresh.length) parts.push(fresh.length + " text" + (fresh.length === 1 ? "" : "s") + " not in the dictionary");

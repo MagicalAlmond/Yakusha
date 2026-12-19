@@ -907,6 +907,7 @@ async function commandTranslate(dir, flags, sink, onProgress, opts = {}) {
 
   dict.saveDictionary(file, data);
   const s = dictStats(data);
+  if (result.stopReason) sink.warn("Insufficient provider balance (HTTP 402). Progress saved. Top up and resume translation.");
   sink.out("provider  : " + provider.name);
   sink.out("translated: " + result.translated + "/" + result.total + " this run");
   if (overwritten > 0) sink.out("overwritten: " + overwritten + " existing translations replaced by --glossary");
@@ -921,7 +922,9 @@ async function commandTranslate(dir, flags, sink, onProgress, opts = {}) {
   }
   sink.out("elapsed   : " + ((Date.now() - started) / 1000).toFixed(1) + "s");
   return {
+    outcome: result.stopReason ? "findings" : "ok",
     payload: {
+      ...(result.stopReason ? { stopReason:result.stopReason } : {}),
       file,
       provider: providerLabel,
       elapsedMs: Date.now() - started,
