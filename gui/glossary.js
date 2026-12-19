@@ -14,6 +14,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
+import { validateGroups } from "../src/pipeline/characters.js";
 import { parseDelimitedRows } from "../src/cli/table.js";
 import { writeFileAtomic } from "../src/core/atomic.js";
 
@@ -87,8 +88,10 @@ export function readGlossary(projectRoot, file) {
       return fail("E_GLOSSARY", "glossary entry is not a string: " + source);
     }
     if (source.length === 0) continue;
-    entries.push({ source, target: targetText, ...(locked.has(source) ? {locked:true} : {}) });
+    const owner = raw.entries && raw.owners && Object.hasOwn(raw.owners, source) ? raw.owners[source] : null;
+    entries.push({ source, target: targetText, ...(locked.has(source) ? {locked:true} : {}), ...(typeof owner === "string" && owner ? {owner} : {}) });
   }
+  validateGroups(entries);
   entries.sort((a, b) => (a.source < b.source ? -1 : a.source > b.source ? 1 : 0));
   return { file: target, exists: true, entries, count: entries.length };
 }
@@ -106,6 +109,7 @@ export function readGlossary(projectRoot, file) {
 export function saveGlossary(projectRoot, entries, file) {
   const target = glossaryPath(projectRoot, file);
   const list = normalizeEntries(entries);
+  validateGroups(list);
   const map = {};
   for (const entry of list) {
     if (Object.hasOwn(map, entry.source)) return fail("E_USAGE", "duplicate glossary source: " + entry.source);
@@ -121,6 +125,7 @@ export function saveGlossary(projectRoot, entries, file) {
     game: null,
     generatedAt: new Date().toISOString(),
     entries: map,
+    ...(list.some(e => e.owner) ? { owners:Object.fromEntries(list.filter(e=>e.owner).map(e=>[e.source,e.owner])) } : {}),
     ...(list.some(e => e.locked) ? { locked:list.filter(e => e.locked).map(e => e.source) } : {}),
   };
   try {
@@ -146,7 +151,7 @@ export function normalizeEntries(entries) {
       if (typeof entry.target !== "string") {
         return fail("E_USAGE", "a glossary target must be a string");
       }
-      out.push({ source: entry.source, target: entry.target, ...(entry.locked === true ? {locked:true} : {}) });
+      out.push({ source: entry.source, target: entry.target, ...(typeof entry.owner === "string" && entry.owner ? {owner:entry.owner} : {}), ...(entry.locked === true ? {locked:true} : {}) });
     }
     return out;
   }

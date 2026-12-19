@@ -66,6 +66,7 @@ window.termEditor = (() => {
     $("terms-before").value = entry.target;
     $("terms-after").value = entry.target;
     $("terms-lock").checked = entry.locked ?? true;
+    $("terms-owner").value = entry.owner || "";
     changeMode("edit");
     $("terms-after").focus();
     $("terms-after").select();
@@ -90,6 +91,12 @@ window.termEditor = (() => {
         const button = el("button", "");
         button.append(el("small", label(row.category) + " · " + row.count), el("strong", row.source),
           el("span", row.target || "—"), el("small", label(row.locked ? "locked" : row.saved ? "saved" : "edit")));
+        const hint = hints[row.source];
+        if (hint && (hint.related.length || hint.variants.length)) {
+          button.append(el("small", label("relation") + " · " +
+            [...hint.related.map(x => x.source + (x.target ? " → " + x.target : "")),
+              ...hint.variants.map(x => x.word + " ×" + x.count)].join(" · ")));
+        }
         button.onclick = () => edit(row);
         list.append(button);
       } else {
@@ -160,7 +167,7 @@ window.termEditor = (() => {
   submit.onclick = async () => {
     if (mode === "edit") {
       input = {source:$("terms-source").value, before:$("terms-before").value.trim(),
-        after:$("terms-after").value.trim(), locked:$("terms-lock").checked};
+        after:$("terms-after").value.trim(), owner:$("terms-owner").value.trim(), locked:$("terms-lock").checked};
       preview = await call({action:"preview", ...input});
       if (!preview || !dialog.open) return;
       recommended();

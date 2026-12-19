@@ -11,6 +11,7 @@ import { verifyDictionary } from "../src/pipeline/verify.js";
 import { readGlossary, saveGlossary, glossaryPath } from "../gui/glossary.js";
 import { termTools, planRename } from "../gui/term-tools.js";
 import { runGuiCommand } from "../gui/handlers.js";
+import { characterHints, validateGroups } from "../src/pipeline/characters.js";
 
 const entry = (text, ...contexts) => ({text, contexts});
 const rename = {source:"リーナ", before:"莉娜", after:"丽娜", locked:true};
@@ -143,4 +144,20 @@ test("GUI loads saved terms on translate and verify without explicit flags", asy
   assert.equal(loadDictionary(dictionaryPath(root)).entries["リーナが来た"].text,"丽娜来了");
   const checked=await runGuiCommand("verify",[root]);
   assert.equal(checked.counts.term,2);
+});
+
+test("character hints separate honorific aliases and repeated Chinese variants", () => {
+  const entries = {
+    "アリス":entry("爱丽丝","Actors.json#/1/name"),
+    "アリスちゃんが来た":entry("爱丽丝来了"),
+    "アリス様に会う":entry("爱丽丝大人"),
+    "アリスは笑った":entry("艾丽丝笑了"),
+    "アリスと話す":entry("艾丽丝说话"),
+    "別の人":entry("艾丽丝的朋友"),
+  };
+  const candidates=[{source:"アリス",category:"person",target:"爱丽丝",count:5}];
+  const hints=characterHints(entries,candidates,[]);
+  assert.equal(hints["アリス"].related[0].source,"アリスちゃん");
+  assert.ok(hints["アリス"].variants.some(v=>v.word==="艾丽丝"));
+  assert.throws(()=>validateGroups([{source:"アリスちゃん",target:"",owner:"アリス"},{source:"アリスちゃん",target:"",owner:"別人"}]),/conflict/);
 });

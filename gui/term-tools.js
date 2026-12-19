@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { gzipSync, gunzipSync } from "node:zlib";
 import { dictionaryPath, loadDictionary, saveDictionary } from "../src/core/dict.js";
 import { writeFileAtomic } from "../src/core/atomic.js";
+import { characterHints } from "../src/pipeline/characters.js";
 import { plainName, sourceTerms } from "../src/pipeline/lexicon.js";
 import { readGlossary, saveGlossary, glossaryPath } from "./glossary.js";
 
@@ -59,8 +60,9 @@ export function termTools(root, request) {
   const { action } = request;
   const file = dictionaryPath(root);
   if (action === "scan") {
-    const terms = sourceTerms(loadDictionary(file).entries);
-    return { terms, undo:history.has(file) };
+    const data = loadDictionary(file), terms = sourceTerms(data.entries);
+    const glossary = readGlossary(root).entries;
+    return { terms, hints:characterHints(data.entries, terms, glossary), undo:history.has(file) };
   }
   const state = snapshot(root);
   if (action === "undo") {
@@ -84,7 +86,7 @@ export function termTools(root, request) {
   const selected = new Set(request.keys);
   const changes = plan.rows.filter(row => selected.has(row.key));
   if (changes.length !== selected.size) throw new Error("stale");
-  const term = {source, target:after, locked:locked === true};
+  const term = {source, target:after, locked:locked === true, ...(request.owner ? {owner:request.owner} : {})};
   if (index < 0) terms.push(term);
   else terms[index] = term;
   for (const row of changes) {

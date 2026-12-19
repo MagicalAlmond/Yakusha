@@ -16,6 +16,10 @@ var YAKUSHA_I18N = (function () {
       "terms.scan": "Scan source",
       "terms.edit": "Edit",
       "terms.undo": "Undo last edit",
+      "terms.owner": "Canonical character source (optional)",
+      "terms.alias": "Alias",
+      "terms.variant": "Possible spelling",
+      "terms.relation": "Related names",
       "terms.lock": "Protect from import and mining",
       "terms.intro": "Counts show distinct source lines. Database names are translated first. Frequent words need review.",
       "terms.count": "{count} candidates",
@@ -664,6 +668,11 @@ var YAKUSHA_I18N = (function () {
       "drop.strong": "to scan it",
     },
     zh: {
+      "terms.owner": "所属角色原文（可选）",
+      "terms.alias": "别名",
+      "terms.variant": "可能的译名变体",
+      "terms.relation": "关联名称",
+
       "problem.term": "术语不一致",
       "terms.open": "人名与术语",
       "terms.scan": "扫描原文",
