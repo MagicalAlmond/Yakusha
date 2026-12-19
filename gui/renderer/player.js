@@ -154,6 +154,47 @@ window.playerView = (() => {
     return el;
   }
 
+  let lastLaunch = null;
+  function preferredLauncher() {
+    const name = record().launcher;
+    return ui.launchers?.includes(name) ? name : "";
+  }
+  async function chooseLauncher(force = false) {
+    if (busy()) return null;
+    const names = ui.launchers || [];
+    if (!force && lastLaunch?.root === currentDir && Date.now() - lastLaunch.time < 1500) return null;
+    if (!names.length) return "";
+    // A removed preferred executable can leave just an installer or a settings tool.
+    if (names.length === 1 && !record().launcher && !/^(?:unins|uninstall|setup|install|settings|config)/i.test(names[0])) return names[0];
+    if (!force && preferredLauncher()) return preferredLauncher();
+    const dialog = $("launch-choice");
+    const list = $("launch-options");
+    list.replaceChildren();
+    let selected = null;
+    for (const name of names) {
+      const option = button(name, () => { selected = name; dialog.close(); });
+      option.className = name === preferredLauncher() ? "btn primary" : "btn";
+      list.appendChild(option);
+    }
+    choosing = true;
+    try {
+      await new Promise(resolve => {
+        dialog.onclose = resolve;
+        dialog.showModal();
+      });
+      if (selected) {
+        patch({launcher:selected});
+        note = "";
+      }
+      return selected;
+    } finally {
+      choosing = false;
+      render();
+    }
+  }
+  $("launch-cancel").onclick = () => $("launch-choice").close();
+  $("choose-launcher").onclick = () => chooseLauncher(true);
+
   function tile(entry) {
     const state = record(entry.root);
     const article = document.createElement("article");
@@ -303,9 +344,12 @@ window.playerView = (() => {
     setText("project-state", active ? commandLabel(active) : has ? [ui.engine.toUpperCase(), ready ? label("ready") : progress].join("  ·  ") : label("empty"));
     const hint = !ui.readable ? label("damaged") : ui.repair ? label("repair") : ui.verified ? label("ok") : verifyState?.errors ? label("blocked") : progress;
     setText("player-hint", note || (!has ? label("drop") : ready ? progress : [issues, hint === progress ? serviceName() : hint].filter(Boolean).join(" · ")));
-    $("play-action").disabled = busy();
+    $("play-action").disabled = busy() || (ready && lastLaunch?.root === currentDir && Date.now() - lastLaunch.time < 1500);
     $("play-action").onclick = handler;
-    setText("play-action", active ? label("working") : label(action));
+    setText("play-action", active === "launch" ? label("launching") : active ? label("working") : label(action));
+    $("choose-launcher").hidden = !ui.capabilities?.launch || !ui.launchers?.length ||
+      (ui.launchers.length === 1 && !record().launcher);
+    setText("choose-launcher", preferredLauncher() ? label("exeName", {name:preferredLauncher()}) : label("setExe"));
     const more = $("play-more");
     more.hidden = !has;
     const original = ui.engine === "rgss" && ui.installed && ui.capabilities?.launch;
@@ -416,7 +460,11 @@ window.playerView = (() => {
     let next;
     try {
       if (!result?.ok) {
-        note = result?.error?.message || label("failed");
+        if (command === "launch") {
+          const names = result?.error?.details?.candidates;
+          if (Array.isArray(names)) ui.launchers = names;
+          note = label(Array.isArray(names) && !names.length ? "noExe" : "launchFailed");
+        } else note = result?.error?.message || label("failed");
         return;
       }
       if (command === "scan") {
@@ -450,7 +498,17 @@ window.playerView = (() => {
         }
         if (home && ui.translated && !result.cancelled && !ui.pending && (!ui.installed || record().dirty)) next = verify;
       }
-      if (command === "launch") patch({ played: Date.now() });
+      if (command === "launch") {
+        lastLaunch = {root:currentDir, time:Date.now()};
+        patch({ played: lastLaunch.time });
+        note = label("launched", {name:baseName(result.exe || currentDir)});
+        const launched = lastLaunch;
+        setTimeout(() => {
+          if (lastLaunch === launched && currentDir === launched.root && !busy()) {
+            $("play-action").disabled = false;
+          }
+        }, 1500);
+      }
       if (command === "translate") pricePerMillion = 0;
       if (command === "install" || command === "uninstall") {
         ui.repair = false;
@@ -559,5 +617,5 @@ window.playerView = (() => {
   window.yakusha.run("config", ["list"], {}, 0, false).then(result => {
     if (result?.ok && result.values) applyConfig(result);
   }).catch(() => {});
-  return { render, busy, start, finish, progress, confirm, setService, edited, saved };
+  return { render, busy, start, finish, progress, confirm, setService, edited, saved, chooseLauncher };
 })();

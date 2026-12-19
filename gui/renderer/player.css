@@ -31,7 +31,7 @@ body[data-page="overview"] .workspace { padding: 28px clamp(24px,5vw,90px) 44px;
 .signal { width:8px; height:8px; border-radius:50%; background:#8be0bf; box-shadow:0 0 0 4px #8be0bf20; }
 .hero-actions { margin-top:24px; }
 .game-hero .btn.primary { background:#ffb26e; color:#342112; box-shadow:none; font-size:15px; padding:0 24px; min-height:46px; }
-.game-hero .btn.primary:hover { background:#ffc48c; }
+.game-hero .btn.primary:hover:not(:disabled) { background:#ffc48c; color:#342112; }
 .game-hero .btn.ghost { color:white; background:#072d3980; border-color:#ffffff60; min-height:44px; }
 #welcome,#game-list { margin-top:32px; }
 #welcome ol { padding:0; display:grid; grid-template-columns:repeat(3,1fr); list-style:none; counter-reset:guide; gap:30px; }
@@ -159,3 +159,11 @@ body[data-theme=dark] input::placeholder, body[data-theme=dark] textarea::placeh
 #compare p { white-space:pre-wrap; overflow-wrap:anywhere; font-size:17px; line-height:1.7; margin:0; user-select:text; }
 #compare-source { padding-bottom:16px; margin-bottom:16px !important; border-bottom:1px solid var(--line); }
 #compare-count { font-size:13px; font-variant-numeric:tabular-nums; color:var(--muted); }
+
+#launch-choice { color:var(--ink); background:var(--surface); border:0; border-radius:18px; width:min(480px,90vw); padding:24px; }
+#launch-choice::backdrop { background:#061f2c88; }
+#launch-choice h2 { margin:0; font-size:20px; }
+#launch-choice p { color:var(--muted); font-size:14px; line-height:1.65; }
+#launch-options { max-height:45vh; overflow:auto; margin:14px 0; }
+#launch-options button { display:block; width:100%; text-align:left; white-space:normal; overflow-wrap:anywhere; margin:6px 0; }
+#choose-launcher { max-width:240px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }

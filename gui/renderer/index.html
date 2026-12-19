@@ -120,6 +120,7 @@
               <button id="play-compare" type="button" data-i18n="player.compare" hidden></button>
               <button id="play-check" type="button" data-i18n="player.check">Check for new text</button>
               <button id="play-restore" type="button" data-i18n="player.restore">Restore original</button>
+              <button id="choose-launcher" type="button" hidden></button>
               <button id="open-folder" type="button" data-i18n="player.folder"></button>
               <button id="play-import" type="button" data-i18n="player.import">Import translation</button>
             </div>
@@ -422,6 +423,12 @@
   <script src="i18n.js"></script>
   <script src="delivery.js"></script>
   <script src="recent.js"></script>
+  <dialog id="launch-choice" aria-labelledby="launch-heading">
+    <h2 id="launch-heading" data-i18n="player.chooseExe"></h2>
+    <p data-i18n="player.exeHelp"></p>
+    <div id="launch-options"></div>
+    <button class="btn" id="launch-cancel" type="button" data-i18n="quality.cancel"></button>
+  </dialog>
   <dialog id="compare" aria-labelledby="compare-title">
     <header><h2 id="compare-title" data-i18n="player.compare"></h2>
       <button class="btn ghost" id="compare-close" type="button" data-i18n="player.dismiss"></button></header>

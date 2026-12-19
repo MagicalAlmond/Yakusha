@@ -17,7 +17,7 @@ import path from "node:path";
 export const MAX_CANDIDATES = 20;
 
 /** Environment variables that must not reach the game process. */
-const PRIVATE_ENV = new Set(["yakusha_api_key", "openai_api_key"]);
+const PRIVATE_ENV = new Set(["yakusha_api_key", "openai_api_key", "deepseek_api_key"]);
 
 /**
  * @param {string} code

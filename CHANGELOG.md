@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+- Choose and remember the executable for games with multiple launchers. Improve launch feedback, prevent rapid duplicate starts and keep the primary action legible on hover.
+- Strip the DeepSeek API key from the child environment when launching games.
+- Exercise the installed MZ plugin in a disposable Windows test host, including first launch and replay from the library.
+
 - Simplify DeepSeek setup and show unsaved changes and connection results beside the controls.
 - Compare saved translations from My games with keyboard navigation and jump to the matching dictionary entry without overwriting a draft.
 

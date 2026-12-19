@@ -403,7 +403,11 @@ test("gui-main: gui:project-state reads the dictionary and native state", async 
       path.join(tmp, "yakusha", "dictionary.json"),
       JSON.stringify({ format: "yakusha/1", entries: { k1: { text: "v1" }, k2: { text: "" } } }, null, 2) + "\n",
     );
+    fs.writeFileSync(path.join(tmp, "Settings.exe"), "");
+    fs.writeFileSync(path.join(tmp, "Game.exe"), "");
+    fs.mkdirSync(path.join(tmp, "Folder.exe"));
     const state = await stub.ipcMain.__invoke("gui:project-state", null, tmp, "mz");
+    assert.deepEqual(state.launchers, ["Game.exe", "Settings.exe"]);
     assert.equal(state.ok, true);
     assert.equal(state.dictionary.total, 2);
     assert.equal(state.dictionary.translated, 1);

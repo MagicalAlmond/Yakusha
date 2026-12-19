@@ -268,6 +268,8 @@ test("launch: the child environment never carries translation keys", () => {
     yakusha_api_key: "b",
     OPENAI_API_KEY: "c",
     OpenAI_Api_Key: "d",
+    DEEPSEEK_API_KEY: "e",
+    DeepSeek_Api_Key: "f",
   });
   assert.deepEqual(env, { PATH: "C:\\Windows", KEEP: "1" });
 });

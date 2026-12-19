@@ -44,6 +44,7 @@ import { getAdapter } from "../src/engines/registry.js";
 import { projectState } from "./project-state.js";
 import { resolveProfileDir } from "./profile.js";
 import { readWindowState, WINDOW_STATE_FILE, writeWindowState } from "./window-state.js";
+import { listExecutables, launchDirectory } from "../src/engines/launch.js";
 import { configFilePath } from "../src/cli/config.js";
 import { createProvider, listModels, isDeepSeekEndpoint } from "../src/pipeline/provider.js";
 
@@ -265,15 +266,17 @@ function registerIpc() {
   ipcMain.handle("gui:project-state", async (_event, root, engine) => {
     try {
       const state = projectState(String(root || ""), typeof engine === "string" ? engine : undefined);
-      if (state.ok && root && app.getFileIcon) {
+      if (state.ok && root) {
         try {
-          const games = fs.readdirSync(root, { withFileTypes:true }).filter(f => f.isFile() && /[.]exe$/i.test(f.name));
-          const exe = games.find(f => /^game[.]exe$/i.test(f.name)) || (games.length === 1 ? games[0] : null);
-          if (exe) {
-            const icon = await app.getFileIcon(path.join(root, exe.name), { size:"large" });
+          const folder = launchDirectory({ root });
+          const games = listExecutables(folder);
+          state.launchers = games;
+          const exe = games.find(name => /^game[.]exe$/i.test(name)) || (games.length === 1 ? games[0] : null);
+          if (exe && app.getFileIcon) {
+            const icon = await app.getFileIcon(path.join(folder, exe), { size:"large" });
             if (!icon.isEmpty()) state.icon = icon.toDataURL();
           }
-        } catch { /* artwork is optional */ }
+        } catch { /* The launch command reports inaccessible directories. */ }
       }
       return state;
     } catch (error) {

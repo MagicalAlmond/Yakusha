@@ -56,6 +56,7 @@ function parseArgs(argv) {
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
     if (arg === "--only") options.only = argv[++index];
+    else if (arg === "--playthrough") options.playthrough = true;
     else if (arg === "--deepseek-test") options.deepseek = true;
     else if (arg === "--navigation") options.navigation = true;
     else if (arg === "--player-only") options.playerOnly = true;
@@ -649,6 +650,165 @@ async function checkDeepSeek(cdp, root, shots, timeout) {
   return { model:"deepseek-flash", reply:probe.reply, roundTrip:probe.roundTrip, translations, verified:true };
 }
 
+// A disposable Windows host exercises the installed plugin's MZ onXhrLoad hook.
+// No commercial engine files or player data are needed.
+function preparePlayableMZ(root) {
+  if (process.platform !== "win32") throw new Error("--playthrough requires Windows");
+  // Only this isolated test host uses the same Electron test flags as the GUI harness.
+  const source = path.join(root,"Launcher.cs");
+  fs.writeFileSync(source, `
+    using System.Diagnostics;
+    class Launcher {
+      static void Main() {
+        Process.Start(@"${ELECTRON.replaceAll('"','""')}", "--no-sandbox --disable-gpu resources/app");
+      }
+    }
+  `);
+  const compiler = path.join(process.env.SystemRoot,"Microsoft.NET","Framework64","v4.0.30319","csc.exe");
+  execFileSync(compiler,["/nologo","/target:winexe","/out:"+path.join(root,"Game.exe"),source],{windowsHide:true});
+  fs.writeFileSync(path.join(root, "Settings.exe"), "non-executable test candidate");
+  const app = path.join(root, "resources", "app");
+  fs.mkdirSync(app, {recursive:true});
+  fs.writeFileSync(path.join(app, "package.json"), JSON.stringify({name:"yakusha-test-game", main:"main.js"}));
+  fs.writeFileSync(path.join(app, "main.js"), `
+    const {app,BrowserWindow} = require("electron");
+    const fs = require("fs"), path = require("path");
+    const root = path.resolve(__dirname,"../..");
+    app.setPath("userData", path.join(root,"profile"));
+    setTimeout(() => app.exit(1), 12000);
+    app.whenReady().then(async () => {
+      const win = new BrowserWindow({width:760,height:440,autoHideMenuBar:true});
+      await win.loadFile(path.join(root,"index.html"));
+      const result = await win.webContents.executeJavaScript("window.result");
+      await new Promise(resolve => setTimeout(resolve,350));
+      fs.writeFileSync(path.join(root,"game.png"),(await win.webContents.capturePage()).toPNG());
+      fs.writeFileSync(path.join(root,"result.json"),JSON.stringify(result));
+      app.quit();
+    });
+  `);
+  fs.writeFileSync(path.join(root,"index.html"), `
+    <!doctype html><meta charset="utf-8"><title>Yakusha · MZ test</title>
+    <style>body{background:#123449;color:#fff;font:24px system-ui;margin:9%}h2{color:#ffcc84}
+    p{padding:24px;border:2px solid #89b4b8;border-radius:16px;background:#0b2536}</style>
+    <h2></h2><p></p>
+    <script src="js/plugins.js"></script>
+    <script>
+      const DataManager = {onXhrLoad(xhr,name){ window[name] = JSON.parse(xhr.responseText); }};
+      window.result = (async () => {
+        const plugin = $plugins.find(p => p.name === "YAKUSHA_Translator" && p.status);
+        if (plugin) await new Promise((resolve,reject) => {
+          const script = document.createElement("script");
+          script.src = "js/plugins/" + plugin.name + ".js";
+          script.onload = resolve; script.onerror = reject; document.head.append(script);
+        });
+        for (const [name,src] of [["$dataActors","Actors.json"],["$dataMap","Map001.json"]]) {
+          const xhr = new XMLHttpRequest();
+          xhr.open("GET","data/"+src,false); xhr.send();
+          DataManager.onXhrLoad(xhr,name,src,"data/"+src);
+        }
+        const actor = $dataActors[1].name;
+        const line = $dataMap.events[1].pages[0].list.find(c=>c.code===401).parameters[0].split(String.fromCharCode(92))[0];
+        document.querySelector("h2").textContent = actor;
+        document.querySelector("p").textContent = line;
+        return {actor,line,stats:window.__YAKUSHA?.stats()};
+      })();
+    </script>
+  `);
+}
+
+async function checkPlaythrough(cdp, root, shots, timeout) {
+  preparePlayableMZ(root);
+  const wait = (expr, name) => waitFor(cdp, expr, timeout, name);
+  const click = selector => clickSelector(cdp,selector);
+  const translate = text => text.replace("アリア","艾莉娅").replace("旅の途中で古い橋に差し掛かった…","旅途中，我们来到了一座古桥前……");
+  const server = http.createServer(async (req,res) => {
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    const prompt = JSON.parse(body).messages.at(-1).content;
+    const items = prompt.startsWith("{") ? JSON.parse(prompt).items : null;
+    const content = items ? { translations:items.map(({i,text}) => ({i,t:translate(text) === text ? "译:"+text : translate(text)})) }
+      : {translation:"今天天气真好。"};
+    res.end(JSON.stringify({choices:[{message:{content:JSON.stringify(content)}}]}));
+  });
+  await new Promise(resolve => server.listen(0,"127.0.0.1",resolve));
+  const gameResult = path.join(root,"result.json");
+  async function checkWindow(name) {
+    const deadline = Date.now()+timeout;
+    while (!fs.existsSync(gameResult) && Date.now()<deadline) await sleep(100);
+    if (!fs.existsSync(gameResult)) throw new Error("No game window report: " + name);
+    const result = JSON.parse(fs.readFileSync(gameResult,"utf8"));
+    if (result.actor !== "艾莉娅" || result.line !== "旅途中，我们来到了一座古桥前……" ||
+        !result.stats?.hookInstalled || result.stats.translated < 2) throw new Error(JSON.stringify(result));
+    fs.copyFileSync(path.join(root,"game.png"),path.join(shots,name+".png"));
+    fs.unlinkSync(gameResult);
+    await cdp.send("Page.bringToFront");
+    return result;
+  }
+  try {
+    await setLanguage(cdp,"zh",timeout);
+    for (const type of ["dragEnter","dragOver","drop"]) {
+      await cdp.send("Input.dispatchDragEvent",{type,x:430,y:300,data:{items:[],files:[root],dragOperationsMask:1}});
+    }
+    await wait('ui.extracted && !playerView.busy()', "add game via drop");
+    await click("#play-action");
+    await wait('$("setup-choice").open', "choose service");
+    await click('#setup-choice button[value=local]');
+    await wait('!$("settings-service").hidden && document.body.dataset.page==="settings"', "local setup");
+    await cdp.evaluate('$("config-base-url").value="http://127.0.0.1:'+server.address().port+'/v1"; $("config-model").value="local-test"');
+    await click("#config-test");
+    await wait('$("probe-feedback").textContent.includes("今天天气")', "probe");
+    await click("#config-save");
+    await wait('!$("setup-back").hidden', "saved");
+    await click("#setup-back");
+    for (const action of ["start","apply"]) {
+      await wait('!playerView.busy() && $("play-action").dataset.action === "'+action+'"',action);
+      await click("#play-action");
+      await wait('$("player-confirm").open',"confirm "+action);
+      await click("#confirm-yes");
+    }
+    await wait('ui.installed && !playerView.busy()', "applied");
+    await click("#play-action");
+    await wait('$("launch-choice").open',"choose executable");
+    await capture(cdp,path.join(shots,"launch-choice.png"));
+    await click("#launch-cancel");
+    await wait('!playerView.busy() && !$("launch-choice").open',"cancel launch");
+    await click("#play-action");
+    await wait('$("launch-choice").open',"reopen launcher");
+    await wait('$("launch-options").firstElementChild.textContent === "Game.exe"', "expected game executable");
+    await click("#launch-options button");
+    await wait('!playerView.busy() && $("play-action").disabled', "prevent double launch");
+    const first = await checkWindow("first-launch");
+    await wait('$("player-hint").textContent.includes("Game.exe")',"launch feedback");
+    await cdp.send("Page.reload");
+    await wait('document.readyState==="complete" && !!document.querySelector(".game-open")', "library restored");
+    await click(".game-open");
+    await wait('!playerView.busy() && $("play-action").dataset.action==="play"', "ready to replay");
+    const mouse = await cdp.evaluate('(() => { const r = $("play-action").getBoundingClientRect(); return {x:r.x+r.width/2,y:r.y+r.height/2}; })()');
+    await cdp.send("Input.dispatchMouseEvent",{type:"mouseMoved",...mouse});
+    await wait('$("play-action").matches(":hover") && getComputedStyle($("play-action")).color === "rgb(52, 33, 18)"', "readable launch button");
+    await capture(cdp,path.join(shots,"replay.png"));
+    await click("#play-action");
+    const second = await checkWindow("replay-window");
+    await wait('!$("play-action").disabled', "launch available again");
+    await click("#choose-launcher");
+    await wait('$("launch-choice").open', "change launcher");
+    await click("#launch-cancel");
+    await wait('!playerView.busy() && $("choose-launcher").textContent.includes("Game.exe")', "selection preserved");
+    // Simulate a game update removing the chosen launcher. The remaining
+    // settings tool must never be started automatically.
+    const game = path.join(root, "Game.exe");
+    fs.renameSync(game, game + ".offline");
+    try {
+      await click(".game-open");
+      await wait('!playerView.busy() && ui.launchers.length === 1 && $("play-action").dataset.action === "play"', "removed launcher detected");
+      await click("#play-action");
+      await wait('$("launch-choice").open && $("launch-options").textContent === "Settings.exe"', "no fallback to settings tool");
+      await click("#launch-cancel");
+    } finally { fs.renameSync(game + ".offline",game); }
+    return { first, second, missingLauncherPrompt:true };
+  } finally { server.close(); }
+}
+
 async function checkPlayer(cdp, root, shots, timeout) {
   let calls = 0, wrongKey = false;
   const server = http.createServer(async (req, res) => {
@@ -811,7 +971,7 @@ function killTree(child) {
 async function main() {
   const options = parseArgs(process.argv.slice(2));
   if (options.help) {
-    console.log("Usage: node tools/gui-acceptance.mjs [--deepseek-test (billable)] [--only mz,mv,renpy,rgss,krkr] [--quality-only] [--player-only] [--navigation] [--timeout ms] [--port n] [--exe path/to/Yakusha.exe]");
+    console.log("Usage: node tools/gui-acceptance.mjs [--playthrough] [--deepseek-test (billable)] [--only mz,mv,renpy,rgss,krkr] [--quality-only] [--player-only] [--navigation] [--timeout ms] [--port n] [--exe path/to/Yakusha.exe]");
     return;
   }
   const executable = options.exe ? path.resolve(options.exe) : ELECTRON;
@@ -819,7 +979,7 @@ async function main() {
     throw new Error(options.exe ? "portable executable is missing: " + executable : "Electron is not installed; run pnpm install first");
   }
   if (!options.exe && !fs.existsSync(path.join(NATIVE_ASSETS, "manifest.json"))) throw new Error("native/prebuilt/manifest.json is missing");
-  const chains = selectChains((options.deepseek || options.playerOnly || options.qualityOnly) ? "mz" : options.only);
+  const chains = selectChains((options.playthrough || options.deepseek || options.playerOnly || options.qualityOnly) ? "mz" : options.only);
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
   const artifactDir = path.join(ROOT, ".dsh-scratch", "gui-acceptance-" + stamp + "-" + process.pid);
   const profile = path.join(artifactDir, "profile");
@@ -853,6 +1013,11 @@ async function main() {
     summary.detectedLanguage = await cdp.evaluate('document.documentElement.lang');
     await setLanguage(cdp, "en", options.timeout);
     const logFile = path.join(config, "logs", "gui.log");
+    if (options.playthrough) {
+      summary.playthrough = await checkPlaythrough(cdp, prepared[0].dir, shots, options.timeout);
+      summary.ok = true;
+      return;
+    }
     if (options.deepseek) {
       summary.deepseek = await checkDeepSeek(cdp, prepared[0].dir, shots, options.timeout);
       summary.ok = true;
