@@ -9,7 +9,7 @@ import { sourceTerms } from "../src/pipeline/lexicon.js";
 import { translateDictionary } from "../src/pipeline/translate.js";
 import { verifyDictionary } from "../src/pipeline/verify.js";
 import { readGlossary, saveGlossary, glossaryPath } from "../gui/glossary.js";
-import { termTools, planRename } from "../gui/term-tools.js";
+import { termTools, planRename, roleCards } from "../gui/term-tools.js";
 import { runGuiCommand } from "../gui/handlers.js";
 import { characterHints, validateGroups } from "../src/pipeline/characters.js";
 
@@ -27,6 +27,20 @@ function game(t) {
   saveDictionary(dictionaryPath(root), {entries:example()});
   return root;
 }
+
+test("role cards keep canonical names, aliases, counts and first locations", () => {
+  const entries = {
+    "アリス": entry("莉娜", "Actors.json:name"),
+    "アリスの手紙": entry("莉娜的信", "Map001.json:401"),
+  };
+  const cards = roleCards(entries, [{source:"アリス", category:"person", target:"莉娜", count:2}], {
+    "アリス": { related:[{source:"アリスちゃん", target:"莉娜酱"}], variants:[{word:"丽娜",count:2}] },
+  });
+  assert.deepEqual(cards[0], {
+    source:"アリス", target:"莉娜", count:2, first:"アリス", locations:["Actors.json:name","Map001.json:401"],
+    aliases:[{source:"アリスちゃん",target:"莉娜酱"}], variants:[{word:"丽娜",count:2}],
+  });
+});
 
 test("scan source with no translations, deduplicate fields and count distinct lines", () => {
   const entries = {

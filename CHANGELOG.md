@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+- Add offline P1 role cards and context review. Players can inspect canonical names, aliases, variants, first locations and grouped residual-language or glossary-drift findings, then jump to the affected dictionary entry without spending API credits.
+
 - Fix the terminology scan dialog when a project contains source-name candidates. Alias and name candidates now render reliably before offline rename and undo workflows.
 
 - Detect character aliases, honorific forms and repeated alternate Chinese spellings locally. Let players assign an alias to one canonical character and keep conflicting ownership explicit.

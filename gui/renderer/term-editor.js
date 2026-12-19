@@ -3,7 +3,7 @@ window.termEditor = (() => {
   const dialog = $("terms-dialog");
   const label = (key, data) => t("terms." + key, data);
   const list = $("terms-list"), submit = $("terms-submit");
-  let root, mode, candidates, hints = {}, preview, input, busy = false, page = 0;
+  let root, mode, candidates, hints = {}, cards = [], findings = [], preview, input, busy = false, page = 0;
   function marked(text, term) {
     const span = document.createElement("span");
     const parts = text.split(term);
@@ -129,6 +129,8 @@ window.termEditor = (() => {
     const result = await call({action:"scan"});
     if (!result) return;
     hints = result.hints || {};
+    cards = result.cards || [];
+    findings = result.findings || [];
     $("terms-undo").hidden = !result.undo;
     const bySource = new Map(result.terms.map(e => [e.source, e]));
     for (const term of glossaryEntries()) {
@@ -141,6 +143,37 @@ window.termEditor = (() => {
     for (const name of new Set(candidates.map(e => e.category))) category.add(new Option(label(name), name));
     if (entry) edit(entry);
     else changeMode("browse");
+  }
+  function openQuality(kind) {
+    if (!cards.length && !findings.length) {
+      showToast({title:label("open"), detail:label("qualityEmpty"), kind:"warning", timeout:5000});
+      return;
+    }
+    const dialog = $("quality-review-dialog"), list = $("quality-review-list");
+    list.replaceChildren();
+    setText("quality-review-title", kind === "cards" ? label("roleCards") : label("contextReview"));
+    const rows = kind === "cards" ? cards : findings;
+    setText("quality-review-info", kind === "cards" ? label("roleCardsInfo", {count:cards.length}) : label("contextReviewInfo", {count:findings.length}));
+    if (!rows.length) list.append(el("p", label("qualityEmpty")));
+    for (const row of rows) {
+      const item = el("button", "");
+      item.type = "button";
+      item.className = kind === "cards" ? "quality-review-card" : "quality-review-finding";
+      if (kind === "cards") {
+        const aliases = (row.aliases || []).map(x => x.source + (x.target ? " → " + x.target : ""));
+        const variants = (row.variants || []).map(x => x.word + " ×" + x.count);
+        item.append(el("strong", row.source + (row.target ? " → " + row.target : "")),
+          el("div", label("roleCardMeta", {count:row.count || 0, first:row.first || "—"})),
+          el("div", label("roleCardRelations", {aliases:aliases.join(" · ") || "—", variants:variants.join(" · ") || "—"})));
+        item.onclick = () => { dialog.close(); open({source:row.source,target:row.target,locked:true}); };
+      } else {
+        item.append(el("strong", label("finding." + row.kind)), el("div", row.key || row.source || ""),
+          el("div", row.expected ? row.text + " → " + row.expected : row.text || ""));
+        item.onclick = () => { dialog.close(); window.jumpToProblem?.({key:row.key || row.source}); };
+      }
+      list.append(item);
+    }
+    dialog.showModal();
   }
   function recommended() {
     selected.clear();
@@ -191,5 +224,8 @@ window.termEditor = (() => {
   $("terms-close").onclick = () => { if (!busy) dialog.close(); };
   dialog.oncancel = event => { if (busy) event.preventDefault(); };
   $("play-terms").onclick = $("terms-scan").onclick = () => open();
-  return { open };
+  $("role-cards").onclick = async () => { await open(); $("terms-dialog").close(); if (cards.length) openQuality("cards"); };
+  $("context-review").onclick = async () => { await open(); $("terms-dialog").close(); if (findings.length) openQuality("review"); };
+  $("quality-review-close").onclick = () => $("quality-review-dialog").close();
+  return { open, openQuality };
 })();

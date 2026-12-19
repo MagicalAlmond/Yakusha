@@ -369,6 +369,8 @@
                   <label class="search-field"><span aria-hidden="true">⌕</span><input id="glossary-search" type="search" data-i18n-placeholder="glossary.search" placeholder="Search terms"></label>
                   <button class="btn small ghost" id="glossary-reload" type="button"><span data-i18n="glossary.reload">Reload</span></button>
                   <button class="btn small" id="terms-scan" type="button" data-i18n="terms.scan"></button>
+                  <button class="btn small ghost" id="role-cards" type="button" data-i18n="terms.roleCards">角色卡片</button>
+                  <button class="btn small ghost" id="context-review" type="button" data-i18n="terms.contextReview">上下文审查</button>
                   <button class="btn small ghost" id="glossary-generate" type="button"><span data-i18n="glossary.generate">Mine from dictionary</span></button>
                 </div>
                 <div class="glossary-toolbar">
@@ -492,6 +494,11 @@
       <div id="terms-pagination"><button class="btn small" id="terms-prev" data-i18n="player.prevLine"></button><span id="terms-page"></span><button class="btn small" id="terms-next" data-i18n="player.nextLine"></button></div>
       <button class="btn primary" id="terms-submit"></button>
     </footer>
+  </dialog>
+  <dialog id="quality-review-dialog" aria-labelledby="quality-review-title">
+    <header><h2 id="quality-review-title"></h2><button class="btn small ghost" id="quality-review-close" type="button" data-i18n="terms.close"></button></header>
+    <p class="small" id="quality-review-info"></p>
+    <div id="quality-review-list"></div>
   </dialog>
   <script src="player.js"></script>
   <script src="term-editor.js"></script>

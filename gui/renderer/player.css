@@ -192,6 +192,16 @@ body[data-theme=dark] input::placeholder, body[data-theme=dark] textarea::placeh
 #terms-submit,#terms-pagination { margin-left:auto; }
 #terms-status { font-size:13px; overflow-wrap:anywhere; }
 #terms-dialog [hidden] { display:none !important; }
+#quality-review-dialog { width:min(900px,94vw); max-height:90vh; padding:24px; background:var(--surface); color:var(--ink); border:1px solid var(--line); border-radius:18px; box-shadow:var(--shadow); }
+#quality-review-dialog::backdrop { background:#061f2c88; }
+#quality-review-dialog header { display:flex; align-items:center; gap:12px; }
+#quality-review-dialog h2 { margin:0 auto 0 0; font-size:20px; }
+#quality-review-list { display:grid; gap:10px; max-height:64vh; overflow:auto; }
+.quality-review-card,.quality-review-finding { border:1px solid var(--line); border-radius:12px; padding:12px 14px; background:var(--surface-2); }
+.quality-review-card { cursor:pointer; }
+.quality-review-card:hover,.quality-review-finding:hover { background:var(--teal-soft); }
+.quality-review-card strong,.quality-review-finding strong { color:var(--teal); }
+.quality-review-meta { color:var(--muted); font-size:12px; margin-top:5px; }
 #terms-list mark { color:inherit; background:var(--teal-soft); border-radius:3px; font-weight:650; }
 #terms-list label span:last-child { color:var(--teal); }
 #terms-list label span:nth-child(2) mark { background:#dd8c472a; }

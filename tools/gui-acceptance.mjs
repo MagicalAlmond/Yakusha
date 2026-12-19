@@ -609,6 +609,7 @@ async function checkLargeDictionary(cdp, root, shots, timeout) {
   }
   after["アリス"] = {text:"莉娜",contexts:["Actors.json:name"]};
   after["アリスの手紙"] = {text:"莉娜的信",contexts:["Map001.json:401"]};
+  after["アリスの友達"] = {text:"アリスの友達",contexts:["Map001.json:402"]};
   after["別の人"] = {text:"莉娜的朋友",contexts:[]};
   fs.writeFileSync(file, JSON.stringify({format:"yakusha/1",entries:after}));
   const original = fs.readFileSync(file,"utf8");
@@ -629,7 +630,15 @@ async function checkLargeDictionary(cdp, root, shots, timeout) {
   await click("#terms-undo");
   await waitFor(cdp, '$("terms-undo").hidden && $("glossary-state").textContent.includes("已恢复")', timeout,"undo rename");
   if (fs.readFileSync(file,"utf8") !== original) throw new Error("undo did not restore exact dictionary");
-  return { total: 40002, pages: 401, cleared: 2, renamed:2, undo:true, screenshot };
+  await click("#role-cards");
+  await waitFor(cdp, '$("quality-review-dialog").open && $("quality-review-list").textContent.includes("アリス")', timeout, "role cards");
+  const roleCardText = await cdp.evaluate('$("quality-review-list").textContent');
+  await click("#quality-review-close");
+  await click("#context-review");
+  await waitFor(cdp, '$("quality-review-dialog").open && $("quality-review-list").textContent.includes("アリスの友達")', timeout, "context review");
+  const contextReviewText = await cdp.evaluate('$("quality-review-list").textContent');
+  await click("#quality-review-close");
+  return { total: 40002, pages: 401, cleared: 2, renamed:2, undo:true, roleCards:roleCardText.includes("アリス"), contextReview:contextReviewText.includes("アリスの友達"), screenshot };
 }
 
 // No external accounts or billed calls. Exercise the real HTTP adapter, worker,

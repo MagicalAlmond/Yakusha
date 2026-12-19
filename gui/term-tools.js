@@ -5,7 +5,34 @@ import { dictionaryPath, loadDictionary, saveDictionary } from "../src/core/dict
 import { writeFileAtomic } from "../src/core/atomic.js";
 import { characterHints } from "../src/pipeline/characters.js";
 import { plainName, sourceTerms } from "../src/pipeline/lexicon.js";
+import { reviewContext } from "../src/pipeline/context-review.js";
 import { readGlossary, saveGlossary, glossaryPath } from "./glossary.js";
+
+// Build player-facing role cards entirely from extracted dictionary metadata.
+export function roleCards(entries, terms = [], hints = {}) {
+  const bySource = new Map(terms.filter(t => t.category === "person").map(t => [t.source, t]));
+  const cards = [];
+  for (const [source, term] of bySource) {
+    const hint = hints[source] || {related:[],variants:[]};
+    const occurrences = Object.entries(entries).filter(([key]) => key.includes(source));
+    cards.push({source, target:term.target || "", aliases:hint.related || [], variants:hint.variants || [], count:term.count || occurrences.length,
+      first:occurrences[0]?.[0] || "", locations:[...new Set(occurrences.flatMap(([,e]) => e.contexts || []))].slice(0,8)});
+  }
+  return cards.sort((a,b)=>b.count-a.count || a.source.localeCompare(b.source));
+}
+
+export function contextFindings(entries, terms = []) {
+  const canonical = new Map(terms.filter(t => t.target).map(t => [t.source,t.target]));
+  const findings = [];
+  for (const [source, entry] of Object.entries(entries)) {
+    if (!entry.text || !entry.text.trim()) continue;
+    for (const [name, target] of canonical) if (source.includes(name) && !entry.text.includes(target))
+      findings.push({kind:"term-drift", source, text:entry.text, term:name, expected:target, contexts:entry.contexts || []});
+    if (/[぀-ヿ]/u.test(entry.text) && !/[぀-ゟ]/u.test(source))
+      findings.push({kind:"residual-japanese", source, text:entry.text, contexts:entry.contexts || []});
+  }
+  return findings;
+}
 
 const protectedPart = /\\[a-zA-Z]+(?:\[[^\]\n]*\])?|\[[^\]\n]*\]|\{[^}\n]*\}|<[^>\n]*>|%\d+|%\([^)]+\)\w/g;
 function count(text, name) { return text.split(name).length - 1; }
@@ -62,7 +89,10 @@ export function termTools(root, request) {
   if (action === "scan") {
     const data = loadDictionary(file), terms = sourceTerms(data.entries);
     const glossary = readGlossary(root).entries;
-    return { terms, hints:characterHints(data.entries, terms, glossary), undo:history.has(file) };
+    const hints = characterHints(data.entries, terms, glossary);
+    const review = reviewContext(data.entries, glossary);
+    const findings = Object.entries(review.groups).flatMap(([kind, rows]) => rows.map(row => ({kind, ...row})));
+    return { terms, hints, cards:roleCards(data.entries, terms, hints), findings, review, undo:history.has(file) };
   }
   const state = snapshot(root);
   if (action === "undo") {
