@@ -61,8 +61,13 @@ test("extract: an unpacked game yields dialogue, choices, names and terms", () =
 });
 
 test("extract: editor comments, script lines and asset names are not text", () => {
-  const found = texts(extractRgssProject(plain()));
+  const result = extractRgssProject(plain());
+  const found = texts(result);
   for (const line of EXPECTED.forbidden) assert.equal(found.includes(line), false, line);
+  // Ruby script commands are counted for diagnostics but never translated. The
+  // visible menu/dialogue command families remain extracted above.
+  assert.ok(result.commandCounts[355] > 0, "fixture must exercise dynamic Ruby scripts");
+  assert.ok(result.commandCounts[101] > 0 && result.commandCounts[401] > 0 && result.commandCounts[102] > 0);
 });
 
 test("extract: a packed game yields exactly the same strings", () => {
