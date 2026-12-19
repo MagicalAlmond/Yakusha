@@ -46,11 +46,12 @@ test("collects say statements of every shape", () => {
   ]);
 });
 
-test("keeps Character name-box declarations out of script text while extracting its dialogue", () => {
+test("extracts fixed Character name-box declarations without collecting dynamic config strings", () => {
   const result = fixture("markers");
   const texts = result.strings.map((unit) => unit.text);
   assert.ok(texts.includes("Beta dialogue with _ ( loose parens )"));
-  assert.equal(texts.includes("Tau Speaker"), false);
+  assert.equal(texts.includes("Tau Speaker"), true);
+  assert.equal(texts.includes("Sigma Config Name"), false);
 });
 
 test("takes the dialogue and not the speaker name of a literal character line", () => {
@@ -139,6 +140,7 @@ test("honours the _() translation marker in any position", () => {
   const marked = strings.filter((unit) => unit.kind === "string").map((unit) => unit.text);
 
   assert.deepEqual(marked, [
+    "Tau Speaker",
     "Upsilon Marked Define",
     "Alpha marked dollar line",
     "Gamma marked dialogue",
@@ -158,7 +160,7 @@ test("skips define, default, image and python values that are not marked", () =>
   const { strings } = fixture("markers");
   const texts = strings.map((unit) => unit.text);
 
-  for (const skipped of ["Tau Speaker", "Phi Default Name", "Psi forced local", "Omega python value"]) {
+  for (const skipped of ["Phi Default Name", "Psi forced local", "Omega python value"]) {
     assert.ok(!texts.includes(skipped), `expected ${skipped} to be skipped`);
   }
   // The only marked define is collected, the unmarked one is not.

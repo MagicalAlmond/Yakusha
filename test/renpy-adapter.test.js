@@ -175,14 +175,14 @@ test("scan: the payload keeps the eleven contract keys", () => {
   ]);
   assert.equal(payload.engine, "renpy");
   assert.equal(payload.root, project.root);
-  assert.equal(payload.uniqueStrings, 7);
-  assert.equal(payload.totalStrings, 8);
+  assert.equal(payload.uniqueStrings, 8);
+  assert.equal(payload.totalStrings, 9);
   // dataFiles counts the scripts that were read, and encodings counts them per
   // format rather than per compression.
   assert.equal(payload.dataFiles, 2);
   assert.deepEqual(payload.encodings, { rpy: 2, rpyc: 0 });
   assert.deepEqual(payload.undecodable, []);
-  assert.deepEqual(payload.perFile, { "game/script.rpy": 6, "game/sub/chapter.rpy": 2 });
+  assert.deepEqual(payload.perFile, { "game/script.rpy": 7, "game/sub/chapter.rpy": 2 });
 });
 
 test("scan: unreadable scripts are reported as one line per file", () => {
@@ -222,7 +222,7 @@ test("install: the dictionary is delivered as one translation script", () => {
   assert.equal(result.createdBackup, false);
   assert.equal(result.staleBackup, false);
   assert.equal(result.state, "added");
-  assert.equal(result.entries, 7);
+  assert.equal(result.entries, 8);
   assert.equal(result.language, "schinese");
 
   const content = fs.readFileSync(result.pluginPath, "utf8");
@@ -236,7 +236,7 @@ test("install: the dictionary is delivered as one translation script", () => {
   // Re-installing with the same dictionary rewrites nothing.
   const again = adapter.installRuntime(project);
   assert.equal(again.state, "unchanged");
-  assert.equal(again.entries, 7);
+  assert.equal(again.entries, 8);
 });
 
 test("install: a missing or untranslated dictionary is E_NO_DICTIONARY", () => {

@@ -417,9 +417,26 @@ function extractLine(context, line) {
   const inOpaque = stack.some((entry) => entry.kind === "opaque");
   const inMenu = stack.length > 0 && stack[stack.length - 1].kind === "menu";
 
+  const characterName = characterDeclaration(tokens);
+  if (characterName) pushUnits(context, characterName, "string");
+
   if (!inTranslate && !inOpaque) extractStatement(context, tokens, inScreen, inMenu);
 
   if (opensBlock(tokens)) stack.push({ indent: line.indent, kind: blockKind(tokens) });
+}
+
+// Only collect a literal from a top-level `define name = Character(...)`.
+// Runtime calls and Python expressions can construct Character objects with
+// dynamic values that are not stable translation keys.
+function characterDeclaration(tokens) {
+  const character = tokens.findIndex((token) => token.type === "name" && token.text === "Character");
+  if (character < 0 || tokens[character + 1]?.text !== "(") return null;
+  const prefix = tokens.slice(0, character).map((token) => token.text);
+  if (!prefix.includes("define")) return null;
+  for (let index = character + 1; index < tokens.length; index += 1) {
+    if (tokens[index].type === "string") return tokens[index].depth === 1 ? tokens[index] : null;
+  }
+  return null;
 }
 
 /**

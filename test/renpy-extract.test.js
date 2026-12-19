@@ -45,6 +45,7 @@ test("a source-only project is read from its .rpy files", () => {
   const result = extractRenpyProject(fixtureProject("rpy"));
 
   assert.deepEqual([...result.entries.keys()], [
+    "Narrator Placeholder",
     "Alpha line one.",
     "Beta line two.",
     "Gamma menu caption.",
@@ -89,8 +90,8 @@ test("a text seen in two files is one entry with two contexts", () => {
   assert.equal(entry.count, 2);
   assert.deepEqual([...entry.contexts].sort(), ["game/script.rpy:18", "game/sub/chapter.rpy:3"]);
   // Two positions, one entry: the deduplicated map still holds every position.
-  assert.equal(result.entries.size, 7);
-  assert.equal(result.totalStrings, 8);
+  assert.equal(result.entries.size, 8);
+  assert.equal(result.totalStrings, 9);
 });
 
 test("a text repeated inside one file counts twice and keeps both lines", () => {
@@ -113,7 +114,7 @@ test("scripts in subdirectories are collected", () => {
 
   assert.deepEqual(contextsOf(result, "Zeta subdirectory line."), ["game/sub/chapter.rpy:4"]);
   assert.deepEqual(result.perFile, {
-    "game/script.rpy": 6,
+    "game/script.rpy": 7,
     "game/sub/chapter.rpy": 2,
   });
 });
@@ -220,14 +221,14 @@ test("collectRenpyUnits exposes the units behind the extractor", () => {
   const collected = collectRenpyUnits(fixtureProject("rpy"));
 
   assert.deepEqual(sortedKeys(collected), ["scripts", "undecodable", "units"]);
-  assert.equal(collected.units.length, 8);
+  assert.equal(collected.units.length, 9);
   assert.deepEqual(collected.scripts, { rpy: 2, rpyc: 0 });
   assert.deepEqual(collected.undecodable, []);
   assert.deepEqual(collected.units[0], {
-    text: "Alpha line one.",
-    kind: "say",
+    text: "Narrator Placeholder",
+    kind: "string",
     file: "game/script.rpy",
-    line: 5,
+    line: 2,
   });
   // Undeduplicated: the shared line is present once per file it appears in.
   const shared = collected.units.filter((unit) => unit.text === "Shared echo line.");
