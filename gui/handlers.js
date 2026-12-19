@@ -85,8 +85,9 @@ export async function runGuiCommand(command, args, opts = {}) {
  * @param {string} [exe] optional executable override
  * @returns {{args: string[], flags: Record<string, unknown>}}
  */
-export function launchInvocation(game, exe) {
+export function launchInvocation(game, exe, locale) {
   const flags = {};
   if (exe) flags.exe = exe;
+  if (locale) flags.locale = locale;
   return { args: [game], flags };
 }

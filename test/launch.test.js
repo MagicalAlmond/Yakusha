@@ -307,6 +307,31 @@ test("launch: spawn arguments are exact and the key never reaches the game", asy
   assert.equal(unrefed, true);
 });
 
+test("launch: japanese locale delegates to an installed Locale Emulator", async () => {
+  const game = tempGame();
+  writeExe(game, "Game.exe");
+  const le = fs.mkdtempSync(path.join(os.tmpdir(), "yakusha-le-"));
+  fs.writeFileSync(path.join(le, "LEProc.exe"), "stub");
+  const { project } = projectFor(game);
+  const calls = [];
+  await launchProject(project, {
+    platform: "win32", locale: "japanese", env: { PATH: le },
+    spawn(exe, args, options) { calls.push({ exe, args, options }); return fakeChild(55); },
+  });
+  assert.equal(calls[0].exe, path.join(le, "LEProc.exe"));
+  assert.deepEqual(calls[0].args, [path.join(game, "Game.exe")]);
+});
+
+test("launch: japanese locale reports an actionable error when Locale Emulator is absent", async () => {
+  const game = tempGame(); writeExe(game, "Game.exe");
+  const { project } = projectFor(game);
+  await assert.rejects(launchProject(project, { platform: "win32", locale: "japanese", env: { PATH: "" } }), (error) => {
+    assert.equal(error.code, "E_LOCALE");
+    assert.match(error.message, /Locale Emulator/);
+    return true;
+  });
+});
+
 test("launch: a synchronous spawn failure is E_IO", async () => {
   const game = tempGame();
   writeExe(game, "Game.exe");

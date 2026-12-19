@@ -37,6 +37,17 @@ export function isWindows(platform = process.platform) {
   return platform === "win32";
 }
 
+/** Find Locale Emulator's non-admin launcher when the user installed it. */
+export function localeEmulatorPath(env = process.env) {
+  const pathValue = String(env?.PATH || "");
+  for (const dir of pathValue.split(path.delimiter)) {
+    if (!dir) continue;
+    const candidate = path.join(dir, "LEProc.exe");
+    try { if (fs.statSync(candidate).isFile()) return candidate; } catch { /* keep searching */ }
+  }
+  return null;
+}
+
 /**
  * True for a plain executable file name: no directory part, no traversal, not
  * absolute, and .exe in any case. The caller resolves it inside the project.
@@ -204,10 +215,21 @@ export async function launchProject(project, options = {}) {
   const exePath = selectExecutable(launchRoot, options.exe);
   const spawnFn = options.spawn || nodeSpawn;
   const env = childEnvironment(options.env || process.env);
+  const locale = options.locale || "native";
+  let command = exePath;
+  let args = [];
+  if (locale === "japanese") {
+    const emulator = localeEmulatorPath(options.env || process.env);
+    if (!emulator) throw launchError("E_LOCALE", "Japanese locale launch requested, but Locale Emulator (LEProc.exe) was not found in PATH");
+    command = emulator;
+    args = [exePath];
+  } else if (locale !== "native") {
+    throw launchError("E_LOCALE", "unsupported launch locale: " + locale);
+  }
 
   let child;
   try {
-    child = spawnFn(exePath, [], {
+    child = spawnFn(command, args, {
       cwd: launchRoot,
       detached: true,
       stdio: "ignore",
