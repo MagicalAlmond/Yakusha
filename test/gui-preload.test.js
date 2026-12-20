@@ -29,7 +29,7 @@ const flush = () => new Promise((resolve) => setTimeout(resolve, 5));
 test("gui-preload: the bridge is exposed as window.yakusha with the documented surface", () => {
   assert.equal(WORLD, "yakusha");
   assert.deepEqual(Object.keys(api).sort(), [
-    "cancel", "clearApiKey", "commands", "hasApiKey", "listModels", "loadDictionary",
+    "cancel", "checkLocaleLauncher", "clearApiKey", "commands", "hasApiKey", "listModels", "loadDictionary",
     "loadGlossary", "logPath", "logTail", "onProgress", "onResult", "onWarning", "openFolder", "openLog",
     "pathForFile", "pickDirectory", "pickOpenFile", "pickSaveFile", "projectState",
     "resolveInput", "run", "saveApiKey", "saveEntries", "saveEntry", "saveGlossary",
@@ -87,13 +87,15 @@ test("gui-preload: the no-argument methods hit their channels bare", async () =>
   await api.logPath();
   await api.logTail();
   await api.openLog();
+  await api.checkLocaleLauncher();
   await flush();
   assert.deepEqual(state.rendererInvokes.map((entry) => entry[0]), [
-    "gui:cancel", "gui:pick-directory", "gui:has-key", "gui:clear-key", "gui:log-path", "gui:log-tail", "gui:open-log",
+    "gui:cancel", "gui:pick-directory", "gui:has-key", "gui:clear-key", "gui:log-path", "gui:log-tail", "gui:open-log", "gui:locale-check",
   ]);
-  for (const entry of state.rendererInvokes) {
+  for (const entry of state.rendererInvokes.filter((item) => item[0] !== "gui:locale-check")) {
     assert.equal(entry.length, 1, entry[0] + " carries no payload");
   }
+  assert.deepEqual(state.rendererInvokes.at(-1), ["gui:locale-check", ""]);
 });
 
 test("gui-preload: credentials and dictionary channels pass arguments through", async () => {

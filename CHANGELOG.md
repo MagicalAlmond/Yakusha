@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+- Locale Emulator 可在设置中通过文件选择器配置 `LEProc.exe` 绝对路径。日语区域启动会优先使用该路径，并提供不启动游戏的可用性检查。
+- `launch` 新增 `--locale-path`，真实区域验收工具支持 `--locale-path ... --run`，仍不修改系统区域设置。
+
 - 安装前预览现在显示本地词典的交付统计、待翻译数量和术语变更提示。预览只读取本地词典与术语表，不调用翻译接口。
 - 新增 `tools/region-acceptance.mjs`，可在真实隔离游戏副本上检查 `doctor`、已安装交付层和缺少 Locale Emulator 时的 `E_LOCALE` 路径，并可在明确传入 `--run` 时通过已安装的日语区域工具启动。
 

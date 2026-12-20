@@ -43,6 +43,7 @@ const ui = {
 const PAGES = ["overview", "workflow", "dictionary", "settings"];
 const SETTINGS_TABS = ["service", "credentials", "translation", "glossary"];
 const UI_LANG_KEY = "yakusha.lang";
+const LOCALE_PATH_KEY = ["yakusha", "locale-emulator-path"].join(".");
 let uiLanguage = "en";
 
 function t(key, params) {
@@ -1001,12 +1002,36 @@ function refreshLanguageDependentUi() {
   if (logSummaryState) setText("log-summary", t(logSummaryState.key, logSummaryState.params));
   if (modelStatusState) setText("config-model-status", t(modelStatusState.key, modelStatusState.params));
   renderSettingsStatus();
+  renderLocaleLauncher();
   refreshDictionarySummary();
   refreshDictionaryStats();
   refreshDictionaryTable();
   renderProblemPage();
   refreshReview(dictionaryEntries().find((e) => e.key === dictSelectedKey));
   setRailCollapsed(document.body.classList.contains("rail-collapsed"));
+}
+
+function localeLauncherPath() {
+  try { return String(localStorage.getItem(LOCALE_PATH_KEY) || ""); } catch { return ""; }
+}
+
+function renderLocaleLauncher(state) {
+  const input = $("locale-path-input");
+  const status = $("locale-path-state");
+  if (!input || !status) return;
+  const configured = localeLauncherPath();
+  input.value = configured;
+  setText("locale-path-state", state || (configured ? t("locale.configured") : t("locale.notConfigured")));
+}
+
+function saveLocaleLauncherPath(value) {
+  const next = String(value || "").trim();
+  try {
+    if (next) localStorage.setItem(LOCALE_PATH_KEY, next);
+    else localStorage.removeItem(LOCALE_PATH_KEY);
+  } catch { /* local preferences are optional */ }
+  renderLocaleLauncher();
+  return next;
 }
 
 async function refreshProjectState(root, engine) {
@@ -1323,7 +1348,11 @@ async function launchCurrent(original) {
   const localeEl = $("launch-locale");
   const locale = localeEl?.value === "japanese" ? "japanese" : "native";
   const flags = {};
-  if (locale === "japanese") flags.locale = locale;
+  if (locale === "japanese") {
+    flags.locale = locale;
+    const configured = localeLauncherPath();
+    if (configured) flags["locale-path"] = configured;
+  }
   if (exe && String(exe).trim()) flags.exe = String(exe).trim();
   if (original) flags.original = true;
   const envelope = await run("launch", [currentDir], flags);
@@ -1975,6 +2004,29 @@ if (dictKeySelect) dictKeySelect.addEventListener("change", () => {
 // Settings form.
 const uiLanguageSelect = $("ui-language");
 if (uiLanguageSelect) uiLanguageSelect.addEventListener("change", () => setUiLanguage(uiLanguageSelect.value, true));
+const localePick = $("locale-path-pick");
+if (localePick) localePick.addEventListener("click", async () => {
+  if (typeof window.yakusha.pickOpenFile !== "function") return;
+  const selected = await window.yakusha.pickOpenFile(t("locale.chooseTitle"), ["exe"]);
+  if (!selected) return;
+  if (!/[\\/]LEProc\.exe$/i.test(String(selected))) {
+    renderLocaleLauncher(t("locale.invalid"));
+    return;
+  }
+  saveLocaleLauncherPath(selected);
+});
+const localeClear = $("locale-path-clear");
+if (localeClear) localeClear.addEventListener("click", () => saveLocaleLauncherPath(""));
+const localeTest = $("locale-path-test");
+if (localeTest) localeTest.addEventListener("click", async () => {
+  const configured = localeLauncherPath();
+  if (typeof window.yakusha.checkLocaleLauncher !== "function") {
+    renderLocaleLauncher(configured ? t("locale.configured") : t("locale.notConfigured"));
+    return;
+  }
+  const result = await window.yakusha.checkLocaleLauncher(configured);
+  renderLocaleLauncher(result?.ok ? t("locale.available", { path: result.path }) : t("locale.unavailable"));
+});
 const configSave = $("config-save");
 if (configSave) configSave.addEventListener("click", saveConfigForm);
 const configClear = $("config-clear");

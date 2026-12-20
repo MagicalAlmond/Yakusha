@@ -38,7 +38,12 @@ export function isWindows(platform = process.platform) {
 }
 
 /** Find Locale Emulator's non-admin launcher when the user installed it. */
-export function localeEmulatorPath(env = process.env) {
+export function localeEmulatorPath(env = process.env, configuredPath = "") {
+  const configured = typeof configuredPath === "string" ? configuredPath.trim() : "";
+  if (configured) {
+    if (!path.isAbsolute(configured) || path.basename(configured).toLowerCase() !== "leproc.exe") return null;
+    try { return fs.statSync(configured).isFile() ? configured : null; } catch { return null; }
+  }
   const pathValue = String(env?.PATH || "");
   for (const dir of pathValue.split(path.delimiter)) {
     if (!dir) continue;
@@ -203,7 +208,7 @@ function spawnFailure(exe, error) {
  * turn a failed CreateProcess into E_IO instead of an unhandled error event.
  *
  * @param {import("../core/mzproject.js").Project} project
- * @param {{ exe?: string, locale?: "native"|"japanese", platform?: string, spawn?: Function, env?: NodeJS.ProcessEnv }} [options]
+ * @param {{ exe?: string, locale?: "native"|"japanese", localePath?: string, platform?: string, spawn?: Function, env?: NodeJS.ProcessEnv }} [options]
  * @returns {Promise<{ pid: number, exe: string, root: string }>}
  */
 export async function launchProject(project, options = {}) {
@@ -219,8 +224,13 @@ export async function launchProject(project, options = {}) {
   let command = exePath;
   let args = [];
   if (locale === "japanese") {
-    const emulator = localeEmulatorPath(options.env || process.env);
-    if (!emulator) throw launchError("E_LOCALE", "Japanese locale launch requested, but Locale Emulator (LEProc.exe) was not found in PATH");
+    const emulator = localeEmulatorPath(options.env || process.env, options.localePath);
+    if (!emulator) {
+      const configured = typeof options.localePath === "string" && options.localePath.trim();
+      throw launchError("E_LOCALE", configured
+        ? "configured Locale Emulator path is invalid or unavailable: " + options.localePath
+        : "Japanese locale launch requested, but Locale Emulator (LEProc.exe) was not found in PATH");
+    }
     command = emulator;
     args = [exePath];
   } else if (locale !== "native") {

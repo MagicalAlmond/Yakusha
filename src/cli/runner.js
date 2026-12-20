@@ -1287,7 +1287,12 @@ async function commandImport(dir, flags, sink) {
 async function commandLaunch(dir, flags, sink) {
   const { project, adapter } = requireProject(dir);
   const locale = flags.locale === undefined ? "native" : String(flags.locale);
-  const result = await adapter.launch(project, { exe: flags.exe, original: flags.original === true, locale });
+  const result = await adapter.launch(project, {
+    exe: flags.exe,
+    original: flags.original === true,
+    locale,
+    localePath: flags["locale-path"],
+  });
   sink.out("launched  : " + result.exe);
   sink.out("pid       : " + result.pid);
   return { payload: { root: result.root, exe: result.exe, pid: result.pid, locale } };

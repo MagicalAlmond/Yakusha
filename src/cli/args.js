@@ -84,6 +84,7 @@ const VALUE = [
   "strategy",
   "exe",
   "locale",
+  "locale-path",
 ];
 
 /** Per command option names; GLOBAL is always allowed. */
@@ -94,7 +95,7 @@ const COMMAND_OPTIONS = {
   status: [],
   export: ["out", "format", "flat", "force"],
   import: ["from", "format", "strategy", "dry-run", "create"],
-  launch: ["exe", "original", "locale"],
+  launch: ["exe", "original", "locale", "locale-path"],
   uninstall: ["dry-run"],
   install: ["embed", "native", "dry-run"],
   doctor: ["max-length", "source-lang"],

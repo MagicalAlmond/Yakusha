@@ -53,6 +53,8 @@ contextBridge.exposeInMainWorld(WORLD, {
   testProvider: (request) => ipcRenderer.invoke("gui:test-provider", request || {}),
   /** Read dictionary/native facts for the launch buttons (read-only). */
   projectState: (root, engine) => ipcRenderer.invoke("gui:project-state", root, engine),
+  /** Check a configured Locale Emulator executable without launching a game. */
+  checkLocaleLauncher: (file) => ipcRenderer.invoke("gui:locale-check", file || ""),
 
   /** Credentials (docs/config.md §8): the key crosses IPC once on save and
    *  is only read back inside the main process; the renderer never stores it. */

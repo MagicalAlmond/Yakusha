@@ -374,7 +374,7 @@ export function uninstallNative(project, options = {}) {
  * `launchProject` does for the other engines.
  *
  * @param {{ root: string }} project
- * @param {{ exe?: string, locale?: "native"|"japanese", spawn?: Function, env?: NodeJS.ProcessEnv }} [options]
+ * @param {{ exe?: string, locale?: "native"|"japanese", localePath?: string, spawn?: Function, env?: NodeJS.ProcessEnv }} [options]
  * @returns {Promise<{ pid: number, exe: string, root: string, injector: string }>}
  */
 export async function launchNative(project, options = {}) {
@@ -403,8 +403,13 @@ export async function launchNative(project, options = {}) {
   let command = injector;
   let args = ["--game", exePath, "--dll", hook];
   if (locale === "japanese") {
-    const emulator = localeEmulatorPath(options.env || process.env);
-    if (!emulator) throw coded("E_LOCALE", "Japanese locale launch requested, but Locale Emulator (LEProc.exe) was not found in PATH");
+    const emulator = localeEmulatorPath(options.env || process.env, options.localePath);
+    if (!emulator) {
+      const configured = typeof options.localePath === "string" && options.localePath.trim();
+      throw coded("E_LOCALE", configured
+        ? "configured Locale Emulator path is invalid or unavailable: " + options.localePath
+        : "Japanese locale launch requested, but Locale Emulator (LEProc.exe) was not found in PATH");
+    }
     command = emulator;
     args = [injector, ...args];
   } else if (locale !== "native") {

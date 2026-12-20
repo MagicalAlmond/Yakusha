@@ -43,6 +43,7 @@ const IPC_CHANNELS = [
   "gui:list-models",
   "gui:log-path",
   "gui:log-tail",
+  "gui:locale-check",
   "gui:open-folder",
   "gui:open-log",
   "gui:pick-directory",
@@ -189,6 +190,16 @@ test("gui-main: gui:pick-file wraps both native dialogs and normalizes filters",
   assert.equal(state.dialogSaveCalls.at(-1).defaultPath, "C:/games/alpha/suggested.json");
   state.dialogSaveResult = { canceled: true, filePath: "" };
   assert.equal(await stub.ipcMain.__invoke("gui:pick-file", null, { mode: "save" }), null);
+});
+
+test("gui-main: gui:locale-check validates a configured Locale Emulator without launching", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "yakusha-locale-check-"));
+  const file = path.join(dir, "LEProc.exe");
+  fs.writeFileSync(file, "stub");
+  assert.deepEqual(await stub.ipcMain.__invoke("gui:locale-check", null, file), { ok: true, path: file, configured: true });
+  const missing = await stub.ipcMain.__invoke("gui:locale-check", null, path.join(dir, "missing.exe"));
+  assert.equal(missing.ok, false);
+  assert.equal(missing.error.code, "E_LOCALE");
 });
 
 test("gui-main: gui:glossary-load and gui:glossary-save round-trip a project glossary", async () => {

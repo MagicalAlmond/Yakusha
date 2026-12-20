@@ -45,7 +45,7 @@ import { getAdapter } from "../src/engines/registry.js";
 import { projectState } from "./project-state.js";
 import { resolveProfileDir } from "./profile.js";
 import { readWindowState, WINDOW_STATE_FILE, writeWindowState } from "./window-state.js";
-import { listExecutables, launchDirectory } from "../src/engines/launch.js";
+import { listExecutables, launchDirectory, localeEmulatorPath } from "../src/engines/launch.js";
 import { configFilePath } from "../src/cli/config.js";
 import { createProvider, listModels, isDeepSeekEndpoint } from "../src/pipeline/provider.js";
 
@@ -289,6 +289,20 @@ function registerIpc() {
         },
       };
     }
+  });
+  ipcMain.handle("gui:locale-check", (_event, file) => {
+    const configured = typeof file === "string" ? file.trim() : "";
+    const found = localeEmulatorPath(process.env, configured);
+    if (found) return { ok: true, path: found, configured: Boolean(configured) };
+    return {
+      ok: false,
+      error: {
+        code: "E_LOCALE",
+        message: configured
+          ? "configured Locale Emulator path is invalid or unavailable: " + configured
+          : "Locale Emulator (LEProc.exe) was not found in PATH",
+      },
+    };
   });
   ipcMain.handle("gui:open-log", async () => {
     const file = logFilePath();

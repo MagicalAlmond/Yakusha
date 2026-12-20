@@ -14,13 +14,15 @@ const BIN = path.join(ROOT, "bin", "yakusha.js");
 const args = process.argv.slice(2);
 let dir = "";
 let exe = "game.exe";
+let localePath = "";
 let run = false;
 for (let i = 0; i < args.length; i += 1) {
   if (args[i] === "--dir") dir = args[++i] || "";
   else if (args[i] === "--exe") exe = args[++i] || exe;
+  else if (args[i] === "--locale-path") localePath = args[++i] || "";
   else if (args[i] === "--run") run = true;
   else if (args[i] === "--help" || args[i] === "-h") {
-    console.log("Usage: node tools/region-acceptance.mjs --dir <isolated-game-copy> [--exe game.exe] [--run]");
+    console.log("Usage: node tools/region-acceptance.mjs --dir <isolated-game-copy> [--exe game.exe] [--locale-path LEProc.exe] [--run]");
     process.exit(0);
   } else throw new Error("unknown argument: " + args[i]);
 }
@@ -41,9 +43,11 @@ const missing = cli(["launch", dir, "--exe", exe, "--locale", "japanese"], { ...
 if (missing.body.ok || missing.body.error?.code !== "E_LOCALE") throw new Error("missing Locale Emulator path was not actionable: " + JSON.stringify(missing.body));
 const report = { doctor: doctor.body.verdict, dictionary: doctor.body.dictionary?.translated, localeMissing: missing.body.error.code, ran: false };
 if (run) {
-  const launched = cli(["launch", dir, "--exe", exe, "--locale", "japanese"]);
+  const launchArgs = ["launch", dir, "--exe", exe, "--locale", "japanese"];
+  if (localePath) launchArgs.push("--locale-path", localePath);
+  const launched = cli(launchArgs);
   if (!launched.body.ok) throw new Error("Japanese locale launch failed: " + JSON.stringify(launched.body.error));
   report.ran = true;
   report.pid = launched.body.pid;
 }
-console.log(JSON.stringify({ schema: 1, ok: true, command: "region-acceptance", root: path.resolve(dir), ...report }));
+console.log(JSON.stringify({ schema: 1, ok: true, command: "region-acceptance", root: path.resolve(dir), localePath: localePath || null, ...report }));

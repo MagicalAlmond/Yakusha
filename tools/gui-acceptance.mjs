@@ -538,6 +538,18 @@ async function checkConfigForm(cdp, logFile, artifacts, timeout) {
   return { savedScreenshot: savedShot, model: "demo-model", baseUrl: "http://127.0.0.1:9/v1", apiFormat: "responses", fetchedModels: [firstModel] };
 }
 
+async function checkLocaleLauncherConfig(cdp) {
+  const configured = "C:\\Locale Emulator\\LEProc.exe";
+  const result = await cdp.evaluate(`(() => {
+    localStorage.setItem("yakusha.locale-emulator-path", ${JSON.stringify(configured)});
+    renderLocaleLauncher();
+    return { value: $("locale-path-input")?.value || "", status: $("locale-path-state")?.textContent || "" };
+  })()`);
+  if (result.value !== configured || !result.status) throw new Error("Locale Emulator settings did not retain the selected path");
+  await cdp.evaluate('localStorage.removeItem("yakusha.locale-emulator-path"); renderLocaleLauncher();');
+  return { saved: true, restored: (await cdp.evaluate('$("locale-path-input")?.value || ""')) === "" };
+}
+
 async function checkQuality(cdp, logFile, artifacts, timeout) {
   await clickJs(cdp, "#nav-dictionary");
   await waitFor(cdp, 'document.getElementById("page-dictionary").hidden === false', timeout, "dictionary page");
@@ -1123,6 +1135,7 @@ async function main() {
     summary.pageShots = pageCheck.screenshots;
     summary.rail = await checkRailCollapse(cdp, shots, options.timeout);
     summary.config = await checkConfigForm(cdp, logFile, shots, options.timeout);
+    summary.localeLauncher = await checkLocaleLauncherConfig(cdp);
     await sleep(4500);
     for (const item of prepared) {
       summary.chains.push(await runChain(cdp, item.chain, item.dir, logFile, shots, options.timeout));

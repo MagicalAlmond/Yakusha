@@ -20,6 +20,7 @@ import {
   childEnvironment,
   isBareExecutableName,
   isNwjsHost,
+  localeEmulatorPath,
   launchDirectory,
   launchProject,
   listExecutables,
@@ -321,6 +322,32 @@ test("launch: japanese locale delegates to an installed Locale Emulator", async 
   assert.equal(calls[0].exe, path.join(le, "LEProc.exe"));
   assert.deepEqual(calls[0].args, [path.join(game, "Game.exe")]);
   assert.equal(calls[0].options.env.DEEPSEEK_API_KEY, undefined);
+});
+
+test("launch: an explicit Locale Emulator path works without PATH", async () => {
+  const game = tempGame();
+  writeExe(game, "Game.exe");
+  const le = fs.mkdtempSync(path.join(os.tmpdir(), "yakusha-le-configured-"));
+  const executable = path.join(le, "LEProc.exe");
+  fs.writeFileSync(executable, "stub");
+  assert.equal(localeEmulatorPath({ PATH: "" }, executable), executable);
+  const { project } = projectFor(game);
+  const calls = [];
+  await launchProject(project, {
+    platform: "win32", locale: "japanese", localePath: executable, env: { PATH: "" },
+    spawn(exe, args, options) { calls.push({ exe, args, options }); return fakeChild(57); },
+  });
+  assert.equal(calls[0].exe, executable);
+  assert.deepEqual(calls[0].args, [path.join(game, "Game.exe")]);
+});
+
+test("launch: an invalid explicit Locale Emulator path is actionable", async () => {
+  const game = tempGame(); writeExe(game, "Game.exe");
+  const { project } = projectFor(game);
+  assert.equal(localeEmulatorPath({ PATH: "" }, path.join(game, "Game.exe")), null);
+  await assert.rejects(launchProject(project, {
+    platform: "win32", locale: "japanese", localePath: path.join(game, "missing.exe"), env: { PATH: "" },
+  }), (error) => error.code === "E_LOCALE" && /configured Locale Emulator path/.test(error.message));
 });
 
 test("launch: native is the default and unknown locales fail before spawn", async () => {
