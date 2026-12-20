@@ -10,6 +10,10 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
+import { openKrkrProject } from "../src/engines/krkr/project.js";
+import { loadImageOverrides } from "../src/engines/krkr/assets.js";
+import { readKrkrImage } from "../src/engines/krkr/ocr.js";
+import { comparePngImages } from "../src/engines/krkr/visual.js";
 
 const ROOT = path.dirname(path.dirname(new URL(import.meta.url).pathname.replace(/^\/(?:[A-Za-z]:)/, "")));
 const BIN = path.join(ROOT, "bin", "yakusha.js");
@@ -19,6 +23,7 @@ let exe = "game.exe";
 let localePath = "";
 let run = false;
 let rollback = false;
+let visual = false;
 let windowTimeout = 15000;
 for (let i = 0; i < args.length; i += 1) {
   if (args[i] === "--dir") dir = args[++i] || "";
@@ -26,9 +31,10 @@ for (let i = 0; i < args.length; i += 1) {
   else if (args[i] === "--locale-path") localePath = args[++i] || "";
   else if (args[i] === "--run") run = true;
   else if (args[i] === "--rollback") rollback = true;
+  else if (args[i] === "--visual") visual = true;
   else if (args[i] === "--window-timeout") windowTimeout = Math.max(1000, Number(args[++i]) || windowTimeout);
   else if (args[i] === "--help" || args[i] === "-h") {
-    console.log("Usage: node tools/region-acceptance.mjs --dir <isolated-game-copy> [--exe game.exe] [--locale-path LEProc.exe] [--run] [--window-timeout ms] [--rollback]");
+    console.log("Usage: node tools/region-acceptance.mjs --dir <isolated-game-copy> [--exe game.exe] [--locale-path LEProc.exe] [--run] [--visual] [--window-timeout ms] [--rollback]");
     process.exit(0);
   } else throw new Error("unknown argument: " + args[i]);
 }
@@ -100,6 +106,17 @@ function snapshotOriginals(rootDir) { return originalPaths(rootDir).map(digest);
 function originalsIntact(snapshot) {
   return snapshot.every((item) => fs.existsSync(item.file) && fs.statSync(item.file).size === item.bytes && digest(item.file).sha256 === item.sha256);
 }
+function inspectVisualOverrides(rootDir) {
+  const project = openKrkrProject(rootDir);
+  const loaded = loadImageOverrides(project);
+  if (loaded.problems.length) throw new Error("image override configuration is invalid: " + loaded.problems[0]);
+  if (!loaded.entries.length) throw new Error("--visual requires at least one configured image override");
+  return loaded.entries.map((entry) => {
+    const source = readKrkrImage(project, entry.source);
+    const replacement = fs.readFileSync(entry.replacement);
+    return { source: entry.source, replacementPath: entry.replacement, ...comparePngImages(source.data, replacement) };
+  });
+}
 function terminateProcess(pid) {
   if (process.platform !== "win32" || !pid) return false;
   try { execFileSync("taskkill", ["/PID", String(pid), "/T", "/F"], { stdio: "ignore", windowsHide: true }); return true; } catch { return false; }
@@ -108,7 +125,7 @@ const doctor = cli(["doctor", dir]);
 if (!doctor.body.ok) throw new Error("doctor failed: " + JSON.stringify(doctor.body.error));
 const missing = cli(["launch", dir, "--exe", exe, "--locale", "japanese"], { ...env, PATH: "" });
 if (missing.body.ok || missing.body.error?.code !== "E_LOCALE") throw new Error("missing Locale Emulator path was not actionable: " + JSON.stringify(missing.body));
-const report = { doctor: doctor.body.verdict, dictionary: doctor.body.dictionary?.translated, localeMissing: missing.body.error.code, ran: false, window: null, rollback: null };
+const report = { doctor: doctor.body.verdict, dictionary: doctor.body.dictionary?.translated, localeMissing: missing.body.error.code, ran: false, window: null, visual: visual ? inspectVisualOverrides(root) : null, rollback: null };
 if (run) {
   const beforePids = new Set(processRows(path.basename(exe, path.extname(exe))).map((row) => Number(row.pid)));
   const launchArgs = ["launch", dir, "--exe", exe, "--locale", "japanese"];
