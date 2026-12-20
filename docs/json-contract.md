@@ -227,6 +227,7 @@
 | 命令 | 默认 outcome | 载荷（稳定字段） | 备注 |
 | --- | --- | --- | --- |
 | `scan` | ok / findings | `root, engine, engineVersion, gameTitle, dataFiles, uniqueStrings, totalStrings, stringsWithControlCodes, encodings, undecodable, perFile, capabilities` | 原 `version` 改名 `engineVersion`，避免与工具版本混淆；Ren'Py 与 RGSS 下的取值差异见 §7.1。0.16 新增 `capabilities`（该引擎的能力位对象：`extract` / `export` / `runtime`（`"plugin"` / `"translation"` / `"inject"` / `"patch"`）/ `launch` / `debuggable` / `attach` / `liveReload`），GUI 据此禁用不支持的操作，脚本按 §7 开头的约定可忽略；0.76 起 `uniqueStrings === 0` 且 `undecodable` 非空时 → findings / 1，文本模式的逐行 `UNDECODED` 与 `WARNING` 见 §5 |
+| `ocr` | ok | `ocrSchema, source, archive, engine, language, psm, text, confidence, segments, review, translated, out?` | Kirikiri 单张图片的本地 OCR 候选。`review` 恒为 `required`，不会自动翻译或生成替换图；缺少 Tesseract 时返回 `E_OCR` |
 | `extract` | ok | `file, added, total, translated, pending, stale, pruned` | 默认只增不删；0.52 起 `stale` 计本次抽取不再产出的键，`prune` 时才删并计入 `pruned` |
 | `status` | ok | `file, total, translated, pending, withError` | `withError > 0` 仍是 ok |
 | `translate` | ok | `file, provider, elapsedMs, total, translated, seeded, overwritten, rejected, failedBatches, rewrapped, cancelled, progress` | `seeded`（0.69，只增）是 `--glossary-only` 从词表播种的新条目数；`rejected > 0` 仍是 ok；`cancelled` 是协作式取消标记（CLI 恒 `false`，GUI 的取消按钮走同一接口，翻译中的请求自然结束、已翻条目保留）；`--dry-run` 时载荷为 `dryRun, provider, total, translated, seeded, rejected`，不写文件 |

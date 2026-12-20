@@ -85,6 +85,12 @@ const VALUE = [
   "exe",
   "locale",
   "locale-path",
+  "image",
+  "ocr-path",
+  "tessdata-dir",
+  "lang",
+  "psm",
+  "out",
 ];
 
 /** Per command option names; GLOBAL is always allowed. */
@@ -92,6 +98,7 @@ const COMMAND_OPTIONS = {
   config: [],
   scan: [],
   images: [],
+  ocr: ["image", "ocr-path", "tessdata-dir", "lang", "psm", "out"],
   extract: ["prune"],
   status: [],
   export: ["out", "format", "flat", "force"],

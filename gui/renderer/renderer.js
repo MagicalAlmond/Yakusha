@@ -619,6 +619,10 @@ function summaryFor(command, envelope) {
   if (command === "speaker") return e.entries !== undefined ? t("summary.namesAcross", { names: e.names || 0, entries: e.entries }) : t("summary.speakerUpdated");
   if (command === "terms") return e.names !== undefined ? t("summary.namesMined", { names: e.names }) : t("summary.termsMined");
   if (command === "images") return t("summary.images", { candidates: e.candidates || 0, overrides: e.overrides?.configured || 0 });
+  if (command === "ocr") {
+    const confidence = e.confidence === null || e.confidence === undefined ? "" : " · " + e.confidence + "%";
+    return t("summary.ocr", { segments: e.segments?.length || 0, confidence });
+  }
   if (command === "config") {
     if (e.values) return t("summary.configLoaded");
     if (e.action === "set") return t("summary.configSaved", { key: e.key });
@@ -1362,6 +1366,7 @@ async function launchCurrent(original) {
 
 for (const button of document.querySelectorAll("button[data-cmd]")) {
   if (button.dataset.cmd === "export") button.addEventListener("click", doExport);
+  else if (button.dataset.cmd === "ocr") button.addEventListener("click", runImageOcr);
   else if (button.dataset.cmd === "config") button.addEventListener("click", () => run("config", ["list"]));
   else if (button.dataset.cmd === "install" || button.dataset.cmd === "uninstall") button.addEventListener("click", () => run(button.dataset.cmd));
   else if (button.dataset.cmd === "translate" || button.dataset.cmd === "verify") button.addEventListener("click", () => run(button.dataset.cmd, undefined, { "source-lang": sourceLang() }));
@@ -1494,6 +1499,19 @@ if (importRun) importRun.addEventListener("click", async () => {
   const strategy = strategySelect && strategySelect.value === "overwrite" ? "overwrite" : "only-empty";
   await run("import", [currentDir], { from: String(from).trim(), strategy });
 });
+
+async function runImageOcr() {
+  if (!currentDir) { setProjectLine(t("toast.pickFirst")); return; }
+  const inventory = await run("images", [currentDir], {});
+  if (!inventory?.ok) return;
+  const candidates = (inventory.images || []).filter((item) => item && item.candidate).map((item) => item.name);
+  if (!candidates.length) { showToast({ title: t("cmd.ocr"), detail: t("ocr.noCandidates"), kind: "warning" }); return; }
+  const hint = candidates.slice(0, 12).join("\n");
+  const source = window.prompt(t("ocr.pick", { candidates: hint }), candidates[0]);
+  if (!source || !source.trim()) return;
+  const out = String(currentDir).replace(/[\\/]$/, "") + "\\yakusha\\image-ocr.json";
+  await run("ocr", [currentDir], { image: source.trim(), out });
+}
 
 const launchRun = $("launch-run");
 if (launchRun) launchRun.addEventListener("click", () => launchCurrent(false));

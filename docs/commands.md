@@ -984,3 +984,13 @@ dictionary: <abs>\yakusha\dictionary.json
 ```
 
 `source` 必须是游戏归档里的现有图片路径，`replacement` 可以是游戏目录下的相对路径或绝对路径。`install` 会将替换图以原路径写入 `patch.xp3`，原始 XP3 不会被改写。`uninstall` 会连同这些替换图一起移除。替换图需要由用户人工制作或审核，工具不会猜测文字位置、字体和颜色。
+
+### `ocr`（Kirikiri 图片文字候选）
+
+`yakusha ocr <game> --image <path>` 使用本机 Tesseract 识别一张 XP3 图片，输出带坐标和置信度的待审查 JSON。它不会调用翻译服务，也不会修改图片或 `patch.xp3`。需要先安装 Tesseract，或通过 `--ocr-path` / `YAKUSHA_OCR_PATH` 指定可执行文件。日语模型可通过 `--tessdata-dir` 指定。识别结果始终标记为 `review: required`，确认后仍需人工制作 `image-overrides.json`。
+
+示例：
+
+```powershell
+yakusha ocr D:\games\sample --image graphic/frame/interface/title/title_bt_newgame.png --lang jpn --ocr-path C:\Program Files\Tesseract-OCR\tesseract.exe --tessdata-dir D:\tessdata --out yakusha\image-ocr.json
+```

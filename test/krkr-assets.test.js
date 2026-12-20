@@ -9,6 +9,7 @@ import { installPatch } from "../src/engines/krkr/patch.js";
 import { buildXp3 } from "../src/engines/krkr/xp3writer.js";
 import { openXp3 } from "../src/engines/krkr/xp3.js";
 import { runCommand } from "../src/cli/runner.js";
+import { parseTesseractTsv, resolveOcrExecutable } from "../src/engines/krkr/ocr.js";
 
 const made = [];
 const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64");
@@ -59,4 +60,31 @@ test("images command is a local inventory and never needs a provider", async () 
   const result = await runCommand("images", [game.root], { sink: { out() {}, warn() {} } });
   assert.equal(result.payload.overrides.configured, 0);
   assert.ok(result.payload.candidates >= 1);
+});
+
+test("krkr OCR parses word boxes as reviewable candidates", () => {
+  const tsv = [
+    "level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext",
+    "5\t1\t1\t1\t1\t1\t10\t20\t30\t40\t87.5\t新しい",
+    "5\t1\t1\t1\t1\t2\t45\t20\t30\t40\t42.0\tゲーム",
+  ].join("\n");
+  const rows = parseTesseractTsv(tsv);
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].text, "新しい");
+  assert.deepEqual(rows[1].box, { left: 45, top: 20, width: 30, height: 40 });
+});
+
+test("krkr OCR reports a clear local dependency error without calling a provider", () => {
+  assert.throws(
+    () => resolveOcrExecutable("C:/yakusha/no-tesseract.exe", {}),
+    (error) => error.code === "E_OCR" && /not found/.test(error.message),
+  );
+});
+
+test("ocr command requires a selected image and never falls back to translation", async () => {
+  const game = project();
+  await assert.rejects(
+    () => runCommand("ocr", [game.root], { flags: { "ocr-path": "C:/missing/tesseract.exe" }, sink: { out() {}, warn() {} } }),
+    (error) => error.code === "E_USAGE" && /--image/.test(error.message),
+  );
 });

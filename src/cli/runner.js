@@ -32,6 +32,7 @@ import { SOURCE_LANGUAGES, sourceLanguage } from "../languages/index.js";
 import { sourceTerms } from "../pipeline/lexicon.js";
 import { mineTerms, toGlossary } from "../pipeline/terms.js";
 import { inspectKrkrImages } from "../engines/krkr/assets.js";
+import { ocrKrkrImage } from "../engines/krkr/ocr.js";
 import {
   API_FORMATS,
   DEFAULT_BASE_URL,
@@ -332,6 +333,32 @@ async function commandImages(dir, sink) {
     const refs = row.references.length ? " [" + row.references.length + " refs]" : "";
     sink.out("  " + row.name + refs + (row.sourceText ? " source=" + row.sourceText : ""));
   }
+  return { payload: result };
+}
+
+/** Run optional local OCR on one Kirikiri image without calling a provider. */
+async function commandOcr(dir, flags, sink) {
+  const { project } = requireProject(dir);
+  if (project.engine !== "krkr") throw new CliError("E_USAGE", "ocr is supported for Kirikiri games only");
+  if (typeof flags.image !== "string" || !flags.image.trim()) {
+    throw new CliError("E_USAGE", "ocr requires --image <archive asset path>");
+  }
+  const result = ocrKrkrImage(project, flags.image, {
+    ocrPath: flags["ocr-path"],
+    tessdataDir: flags["tessdata-dir"],
+    lang: flags.lang,
+    psm: flags.psm,
+  });
+  if (typeof flags.out === "string" && flags.out.trim()) {
+    const file = path.resolve(flags.out);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify(result, null, 2) + "\n", "utf8");
+    result.out = file;
+  }
+  sink.out("OCR      : " + result.source);
+  sink.out("segments : " + result.segments.length);
+  sink.out("confidence: " + (result.confidence === null ? "unknown" : result.confidence));
+  sink.out("review   : required before making an image replacement");
   return { payload: result };
 }
 
@@ -1506,6 +1533,7 @@ async function commandConfig(args, sink) {
 const commands = {
   scan: (dir, flags, sink) => commandScan(dir, sink),
   images: (dir, flags, sink) => commandImages(dir, sink),
+  ocr: (dir, flags, sink) => commandOcr(dir, flags, sink),
   extract: (dir, flags, sink) => commandExtract(dir, flags, sink),
   status: (dir, flags, sink) => commandStatus(dir, sink),
   verify: (dir, flags, sink) => commandVerify(dir, flags, sink),

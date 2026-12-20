@@ -99,7 +99,7 @@ function assertMatchesCli(gui, cli, label) {
 
 test("gui handlers: the allowlist includes the image inventory command", () => {
   assert.deepEqual([...GUI_COMMANDS].sort(), [
-    "config", "doctor", "export", "extract", "images", "import", "install", "launch",
+    "config", "doctor", "export", "extract", "images", "import", "install", "launch", "ocr",
     "scan", "speaker", "status", "terms", "translate", "uninstall", "verify",
   ]);
 });
