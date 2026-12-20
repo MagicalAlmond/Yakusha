@@ -16,6 +16,10 @@ import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 import { buildXp3 } from "../src/engines/krkr/xp3writer.js";
+import { openXp3 } from "../src/engines/krkr/xp3.js";
+import { openKrkrProject } from "../src/engines/krkr/project.js";
+import { installPatch, uninstallPatch } from "../src/engines/krkr/patch.js";
+import { saveImageOverride } from "../src/engines/krkr/assets.js";
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const BIN = path.join(ROOT, "bin", "yakusha.js");
@@ -42,7 +46,8 @@ function envelope(result) {
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "yakusha-remote-ocr-acceptance-"));
 const archiveDir = path.join(root, "data");
 fs.mkdirSync(archiveDir, { recursive: true });
-fs.writeFileSync(path.join(archiveDir, "data.xp3"), buildXp3([
+const originalArchive = path.join(archiveDir, "data.xp3");
+fs.writeFileSync(originalArchive, buildXp3([
   { name: "graphic/frame/interface/title/title_bt_newgame.png", data: PNG },
   { name: "scenario/title.ks", data: Buffer.from('[image storage="title_bt_newgame"]\nこんにちは\n', "utf8") },
 ]));
@@ -82,10 +87,24 @@ try {
   const sidecar = JSON.parse(fs.readFileSync(sidecarPath, "utf8"));
   const dictionary = JSON.parse(fs.readFileSync(path.join(root, "yakusha", "dictionary.json"), "utf8"));
   const ocr = translated.ocr || translated.payload?.ocr || {};
+  const originalHash = (await import("node:crypto")).createHash("sha256").update(fs.readFileSync(originalArchive)).digest("hex");
+  const replacement = path.join(root, "translated-title.png");
+  fs.writeFileSync(replacement, Buffer.concat([PNG, Buffer.from("translated", "utf8")]));
+  const project = openKrkrProject(root);
+  const override = saveImageOverride(project, "graphic/frame/interface/title/title_bt_newgame.png", replacement, {
+    expectedSourceSha256: sidecar[0].sourceSha256,
+  });
+  const installed = installPatch(project, dictionary);
+  const patchArchive = openXp3(installed.path);
+  const imageMatches = patchArchive.entry("graphic/frame/interface/title/title_bt_newgame.png").read().equals(fs.readFileSync(replacement));
+  const rollback = uninstallPatch(project);
+  const restoredHash = (await import("node:crypto")).createHash("sha256").update(fs.readFileSync(originalArchive)).digest("hex");
   const ok = translated.ok === true && calls === 1 && authorized && requestValid &&
     ocr.scanned === 1 && ocr.recognized === 1 && ocr.failed === 0 && ocr.translated === 1 &&
     sidecar.length === 1 && sidecar[0].segments?.[0]?.translation === "译:新しいゲーム" &&
-    dictionary.entries?.["こんにちは"]?.text === "译:こんにちは";
+    dictionary.entries?.["こんにちは"]?.text === "译:こんにちは" &&
+    override.entries === 1 && installed.imageEntries === 1 && imageMatches &&
+    rollback.removed === true && originalHash === restoredHash;
   const summary = {
     schema: 1,
     ok,
@@ -95,6 +114,7 @@ try {
     requestValid,
     plainTextTranslated: dictionary.entries?.["こんにちは"]?.text || null,
     ocr: { scanned: ocr.scanned || 0, recognized: ocr.recognized || 0, translated: ocr.translated || 0 },
+    imageReplacement: { configured: override.entries, installed: installed.imageEntries, matches: imageMatches, rolledBack: rollback.removed, originalUnchanged: originalHash === restoredHash },
     sidecar: "yakusha/ocr-results.json",
   };
   process.stdout.write(JSON.stringify(summary, null, 2) + "\n");

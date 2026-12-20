@@ -56,6 +56,7 @@ contextBridge.exposeInMainWorld(WORLD, {
   /** Check a configured Locale Emulator executable without launching a game. */
   checkLocaleLauncher: (file) => ipcRenderer.invoke("gui:locale-check", file || ""),
   checkOcr: (file) => ipcRenderer.invoke("gui:ocr-check", file || ""),
+  testRemoteOcr: (request) => ipcRenderer.invoke("gui:ocr-remote-test", request || {}),
 
   /** Credentials (docs/config.md §8): the key crosses IPC once on save and
    *  is only read back inside the main process; the renderer never stores it. */

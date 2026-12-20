@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Kirikiri 图片资源增加可选本地 Tesseract OCR 入口。识别结果只生成带坐标和置信度的待审查 JSON，不自动生成替换图，也不调用翻译 API。
 - OCR 审核界面支持逐段离线修正，留空可移除装饰性误识别段，并记录 `approved` 状态。配置替换图时会复核 OCR 记录中的源文件 SHA-256 和图片尺寸，源资源变化或尺寸不匹配会阻止写入。
 - OCR 翻译模式支持可配置的远端 JSON OCR 服务。设置页可填写服务地址，命令行支持 `--ocr-provider remote` 和 `--ocr-url`，密钥仅来自 `YAKUSHA_OCR_API_KEY` 或 `--ocr-api-key`，不会写入配置文件。远端结果仍保持人工审核状态，不会直接修改 XP3。
+- 远端 OCR 连接检查会发送一次临时 1×1 PNG。网络超时和 408、425、429、500、502、503、504 会有限重试，结果记录 `attempts`，而图片替换验收会回读 `patch.xp3`、卸载并校验原始 XP3 哈希未变化。
 
 - Kirikiri 新增离线图片资源清单与人工替换图交付。`images` 命令识别疑似菜单资产、尺寸和脚本引用，`yakusha/image-overrides.json` 中的审核后 PNG/BMP/JPEG/WebP 会随 `patch.xp3` 安全覆盖，原始 XP3 保持不变。
 - Locale Emulator 可在设置中通过文件选择器配置 `LEProc.exe` 绝对路径。日语区域启动会优先使用该路径，并提供不启动游戏的可用性检查。

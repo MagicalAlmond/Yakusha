@@ -295,4 +295,4 @@ npm start               # 等价于 npx electron gui/main.js
 在 Windows 开发环境运行 `node tools/gui-acceptance.mjs --playthrough` 可以从拖入目录开始验收。需要开发依赖中的 Electron 和 .NET Framework 4 的 csc.exe。脚本在独立目录生成最小测试宿主和本机翻译服务，通过真实安装的插件读取 MZ 角色和地图数据，验证启动、取消、重新打开、记忆选择和窗口中的中文。测试宿主只模拟 MZ 数据加载接口，不包含完整 RPG Maker 引擎。窗口截图和校验结果位于对应验收目录中。
 ### OCR 翻译设置
 
-设置页的 OCR provider 可选本地 Tesseract 或远端 JSON OCR 服务。远端模式需要填写服务地址，API 密钥通过 `YAKUSHA_OCR_API_KEY` 提供，界面和配置文件都不保存密钥。远端服务返回 `text` 或 `segments` 后，结果仍进入同一审核 sidecar，低质量识别不会直接修改 XP3。
+设置页的 OCR provider 可选本地 Tesseract 或远端 JSON OCR 服务。远端模式需要填写服务地址，API 密钥通过 `YAKUSHA_OCR_API_KEY` 提供，界面和配置文件都不保存密钥。点击“检查连接”会发送一次临时 1×1 PNG 请求并显示服务响应，失败时不会修改游戏文件。远端服务返回 `text` 或 `segments` 后，结果仍进入同一审核 sidecar，低质量识别不会直接修改 XP3。远端 OCR 会对可恢复的状态码有限重试，结果中的 `attempts` 记录实际请求次数。

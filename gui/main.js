@@ -49,7 +49,7 @@ import { listExecutables, launchDirectory, localeEmulatorPath } from "../src/eng
 import { configFilePath } from "../src/cli/config.js";
 import { createProvider, listModels, isDeepSeekEndpoint } from "../src/pipeline/provider.js";
 import { readOcrReview, writeOcrReview, writeImageOverride } from "./image-tools.js";
-import { resolveOcrExecutable } from "../src/engines/krkr/ocr.js";
+import { resolveOcrExecutable, testRemoteOcr } from "../src/engines/krkr/ocr.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
@@ -312,6 +312,22 @@ function registerIpc() {
       return { ok: true, path: resolved };
     } catch (error) {
       return { ok: false, error: { code: error?.code || "E_OCR", message: String(error?.message || error) } };
+    }
+  });
+  ipcMain.handle("gui:ocr-remote-test", async (_event, request) => {
+    try {
+      const url = typeof request?.url === "string" ? request.url.trim() : "";
+      const result = await testRemoteOcr({
+        url,
+        apiKey: process.env.YAKUSHA_OCR_API_KEY,
+        lang: typeof request?.language === "string" ? request.language : "jpn",
+        psm: typeof request?.psm === "string" || typeof request?.psm === "number" ? request.psm : "6",
+        timeoutMs: 10000,
+        maxAttempts: 2,
+      });
+      return result;
+    } catch (error) {
+      return { ok: false, error: { code: error?.code || "E_OCR_REMOTE", message: String(error?.message || error) } };
     }
   });
   ipcMain.handle("gui:open-log", async () => {

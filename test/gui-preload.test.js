@@ -33,7 +33,7 @@ test("gui-preload: the bridge is exposed as window.yakusha with the documented s
     "loadGlossary", "loadOcr", "logPath", "logTail", "onProgress", "onResult", "onWarning", "openFolder", "openLog",
     "pathForFile", "pickDirectory", "pickOpenFile", "pickSaveFile", "projectState",
     "resolveInput", "run", "saveApiKey", "saveEntries", "saveEntry", "saveGlossary",
-    "saveImageOverride", "saveOcrReview", "termTools", "testProvider",
+    "saveImageOverride", "saveOcrReview", "termTools", "testProvider", "testRemoteOcr",
   ]);
 });
 
@@ -115,6 +115,7 @@ test("gui-preload: file dialogs, provider probe, batches and glossary pass argum
   await api.pickOpenFile("Import glossary", ["json"]);
   await api.pickSaveFile("C:/games/x/glossary.json", "Export glossary", ["json"]);
   await api.testProvider({ provider: "mock" });
+  await api.testRemoteOcr({ url: "http://127.0.0.1:8080/ocr" });
   await api.saveEntries("C:/games/x", [{ key: "k", text: "" }]);
   await api.loadGlossary("C:/games/x");
   await api.loadGlossary("C:/games/x", "C:/shared/terms.json");
@@ -124,6 +125,7 @@ test("gui-preload: file dialogs, provider probe, batches and glossary pass argum
     ["gui:pick-file", { mode: "open", title: "Import glossary", filters: ["json"] }],
     ["gui:pick-file", { mode: "save", defaultPath: "C:/games/x/glossary.json", title: "Export glossary", filters: ["json"] }],
     ["gui:test-provider", { provider: "mock" }],
+    ["gui:ocr-remote-test", { url: "http://127.0.0.1:8080/ocr" }],
     ["gui:dict-save-many", "C:/games/x", [{ key: "k", text: "" }]],
     ["gui:glossary-load", "C:/games/x", undefined],
     ["gui:glossary-load", "C:/games/x", "C:/shared/terms.json"],

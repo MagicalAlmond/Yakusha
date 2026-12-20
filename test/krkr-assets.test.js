@@ -10,7 +10,7 @@ import { installPatch } from "../src/engines/krkr/patch.js";
 import { buildXp3 } from "../src/engines/krkr/xp3writer.js";
 import { openXp3 } from "../src/engines/krkr/xp3.js";
 import { runCommand } from "../src/cli/runner.js";
-import { ocrRemoteKrkrImage, parseTesseractTsv, resolveOcrExecutable, reviewOcrRecord } from "../src/engines/krkr/ocr.js";
+import { ocrRemoteKrkrImage, parseTesseractTsv, resolveOcrExecutable, reviewOcrRecord, testRemoteOcr } from "../src/engines/krkr/ocr.js";
 
 const made = [];
 const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64");
@@ -130,6 +130,58 @@ test("remote OCR rejects a mock service with no text", async () => {
       () => ocrRemoteKrkrImage(game, "graphic/frame/interface/title/title_bt_newgame.png", { url: `http://127.0.0.1:${address.port}/ocr` }),
       (error) => error.code === "E_OCR_REMOTE" && /no text/.test(error.message),
     );
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test("remote OCR retries a transient mock failure and reports attempts", async () => {
+  const game = project();
+  let calls = 0;
+  const server = http.createServer((_request, response) => {
+    calls += 1;
+    if (calls === 1) {
+      response.writeHead(503, { "content-type": "application/json", "retry-after": "0" });
+      response.end("{}");
+      return;
+    }
+    response.writeHead(200, { "content-type": "application/json" });
+    response.end(JSON.stringify({ text: "新しいゲーム", confidence: 88 }));
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  try {
+    const address = server.address();
+    const result = await ocrRemoteKrkrImage(game, "graphic/frame/interface/title/title_bt_newgame.png", {
+      url: "http://127.0.0.1:" + address.port + "/ocr",
+      maxAttempts: 3,
+    });
+    assert.equal(calls, 2);
+    assert.equal(result.attempts, 2);
+    assert.equal(result.segments[0].text, "新しいゲーム");
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test("remote OCR connection test uses a disposable image request", async () => {
+  let request = null;
+  const server = http.createServer((_request, response) => {
+    const chunks = [];
+    _request.on("data", (chunk) => chunks.push(chunk));
+    _request.on("end", () => {
+      request = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(JSON.stringify({ text: "测试", confidence: 75 }));
+    });
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  try {
+    const address = server.address();
+    const result = await testRemoteOcr({ url: "http://127.0.0.1:" + address.port + "/ocr", apiKey: "mock-connection-key", maxAttempts: 1 });
+    assert.equal(result.ok, true);
+    assert.equal(result.attempts, 1);
+    assert.equal(request.image.filename, "yakusha-connection-test.png");
+    assert.equal(typeof request.image.base64, "string");
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }

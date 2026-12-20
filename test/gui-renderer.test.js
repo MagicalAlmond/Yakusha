@@ -187,6 +187,7 @@ function makeDom(options = {}) {
       pickOpenFile: async () => null,
       pickSaveFile: async () => null,
       testProvider: async () => ({ ok: true, latencyMs: 1, reply: "OK" }),
+      testRemoteOcr: async () => ({ ok: true, attempts: 1, confidence: 90, segments: 1 }),
       loadGlossary: async () => ({ ok: true, exists: false, file: "C:/games/alpha/yakusha/glossary.json", entries: [] }),
       saveGlossary: async () => ({ ok: true, exists: true, file: "C:/games/alpha/yakusha/glossary.json", entries: [] }),
       pickDirectory: async () => null,
@@ -468,7 +469,7 @@ test("OCR settings switch between local and remote controls", async () => {
   assert.equal(dom.elements.get("ocr-config-test").textContent, "Validate remote OCR URL");
   dom.elements.get("ocr-url").value = "http://127.0.0.1:8080/ocr";
   await dom.elements.get("ocr-config-test").click();
-  assert.match(dom.elements.get("ocr-config-state").textContent, /Remote OCR URL is valid/);
+  assert.match(dom.elements.get("ocr-config-state").textContent, /Remote OCR connected/);
 });
 
 test("saving the service writes provider, model and base URL, then reloads", async () => {

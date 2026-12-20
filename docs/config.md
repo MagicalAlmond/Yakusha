@@ -237,4 +237,6 @@ yakusha config unset <key>
 - [x] `launch` 的 child env 里没有 `YAKUSHA_API_KEY` / `OPENAI_API_KEY`（`test/launch.test.js` 用注入的 spawn 断言，含大小写变体）。
 - [x] Windows CI（`windows-latest`，Node 22 / 24）通过；测试与实现里都没有 `chmod` 代码或断言。
 
-可以使用 `node tools/remote-ocr-acceptance.mjs` 执行完整的离线验收。脚本会创建一次性 Kirikiri 归档，启动本机 mock OCR 服务，运行真实 `extract` 和 `translate --provider mock --translation-mode ocr`，然后检查普通文本字典、OCR sidecar、认证头和 base64 图片请求。
+可以使用 `node tools/remote-ocr-acceptance.mjs` 执行完整的离线验收。脚本会创建一次性 Kirikiri 归档，启动本机 mock OCR 服务，运行真实 `extract` 和 `translate --provider mock --translation-mode ocr`，然后检查普通文本字典、OCR sidecar、认证头、base64 图片请求、替换图安装回读、卸载回滚和原始 XP3 哈希不变。设置页的“检查连接”会发送一次一次性 1×1 PNG 请求，因此只应对可信的服务地址使用该操作。
+
+远端 OCR 对网络超时和 HTTP 408、425、429、500、502、503、504 进行有限重试，默认最多 3 次，单次请求返回的 `attempts` 会写入 OCR 结果。服务返回 `Retry-After` 时会遵循该等待时间并设置上限。达到上限或遇到其他 HTTP 状态后，当前图片标记为失败，已经完成的纯文本翻译不会回滚。

@@ -1218,7 +1218,19 @@ async function testOcrConfig() {
     try {
       const parsed = new URL(url);
       if (!["http:", "https:"].includes(parsed.protocol) || parsed.username || parsed.password || parsed.search || parsed.hash) throw new Error("invalid URL");
-      setText("ocr-config-state", t("ocr.remoteReady", { url }));
+      if (typeof window.yakusha.testRemoteOcr === "function") {
+        setText("ocr-config-state", t("ocr.remoteChecking"));
+        const result = await window.yakusha.testRemoteOcr({
+          url,
+          language: $("ocr-language")?.value.trim() || "jpn",
+          psm: $("ocr-psm")?.value.trim() || "6",
+        });
+        setText("ocr-config-state", result?.ok
+          ? t("ocr.remoteReady", { url, attempts: result.attempts || 1 })
+          : (result?.error?.message || t("ocr.remoteInvalid")));
+      } else {
+        setText("ocr-config-state", t("ocr.remoteReady", { url, attempts: 0 }));
+      }
     } catch {
       setText("ocr-config-state", t("ocr.remoteInvalid"));
     }

@@ -10,6 +10,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { register } from "node:module";
@@ -45,6 +46,7 @@ const IPC_CHANNELS = [
   "gui:log-path",
   "gui:log-tail",
   "gui:ocr-check",
+  "gui:ocr-remote-test",
   "gui:ocr-load",
   "gui:ocr-review",
   "gui:locale-check",
@@ -204,6 +206,27 @@ test("gui-main: gui:locale-check validates a configured Locale Emulator without 
   const missing = await stub.ipcMain.__invoke("gui:locale-check", null, path.join(dir, "missing.exe"));
   assert.equal(missing.ok, false);
   assert.equal(missing.error.code, "E_LOCALE");
+});
+
+test("gui-main: gui:ocr-remote-test performs a real mock request", async () => {
+  const server = http.createServer((_request, response) => {
+    response.writeHead(200, { "content-type": "application/json" });
+    response.end(JSON.stringify({ text: "测试", confidence: 90 }));
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  try {
+    const address = server.address();
+    const result = await stub.ipcMain.__invoke("gui:ocr-remote-test", null, {
+      url: "http://127.0.0.1:" + address.port + "/ocr",
+      language: "jpn",
+      psm: "6",
+    });
+    assert.equal(result.ok, true);
+    assert.equal(result.attempts, 1);
+    assert.equal(result.segments, 1);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
 });
 
 test("gui-main: gui:glossary-load and gui:glossary-save round-trip a project glossary", async () => {
