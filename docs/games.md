@@ -22,7 +22,7 @@
 
 Kirikiri 的普通归档路径在部分 KAG 游戏上不能覆盖正文。现在对 `Initialize.tjs` 中明确向 `Storages.addAutoPath` 注册的 `scenario/` 和 `scenario/adv/` 路径，在保留原路径的同时为唯一文件名添加 UTF-16LE 根目录副本。重名、系统目录和不能完整读取的归档不采用此补充规则。只读检查路径声明，不执行初始化脚本。部分老游戏依赖日语系统区域，补丁不能解决原版本身的启动编码问题。 本轮实机验收确认：中文 Windows 下直接原生启动可能报 ANSI 编码错误，使用已安装的 Locale Emulator 日语配置启动后，标题和连续对白可正常显示中文。该外部依赖为可选项，未安装时软件只提示，不修改系统设置。
 
-可对仓库外的隔离副本运行 `node tools/region-acceptance.mjs --dir <副本> --exe game.exe`，它会检查 `doctor`、已安装补丁和缺少 Locale Emulator 时的 `E_LOCALE` 提示，不调用翻译接口。确认本机已配置 `LEProc.exe` 后可用 `--locale-path <LEProc.exe> --run` 指定路径真实启动游戏并返回进程号，标题和对白需在游戏窗口中人工核对。
+可对仓库外的隔离副本运行 `node tools/region-acceptance.mjs --dir <副本> --exe game.exe`，它会检查 `doctor`、已安装补丁和缺少 Locale Emulator 时的 `E_LOCALE` 提示，不调用翻译接口。确认本机已配置 `LEProc.exe` 后可用 `--locale-path <LEProc.exe> --run` 指定路径真实启动游戏，工具会等待游戏进程和可见窗口标题出现，并返回进程号与窗口信息。`--rollback` 会先记录原始 XP3/插件文件的 SHA-256，再执行 `uninstall`，确认交付文件全部移除、`doctor` 回到 `not-installed` 且原始文件未改变。标题和对白仍需在游戏窗口中人工核对。
 
 ## 支持的游戏
 
