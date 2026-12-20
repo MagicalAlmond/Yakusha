@@ -30,10 +30,10 @@ test("gui-preload: the bridge is exposed as window.yakusha with the documented s
   assert.equal(WORLD, "yakusha");
   assert.deepEqual(Object.keys(api).sort(), [
     "cancel", "checkLocaleLauncher", "checkOcr", "clearApiKey", "commands", "hasApiKey", "listModels", "loadDictionary",
-    "loadGlossary", "loadOcr", "logPath", "logTail", "onProgress", "onResult", "onWarning", "openFolder", "openLog",
+    "loadGlossary", "loadOcr", "loadOcrImage", "logPath", "logTail", "onProgress", "onResult", "onWarning", "openFolder", "openLog",
     "pathForFile", "pickDirectory", "pickOpenFile", "pickSaveFile", "projectState",
-    "resolveInput", "run", "saveApiKey", "saveEntries", "saveEntry", "saveGlossary",
-    "saveImageOverride", "saveOcrReview", "termTools", "testProvider", "testRemoteOcr",
+    "resolveInput", "run", "saveApiKey", "saveEntries", "saveEntry", "saveGeneratedImageOverride", "saveGlossary",
+    "saveImageOverride", "saveOcrReview", "saveReviewedImageOverride", "termTools", "testProvider", "testRemoteOcr",
   ]);
 });
 
@@ -136,13 +136,19 @@ test("gui-preload: file dialogs, provider probe, batches and glossary pass argum
 test("gui-preload: OCR review and image override channels pass their arguments through", async () => {
   stub.__reset();
   await api.loadOcr("D:/games/x/yakusha/image-ocr.json");
-  await api.saveOcrReview("D:/games/x/yakusha/image-ocr.json", [{ index: 0, text: "げーむ" }]);
+  await api.saveOcrReview("D:/games/x/yakusha/image-ocr.json", [{ index: 0, text: "げーむ" }], 0);
   await api.saveImageOverride("D:/games/x", "graphic/title.png", "D:/art/title.png", "sha256");
+  await api.loadOcrImage("D:/games/x", "graphic/title.png");
+  await api.saveReviewedImageOverride("D:/games/x", "D:/games/x/yakusha/image-ocr.json", "D:/art/title.png", 0, true);
+  await api.saveGeneratedImageOverride("D:/games/x", "D:/games/x/yakusha/image-ocr.json", "data:image/png;base64,AA==", 0);
   await flush();
   assert.deepEqual(state.rendererInvokes, [
     ["gui:ocr-load", "D:/games/x/yakusha/image-ocr.json"],
-    ["gui:ocr-review", "D:/games/x/yakusha/image-ocr.json", [{ index: 0, text: "げーむ" }]],
+    ["gui:ocr-review", "D:/games/x/yakusha/image-ocr.json", [{ index: 0, text: "げーむ" }], 0],
     ["gui:image-override", "D:/games/x", "graphic/title.png", "D:/art/title.png", "sha256"],
+    ["gui:ocr-image-load", "D:/games/x", "graphic/title.png"],
+    ["gui:image-override-reviewed", "D:/games/x", "D:/games/x/yakusha/image-ocr.json", "D:/art/title.png", 0, true],
+    ["gui:image-override-generated", "D:/games/x", "D:/games/x/yakusha/image-ocr.json", "data:image/png;base64,AA==", 0],
   ]);
 });
 

@@ -19,7 +19,7 @@ import { buildXp3 } from "../src/engines/krkr/xp3writer.js";
 import { openXp3 } from "../src/engines/krkr/xp3.js";
 import { openKrkrProject } from "../src/engines/krkr/project.js";
 import { installPatch, uninstallPatch } from "../src/engines/krkr/patch.js";
-import { saveImageOverride } from "../src/engines/krkr/assets.js";
+import { writeGeneratedImageOverride, writeOcrReview } from "../gui/image-tools.js";
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const BIN = path.join(ROOT, "bin", "yakusha.js");
@@ -88,12 +88,13 @@ try {
   const dictionary = JSON.parse(fs.readFileSync(path.join(root, "yakusha", "dictionary.json"), "utf8"));
   const ocr = translated.ocr || translated.payload?.ocr || {};
   const originalHash = (await import("node:crypto")).createHash("sha256").update(fs.readFileSync(originalArchive)).digest("hex");
-  const replacement = path.join(root, "translated-title.png");
-  fs.writeFileSync(replacement, Buffer.concat([PNG, Buffer.from("translated", "utf8")]));
+  // Simulate the player correcting and approving the remote OCR result, then
+  // use the same renderer-produced PNG path as the GUI automatic replacement.
+  writeOcrReview(sidecarPath, [{ index: 0, text: "新しいゲーム" }], 0);
+  const generatedPng = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4////fwAJ+wP9KobjigAAAABJRU5ErkJggg==";
+  const override = writeGeneratedImageOverride(root, sidecarPath, "data:image/png;base64," + generatedPng, 0);
+  const replacement = override.generated;
   const project = openKrkrProject(root);
-  const override = saveImageOverride(project, "graphic/frame/interface/title/title_bt_newgame.png", replacement, {
-    expectedSourceSha256: sidecar[0].sourceSha256,
-  });
   const installed = installPatch(project, dictionary);
   const patchArchive = openXp3(installed.path);
   const imageMatches = patchArchive.entry("graphic/frame/interface/title/title_bt_newgame.png").read().equals(fs.readFileSync(replacement));
@@ -101,7 +102,8 @@ try {
   const restoredHash = (await import("node:crypto")).createHash("sha256").update(fs.readFileSync(originalArchive)).digest("hex");
   const ok = translated.ok === true && calls === 1 && authorized && requestValid &&
     ocr.scanned === 1 && ocr.recognized === 1 && ocr.failed === 0 && ocr.translated === 1 &&
-    sidecar.length === 1 && sidecar[0].segments?.[0]?.translation === "译:新しいゲーム" &&
+    sidecar.length === 1 && JSON.parse(fs.readFileSync(sidecarPath, "utf8"))[0].review === "approved" &&
+    JSON.parse(fs.readFileSync(sidecarPath, "utf8"))[0].segments?.[0]?.translation === "译:新しいゲーム" &&
     dictionary.entries?.["こんにちは"]?.text === "译:こんにちは" &&
     override.entries === 1 && installed.imageEntries === 1 && imageMatches &&
     rollback.removed === true && originalHash === restoredHash;

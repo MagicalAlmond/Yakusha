@@ -48,7 +48,7 @@ import { readWindowState, WINDOW_STATE_FILE, writeWindowState } from "./window-s
 import { listExecutables, launchDirectory, localeEmulatorPath } from "../src/engines/launch.js";
 import { configFilePath } from "../src/cli/config.js";
 import { createProvider, listModels, isDeepSeekEndpoint } from "../src/pipeline/provider.js";
-import { readOcrReview, writeOcrReview, writeImageOverride } from "./image-tools.js";
+import { readOcrReview, writeOcrReview, writeImageOverride, writeReviewedImageOverride, writeGeneratedImageOverride, readOcrImage } from "./image-tools.js";
 import { resolveOcrExecutable, testRemoteOcr } from "../src/engines/krkr/ocr.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -525,16 +525,28 @@ function registerIpc() {
       };
     }
   });
-  ipcMain.handle("gui:ocr-load", (_event, file) => {
-    try { return { ok: true, ...readOcrReview(file) }; }
+  ipcMain.handle("gui:ocr-load", (_event, file, index) => {
+    try { return { ok: true, ...readOcrReview(file, index) }; }
     catch (error) { return { ok: false, error: { code: error?.code || "E_OCR_REVIEW", message: error?.message || String(error) } }; }
   });
-  ipcMain.handle("gui:ocr-review", (_event, file, corrections) => {
-    try { return { ok: true, ...writeOcrReview(file, corrections) }; }
+  ipcMain.handle("gui:ocr-review", (_event, file, corrections, index) => {
+    try { return { ok: true, ...writeOcrReview(file, corrections, index) }; }
     catch (error) { return { ok: false, error: { code: error?.code || "E_OCR_REVIEW", message: error?.message || String(error) } }; }
   });
   ipcMain.handle("gui:image-override", (_event, root, source, replacement, expectedSourceSha256) => {
     try { return { ok: true, ...writeImageOverride(root, source, replacement, expectedSourceSha256) }; }
+    catch (error) { return { ok: false, error: { code: error?.code || "E_IMAGE", message: error?.message || String(error) } }; }
+  });
+  ipcMain.handle("gui:ocr-image-load", (_event, root, source) => {
+    try { return { ok: true, ...readOcrImage(root, source) }; }
+    catch (error) { return { ok: false, error: { code: error?.code || "E_OCR_IMAGE", message: error?.message || String(error) } }; }
+  });
+  ipcMain.handle("gui:image-override-reviewed", (_event, root, recordFile, replacement, index, visualCheck) => {
+    try { return { ok: true, ...writeReviewedImageOverride(root, recordFile, replacement, index, { visualCheck: visualCheck === true }) }; }
+    catch (error) { return { ok: false, error: { code: error?.code || "E_IMAGE", message: error?.message || String(error) } }; }
+  });
+  ipcMain.handle("gui:image-override-generated", (_event, root, recordFile, dataUrl, index) => {
+    try { return { ok: true, ...writeGeneratedImageOverride(root, recordFile, dataUrl, index) }; }
     catch (error) { return { ok: false, error: { code: error?.code || "E_IMAGE", message: error?.message || String(error) } }; }
   });
   ipcMain.handle("gui:pick-directory", async () => {

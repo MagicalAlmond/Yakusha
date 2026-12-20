@@ -4,6 +4,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import http from "node:http";
+import zlib from "node:zlib";
+import crypto from "node:crypto";
 
 import { inspectKrkrImages, loadImageOverrides, saveImageOverride } from "../src/engines/krkr/assets.js";
 import { installPatch } from "../src/engines/krkr/patch.js";
@@ -11,9 +13,20 @@ import { buildXp3 } from "../src/engines/krkr/xp3writer.js";
 import { openXp3 } from "../src/engines/krkr/xp3.js";
 import { runCommand } from "../src/cli/runner.js";
 import { ocrRemoteKrkrImage, parseTesseractTsv, resolveOcrExecutable, reviewOcrRecord, testRemoteOcr } from "../src/engines/krkr/ocr.js";
+import { writeGeneratedImageOverride, writeOcrReview, writeReviewedImageOverride } from "../gui/image-tools.js";
 
 const made = [];
 const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64");
+function crc32(data) {
+  let crc = 0xffffffff;
+  for (const byte of data) { crc ^= byte; for (let bit = 0; bit < 8; bit += 1) crc = (crc >>> 1) ^ (0xedb88320 & -(crc & 1)); }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+function rgbaPng(r, g, b, a = 255) {
+  const chunk = (type, body) => { const head = Buffer.from(type); const out = Buffer.alloc(12 + body.length); out.writeUInt32BE(body.length, 0); head.copy(out, 4); body.copy(out, 8); out.writeUInt32BE(crc32(Buffer.concat([head, body])), 8 + body.length); return out; };
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(1, 0); ihdr.writeUInt32BE(1, 4); ihdr[8] = 8; ihdr[9] = 6;
+  return Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]), chunk("IHDR", ihdr), chunk("IDAT", zlib.deflateSync(Buffer.from([0, r, g, b, a]))), chunk("IEND", Buffer.alloc(0))]);
+}
 function project() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "yakusha-krkr-assets-"));
   made.push(root);
@@ -54,6 +67,35 @@ test("krkr image overrides are validated and delivered through patch.xp3", () =>
   assert.equal(result.imageEntries, 1);
   const archive = openXp3(result.path);
   assert.deepEqual(archive.entry("graphic/frame/interface/title/title_bt_newgame.png").read(), fs.readFileSync(replacement));
+});
+
+test("approved OCR records can generate a reviewed replacement and keep collection rows intact", () => {
+  const game = project();
+  const file = path.join(game.root, "yakusha", "ocr-results.json");
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const record = {
+    ocrSchema: 1, source: "graphic/frame/interface/title/title_bt_newgame.png", sourceSha256: "", segments: [{ text: "新しいゲーム", translation: "新游戏", confidence: 95, box: { left: 0, top: 0, width: 1, height: 1 } }], review: "required",
+  };
+  record.sourceSha256 = crypto.createHash("sha256").update(png).digest("hex");
+  fs.writeFileSync(file, JSON.stringify([record, { ...record, source: "other.png" }], null, 2));
+  writeOcrReview(file, [{ index: 0, text: "新しいゲーム" }], 0);
+  const generated = "data:image/png;base64," + rgbaPng(255, 255, 255).toString("base64");
+  const applied = writeGeneratedImageOverride(game.root, file, generated, 0);
+  assert.equal(applied.recordIndex, 0);
+  assert.equal(applied.visual.visualReady, true);
+  assert.ok(fs.existsSync(applied.generated));
+  const rows = JSON.parse(fs.readFileSync(file, "utf8"));
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].review, "approved");
+  assert.equal(rows[1].review, "required");
+});
+
+test("reviewed manual replacement requires approval and translated segments for automatic mode", () => {
+  const game = project();
+  const file = path.join(game.root, "yakusha", "image-ocr.json");
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify({ ocrSchema: 1, source: "graphic/frame/interface/title/title_bt_newgame.png", sourceSha256: "bad", segments: [{ text: "文字", confidence: 90, box: {} }], review: "required" }));
+  assert.throws(() => writeReviewedImageOverride(game.root, file, path.join(game.root, "replacement.png"), 0), (error) => error.code === "E_OCR_REVIEW");
 });
 
 test("images command is a local inventory and never needs a provider", async () => {
@@ -241,6 +283,14 @@ test("reviewed OCR can be corrected offline and marked approved", () => {
   assert.equal(reviewed.review, "approved");
   assert.equal(reviewed.text, "新しい い");
   assert.equal(reviewed.segments[0].reviewed, true);
+});
+
+test("reviewed OCR can edit the translated text without an LLM call", () => {
+  const record = { ocrSchema: 1, source: "button.png", segments: [{ text: "新しい", translation: "新的", confidence: 90, box: {} }], review: "required", translated: true };
+  const reviewed = reviewOcrRecord(record, [{ index: 0, text: "新しい", translation: "新按钮" }]);
+  assert.equal(reviewed.review, "approved");
+  assert.equal(reviewed.segments[0].translation, "新按钮");
+  assert.equal(reviewed.translated, true);
 });
 
 test("reviewed OCR can remove a decorative false-positive segment", () => {

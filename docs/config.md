@@ -240,3 +240,5 @@ yakusha config unset <key>
 可以使用 `node tools/remote-ocr-acceptance.mjs` 执行完整的离线验收。脚本会创建一次性 Kirikiri 归档，启动本机 mock OCR 服务，运行真实 `extract` 和 `translate --provider mock --translation-mode ocr`，然后检查普通文本字典、OCR sidecar、认证头、base64 图片请求、替换图安装回读、卸载回滚和原始 XP3 哈希不变。设置页的“检查连接”会发送一次一次性 1×1 PNG 请求，因此只应对可信的服务地址使用该操作。
 
 远端 OCR 对网络超时和 HTTP 408、425、429、500、502、503、504 进行有限重试，默认最多 3 次，单次请求返回的 `attempts` 会写入 OCR 结果。服务返回 `Retry-After` 时会遵循该等待时间并设置上限。达到上限或遇到其他 HTTP 状态后，当前图片标记为失败，已经完成的纯文本翻译不会回滚。
+
+远端 OCR 翻译结果是待审核数组。审核记录必须保存为 `review=approved` 后才能生成自动替换图。GUI 只把同尺寸、非空且有明显像素变化的 Canvas PNG 交给替换层，自动生成过程不修改原始 XP3，失败时清理临时生成文件。

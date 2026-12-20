@@ -1598,19 +1598,25 @@ async function runImageOcr() {
   if (result?.ok && result.out) openImageReview(result.out);
 }
 
+function openOcrResults() {
+  if (!currentDir) { setProjectLine(t("toast.pickFirst")); return; }
+  const file = String(currentDir).replace(/[\\/]$/, "") + "\\yakusha\\ocr-results.json";
+  openImageReview(file, 0);
+}
+
 let imageReviewState = null;
-function openImageReview(file) {
+function openImageReview(file, index = 0) {
   const dialog = $("image-review-dialog");
   if (!dialog || typeof window.yakusha.loadOcr !== "function") return;
-  window.yakusha.loadOcr(file).then((answer) => {
+  window.yakusha.loadOcr(file, index).then((answer) => {
     if (!answer?.ok || !answer.record) {
       showToast({ title: t("cmd.ocr"), detail: answer?.error?.message || t("player.failed"), kind: "error" });
       return;
     }
-    imageReviewState = { file, record: answer.record, replacement: "" };
+    imageReviewState = { file, index: Number(answer.index) || 0, total: Number(answer.total) || 1, record: answer.record, replacement: "" };
     setValue("image-replacement-path", "");
     const confidence = answer.record.confidence === null || answer.record.confidence === undefined ? "—" : String(answer.record.confidence);
-    setText("image-review-info", answer.record.source + " · " + t("ocr.confidence", { confidence }) + (Number(answer.record.confidence) < 70 ? " · " + t("ocr.lowConfidence") : ""));
+    setText("image-review-info", answer.record.source + " · " + (imageReviewState.total > 1 ? (imageReviewState.index + 1) + "/" + imageReviewState.total + " · " : "") + t("ocr.confidence", { confidence }) + (Number(answer.record.confidence) < 70 ? " · " + t("ocr.lowConfidence") : ""));
     setText("image-review-hint", t("ocr.removeHint"));
     const list = $("image-review-list");
     list.replaceChildren();
@@ -1619,22 +1625,39 @@ function openImageReview(file) {
       row.className = "image-review-row";
       const caption = document.createElement("span");
       caption.textContent = "#" + (index + 1) + " · " + (segment.confidence ?? "—") + "%";
-      const input = document.createElement("input");
-      input.type = "text";
-      input.value = segment.text || "";
-      input.dataset.index = String(index);
-      row.append(caption, input);
+      const sourceInput = document.createElement("input");
+      sourceInput.type = "text";
+      sourceInput.value = segment.text || "";
+      sourceInput.dataset.index = String(index);
+      sourceInput.dataset.field = "source";
+      sourceInput.title = t("ocr.source");
+      const translationInput = document.createElement("input");
+      translationInput.type = "text";
+      translationInput.value = segment.translation || "";
+      translationInput.dataset.index = String(index);
+      translationInput.dataset.field = "translation";
+      translationInput.title = t("ocr.translation");
+      row.append(caption, sourceInput, translationInput);
       list.appendChild(row);
     }
+    const hasTranslation = (answer.record.segments || []).every((segment) => typeof segment.translation === "string" && segment.translation.trim());
+    setHidden("image-review-auto", !hasTranslation);
+    setHidden("image-review-prev", imageReviewState.total <= 1 || imageReviewState.index <= 0);
+    setHidden("image-review-next", imageReviewState.total <= 1 || imageReviewState.index >= imageReviewState.total - 1);
     dialog.showModal();
   });
 }
 function imageReviewCorrections() {
-  return [...$("image-review-list").querySelectorAll("input[data-index]")].map((input) => ({ index: Number(input.dataset.index), text: input.value }));
+  const rows = [...$("image-review-list").querySelectorAll(".image-review-row")];
+  return rows.map((row) => {
+    const source = row.querySelector('input[data-field="source"]');
+    const translation = row.querySelector('input[data-field="translation"]');
+    return { index: Number(source?.dataset.index || 0), text: source?.value || "", translation: translation?.value || "" };
+  });
 }
 async function saveImageReview(withReplacement) {
   if (!imageReviewState || typeof window.yakusha.saveOcrReview !== "function") return;
-  const reviewed = await window.yakusha.saveOcrReview(imageReviewState.file, imageReviewCorrections());
+  const reviewed = await window.yakusha.saveOcrReview(imageReviewState.file, imageReviewCorrections(), imageReviewState.index);
   if (!reviewed?.ok) {
     showToast({ title: t("cmd.ocr"), detail: reviewed?.error?.message || t("player.failed"), kind: "error" });
     return;
@@ -1646,7 +1669,9 @@ async function saveImageReview(withReplacement) {
   }
   const picked = await window.yakusha.pickOpenFile(t("ocr.chooseReplacement"), ["png", "bmp", "jpg", "jpeg", "webp"]);
   if (!picked) return;
-  const saved = await window.yakusha.saveImageOverride(currentDir, imageReviewState.record.source, picked, imageReviewState.record.sourceSha256);
+  const saved = typeof window.yakusha.saveReviewedImageOverride === "function"
+    ? await window.yakusha.saveReviewedImageOverride(currentDir, imageReviewState.file, picked, imageReviewState.index, false)
+    : await window.yakusha.saveImageOverride(currentDir, imageReviewState.record.source, picked, imageReviewState.record.sourceSha256);
   if (!saved?.ok) {
     const detail = saved?.error?.code === "E_IMAGE_DIMENSIONS" ? t("ocr.dimensionMismatch") : saved?.error?.code === "E_IMAGE_STALE" ? t("ocr.stale") : saved?.error?.message || t("player.failed");
     showToast({ title: t("cmd.ocr"), detail, kind: "error" });
@@ -1655,10 +1680,74 @@ async function saveImageReview(withReplacement) {
   imageReviewState.replacement = picked;
   setValue("image-replacement-path", picked);
   showToast({ title: t("cmd.ocr"), detail: t("ocr.overrideSaved"), kind: "success" });
+  setText("image-review-hint", t("ocr.overrideSaved"));
+  $("image-review-dialog")?.close();
+}
+async function generateImageReview() {
+  if (!imageReviewState || typeof window.yakusha.loadOcrImage !== "function" || typeof window.yakusha.saveGeneratedImageOverride !== "function") return;
+  const reviewed = await window.yakusha.saveOcrReview(imageReviewState.file, imageReviewCorrections(), imageReviewState.index);
+  if (!reviewed?.ok) {
+    showToast({ title: t("cmd.ocr"), detail: reviewed?.error?.message || t("player.failed"), kind: "error" });
+    return;
+  }
+  imageReviewState.record = reviewed.record || imageReviewState.record;
+  const source = await window.yakusha.loadOcrImage(currentDir, imageReviewState.record.source);
+  if (!source?.ok || !source.dataUrl) {
+    showToast({ title: t("cmd.ocr"), detail: source?.error?.message || t("player.failed"), kind: "error" });
+    return;
+  }
+  if (typeof Image !== "function" || typeof document.createElement !== "function") {
+    showToast({ title: t("cmd.ocr"), detail: t("ocr.autoUnavailable"), kind: "error" });
+    return;
+  }
+  try {
+    const image = await new Promise((resolve, reject) => {
+      const element = new Image();
+      element.onload = () => resolve(element);
+      element.onerror = () => reject(new Error("cannot decode source image"));
+      element.src = source.dataUrl;
+    });
+    const canvas = document.createElement("canvas");
+    canvas.width = image.naturalWidth || image.width;
+    canvas.height = image.naturalHeight || image.height;
+    const context = canvas.getContext("2d");
+    if (!context || !canvas.width || !canvas.height) throw new Error("canvas is unavailable");
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    const segments = (imageReviewState.record.segments || []).filter((segment) => segment.translation && segment.translation.trim());
+    for (let i = 0; i < segments.length; i += 1) {
+      const segment = segments[i];
+      const box = segment.box || {};
+      const width = Math.max(1, Number(box.width) || Math.floor(canvas.width * 0.8));
+      const height = Math.max(1, Number(box.height) || Math.max(24, Math.floor(canvas.height * 0.12)));
+      const left = Math.max(0, Math.min(canvas.width - width, Number(box.left) || Math.floor((canvas.width - width) / 2)));
+      const top = Math.max(0, Math.min(canvas.height - height, Number(box.top) || canvas.height - height * (segments.length - i)));
+      context.fillStyle = "rgba(255,255,255,0.94)";
+      context.fillRect(left, top, width, height);
+      const size = Math.max(12, Math.min(Math.floor(height * 0.72), Math.floor(width / Math.max(1, String(segment.translation).length) * 1.7)));
+      context.fillStyle = "#111827";
+      context.font = size + "px sans-serif";
+      context.textBaseline = "middle";
+      context.fillText(String(segment.translation), left + Math.max(3, size * 0.2), top + height / 2, Math.max(1, width - size * 0.4));
+    }
+    const dataUrl = canvas.toDataURL("image/png");
+    const saved = await window.yakusha.saveGeneratedImageOverride(currentDir, imageReviewState.file, dataUrl, imageReviewState.index);
+    if (!saved?.ok) throw Object.assign(new Error(saved?.error?.message || t("player.failed")), { code: saved?.error?.code });
+    imageReviewState.replacement = saved.generated || "";
+    setValue("image-replacement-path", imageReviewState.replacement);
+    showToast({ title: t("cmd.ocr"), detail: t("ocr.autoSaved"), kind: "success" });
+    setText("image-review-hint", t("ocr.autoSaved"));
+    $("image-review-dialog")?.close();
+  } catch (error) {
+    showToast({ title: t("cmd.ocr"), detail: error?.message || t("ocr.autoUnavailable"), kind: "error" });
+  }
 }
 $("image-review-close")?.addEventListener("click", () => $("image-review-dialog")?.close());
 $("image-review-save")?.addEventListener("click", () => saveImageReview(false));
 $("image-review-apply")?.addEventListener("click", () => saveImageReview(true));
+$("image-review-auto")?.addEventListener("click", generateImageReview);
+$("image-review-prev")?.addEventListener("click", () => imageReviewState && openImageReview(imageReviewState.file, imageReviewState.index - 1));
+$("image-review-next")?.addEventListener("click", () => imageReviewState && openImageReview(imageReviewState.file, imageReviewState.index + 1));
+$("ocr-review-run")?.addEventListener("click", openOcrResults);
 
 const launchRun = $("launch-run");
 if (launchRun) launchRun.addEventListener("click", () => launchCurrent(false));

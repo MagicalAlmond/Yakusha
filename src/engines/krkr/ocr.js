@@ -336,7 +336,9 @@ export function reviewOcrRecord(record, corrections = []) {
     // invent punctuation or isolated glyphs between real words.
     if (correction && (correction.remove === true || text === "")) return [];
     if (!text) throw coded("E_OCR_REVIEW", "reviewed OCR segments cannot be empty");
-    return [{ ...segment, text, reviewed: Boolean(correction) }];
+    const next = { ...segment, text, reviewed: Boolean(correction) };
+    if (correction && typeof correction.translation === "string") next.translation = correction.translation.trim();
+    return [next];
   });
   if (segments.length === 0) throw coded("E_OCR_REVIEW", "reviewed OCR must keep at least one segment");
   return {
@@ -345,7 +347,7 @@ export function reviewOcrRecord(record, corrections = []) {
     segments,
     review: "approved",
     reviewedAt: new Date().toISOString(),
-    translated: false,
+    translated: segments.every((segment) => typeof segment.translation === "string" && segment.translation.trim().length > 0),
   };
 }
 
