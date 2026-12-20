@@ -1075,6 +1075,7 @@ function applyConfig(envelope) {
   setValue("config-base-url", baseUrl);
   setValue("translation-mode", configEntry(values.translationMode) || "simple");
   setValue("ocr-provider", configEntry(values.ocrProvider) || "local");
+  setValue("ocr-url", configEntry(values.ocrUrl));
   setValue("ocr-path", configEntry(values.ocrPath));
   setValue("ocr-language", configEntry(values.ocrLanguage) || "jpn");
   setValue("ocr-psm", configEntry(values.ocrPsm) || "6");
@@ -1137,7 +1138,7 @@ async function clearConfigForm() {
   if (window.playerView?.ready) await window.playerView.ready;
   try {
     const clearKeys = ["provider", "model", "baseUrl", "apiFormat"];
-    for (const key of ["translationMode", "ocrProvider", "ocrPath", "ocrLanguage", "ocrPsm", "tessdataDir"]) {
+    for (const key of ["translationMode", "ocrProvider", "ocrUrl", "ocrPath", "ocrLanguage", "ocrPsm", "tessdataDir"]) {
       if (configValues && Object.hasOwn(configValues, key)) clearKeys.push(key);
     }
     for (const key of clearKeys) {
@@ -1151,7 +1152,7 @@ async function clearConfigForm() {
     setValue("config-api-format", "chat-completions");
     setValue("config-model", "");
     setValue("config-base-url", "");
-    setValue("translation-mode", "simple"); setValue("ocr-provider", "local"); setValue("ocr-path", ""); setValue("ocr-language", "jpn"); setValue("ocr-psm", "6"); setValue("ocr-tessdata", "");
+    setValue("translation-mode", "simple"); setValue("ocr-provider", "local"); setValue("ocr-url", ""); setValue("ocr-path", ""); setValue("ocr-language", "jpn"); setValue("ocr-psm", "6"); setValue("ocr-tessdata", "");
     renderModelList([]);
     modelStatusState = null;
     setText("config-model-status", "");
@@ -1171,16 +1172,19 @@ async function clearConfigForm() {
 async function saveOcrConfig() {
   const jobs = [
     ["translationMode", $("translation-mode")?.value || "simple"],
-    ["ocrProvider", "local"],
+    ["ocrProvider", $("ocr-provider")?.value || "local"],
     ["ocrLanguage", $("ocr-language")?.value.trim() || "jpn"],
     ["ocrPsm", $("ocr-psm")?.value.trim() || "6"],
   ];
   const pathValue = $("ocr-path")?.value.trim() || "";
+  const urlValue = $("ocr-url")?.value.trim() || "";
   const tessdata = $("ocr-tessdata")?.value.trim() || "";
   if (pathValue) jobs.push(["ocrPath", pathValue]);
   else jobs.push(["ocrPath", ""]);
   if (tessdata) jobs.push(["tessdataDir", tessdata]);
   else jobs.push(["tessdataDir", ""]);
+  if (urlValue) jobs.push(["ocrUrl", urlValue]);
+  else jobs.push(["ocrUrl", ""]);
   try {
     for (const [key, value] of jobs) {
       const envelope = await window.yakusha.run("config", value ? ["set", key, value] : ["unset", key], {}, 0, false);
@@ -1197,6 +1201,18 @@ async function saveOcrConfig() {
 }
 
 async function testOcrConfig() {
+  const provider = $("ocr-provider")?.value || "local";
+  if (provider === "remote") {
+    const url = $("ocr-url")?.value.trim() || "";
+    try {
+      const parsed = new URL(url);
+      if (!["http:", "https:"].includes(parsed.protocol) || parsed.username || parsed.password || parsed.search || parsed.hash) throw new Error("invalid URL");
+      setText("ocr-config-state", t("ocr.remoteReady", { url }));
+    } catch {
+      setText("ocr-config-state", t("ocr.remoteInvalid"));
+    }
+    return;
+  }
   const file = $("ocr-path")?.value.trim() || "";
   const result = await window.yakusha.checkOcr(file);
   setText("ocr-config-state", result?.ok ? t("ocr.ready", { path: result.path }) : (result?.error?.message || t("ocr.pathMissing")));

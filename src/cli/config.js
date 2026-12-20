@@ -30,7 +30,7 @@ export const API_FORMATS = ["chat-completions", "responses"];
 /** Keys a user may read or write with the config command. */
 export const CONFIG_KEYS = [
   "provider", "model", "baseUrl", "apiFormat",
-  "translationMode", "ocrProvider", "ocrPath", "ocrLanguage", "ocrPsm", "tessdataDir",
+  "translationMode", "ocrProvider", "ocrUrl", "ocrPath", "ocrLanguage", "ocrPsm", "tessdataDir",
 ];
 
 /** Names that would turn the config file into a secret store. Never used or shown. */
@@ -141,7 +141,20 @@ export function validateConfigValue(key, value) {
   if (key === "ocrProvider") {
     if (typeof value !== "string") return { ok: false, message: "ocrProvider must be a string" };
     const normalised = value.trim().toLowerCase();
-    if (normalised !== "local") return { ok: false, message: "ocrProvider must be local" };
+    if (!["local", "remote"].includes(normalised)) return { ok: false, message: "ocrProvider must be local or remote" };
+    return { ok: true, value: normalised };
+  }
+  if (key === "ocrUrl") {
+    if (typeof value !== "string") return { ok: false, message: "ocrUrl must be a string" };
+    const normalised = value.trim().replace(/\/+$/, "");
+    if (!normalised) return { ok: false, message: "ocrUrl must not be empty" };
+    if (normalised.length > 2000 || CONTROL.test(normalised)) return { ok: false, message: "ocrUrl contains invalid characters" };
+    let parsed;
+    try { parsed = new URL(normalised); } catch { return { ok: false, message: "ocrUrl must be an absolute http(s) URL" }; }
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return { ok: false, message: "ocrUrl must use http or https" };
+    if (!parsed.hostname || parsed.username || parsed.password || parsed.search || parsed.hash) {
+      return { ok: false, message: "ocrUrl must not contain credentials, query strings or fragments" };
+    }
     return { ok: true, value: normalised };
   }
   if (["ocrPath", "tessdataDir"].includes(key)) {
@@ -348,10 +361,19 @@ export function resolveEffective(loaded, options = {}) {
     value: config[key] === undefined ? fallback : config[key],
     source: config[key] === undefined ? "default" : "file",
   });
+  const ocrValue = (key, envName, fallback) => {
+    const flagName = key === "ocrProvider" ? "ocr-provider" : key === "ocrUrl" ? "ocr-url" : null;
+    const flagValue = flagName ? text(flags[flagName]) : "";
+    const envValue = text(env[envName]);
+    if (flagValue) return { value: flagValue, source: "flag" };
+    if (envValue) return { value: envValue.replace(/\/+$/, ""), source: "env" };
+    return fileValue(key, fallback);
+  };
   return {
     provider, model, baseUrl, apiFormat, apiKey,
     translationMode: fileValue("translationMode", "simple"),
-    ocrProvider: fileValue("ocrProvider", "local"),
+    ocrProvider: ocrValue("ocrProvider", "YAKUSHA_OCR_PROVIDER", "local"),
+    ocrUrl: ocrValue("ocrUrl", "YAKUSHA_OCR_URL", null),
     ocrPath: fileValue("ocrPath", null),
     ocrLanguage: fileValue("ocrLanguage", "jpn"),
     ocrPsm: fileValue("ocrPsm", "6"),

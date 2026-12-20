@@ -37,6 +37,7 @@ test("OCR configuration defaults to simple mode and local Tesseract", () => {
   const resolved = resolveEffective({ config: {}, raw: null }, { env: {} });
   assert.equal(resolved.translationMode.value, "simple");
   assert.equal(resolved.ocrProvider.value, "local");
+  assert.equal(resolved.ocrUrl.value, null);
   assert.equal(resolved.ocrLanguage.value, "jpn");
   assert.equal(resolved.ocrPsm.value, "6");
   assert.equal(resolved.ocrPath.value, null);
@@ -342,6 +343,23 @@ test("config: OCR mode and Tesseract settings round-trip", () => {
   assert.deepEqual(body.values.ocrProvider, { value: "local", source: "default" });
   assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).ocrPsm, "6");
   assert.notEqual(run(["config", "set", "translationMode", "remote", "--json"], { env }).code, 0);
+});
+
+test("config: remote OCR endpoint round-trips and environment overrides it", () => {
+  const { dir, file } = configDir();
+  const env = { YAKUSHA_CONFIG_DIR: dir };
+  assert.equal(run(["config", "set", "ocrProvider", "remote", "--json"], { env }).code, 0);
+  assert.equal(run(["config", "set", "ocrUrl", "http://127.0.0.1:8080/ocr", "--json"], { env }).code, 0);
+  const body = json(run(["config", "list", "--json"], { env }));
+  assert.deepEqual(body.values.ocrProvider, { value: "remote", source: "file" });
+  assert.deepEqual(body.values.ocrUrl, { value: "http://127.0.0.1:8080/ocr", source: "file" });
+  assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).ocrUrl, "http://127.0.0.1:8080/ocr");
+  const overridden = resolveEffective({ config: { ocrProvider: "local", ocrUrl: "http://file.test/ocr" } }, {
+    env: { YAKUSHA_OCR_PROVIDER: "remote", YAKUSHA_OCR_URL: "http://env.test/ocr" },
+  });
+  assert.deepEqual(overridden.ocrProvider, { value: "remote", source: "env" });
+  assert.deepEqual(overridden.ocrUrl, { value: "http://env.test/ocr", source: "env" });
+  assert.notEqual(run(["config", "set", "ocrUrl", "https://user:pass@example.test/ocr", "--json"], { env }).code, 0);
 });
 
 test("config: precedence is flag over env over file over default", () => {

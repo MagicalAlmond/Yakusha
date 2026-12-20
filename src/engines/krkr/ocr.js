@@ -103,6 +103,101 @@ function extension(name) {
   return [".png", ".bmp", ".jpg", ".jpeg", ".webp"].includes(ext) ? ext : ".png";
 }
 
+function mimeType(name) {
+  const ext = path.extname(name).toLowerCase();
+  return ({ ".png": "image/png", ".bmp": "image/bmp", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp" })[ext] || "application/octet-stream";
+}
+
+function remoteSegment(item) {
+  if (!item || typeof item !== "object") return null;
+  const text = typeof item.text === "string" ? item.text.trim() : typeof item.value === "string" ? item.value.trim() : "";
+  if (!text) return null;
+  const box = item.box && typeof item.box === "object" ? item.box : item;
+  const number = (key) => Number.isFinite(Number(box[key])) ? Number(box[key]) : 0;
+  const confidence = item.confidence === undefined ? item.conf : Number(item.confidence);
+  return {
+    text,
+    confidence: Number.isFinite(Number(confidence)) ? Number(confidence) : null,
+    box: { left: number("left"), top: number("top"), width: number("width"), height: number("height") },
+  };
+}
+
+function remoteRecord(image, responseBody, url, language, psm) {
+  const body = responseBody && typeof responseBody === "object" ? responseBody : {};
+  const payload = body.result && typeof body.result === "object" ? body.result
+    : body.data && typeof body.data === "object" && !Array.isArray(body.data) ? body.data : body;
+  const rawSegments = Array.isArray(payload.segments) ? payload.segments : Array.isArray(body.data) ? body.data : [];
+  let segments = rawSegments.map(remoteSegment).filter(Boolean);
+  const text = typeof payload.text === "string" ? payload.text.trim() : "";
+  if (segments.length === 0 && text) segments = [{ text, confidence: Number.isFinite(Number(payload.confidence)) ? Number(payload.confidence) : null, box: { left: 0, top: 0, width: 0, height: 0 } }];
+  if (segments.length === 0) throw coded("E_OCR_REMOTE", "remote OCR returned no text segments");
+  const confidence = segments.some((item) => Number.isFinite(item.confidence))
+    ? segments.reduce((sum, item) => sum + (Number(item.confidence) || 0), 0) / segments.filter((item) => Number.isFinite(item.confidence)).length
+    : null;
+  return {
+    ocrSchema: 1,
+    source: image.name,
+    archive: image.archive,
+    sourceBytes: image.data.length,
+    sourceSha256: crypto.createHash("sha256").update(image.data).digest("hex"),
+    engine: "remote",
+    providerUrl: url,
+    language,
+    psm,
+    text: segments.map((item) => item.text).join(" "),
+    confidence: confidence === null ? null : Math.round(confidence * 100) / 100,
+    segments,
+    review: "required",
+    translated: false,
+  };
+}
+
+/** Run a user-configured JSON OCR service. The key is read from the environment or flag only. */
+export async function ocrRemoteKrkrImage(project, source, options = {}) {
+  const image = readKrkrImage(project, source);
+  const url = String(options.url || options.env?.YAKUSHA_OCR_URL || "").trim().replace(/\/+$/, "");
+  if (!url) throw coded("E_OCR_REMOTE", "remote OCR URL is not configured; set ocrUrl or YAKUSHA_OCR_URL");
+  let parsed;
+  try { parsed = new URL(url); } catch { throw coded("E_OCR_REMOTE", "remote OCR URL must be an absolute http(s) URL"); }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:" || parsed.username || parsed.password || parsed.search || parsed.hash) {
+    throw coded("E_OCR_REMOTE", "remote OCR URL must use http(s) without credentials, query strings or fragments");
+  }
+  const language = String(options.lang || "jpn").trim() || "jpn";
+  const psm = String(options.psm || "6").trim() || "6";
+  const apiKey = String(options.apiKey || options.env?.YAKUSHA_OCR_API_KEY || "").trim();
+  const fetchImpl = options.fetchImpl || fetch;
+  const timeoutMs = Number(options.timeoutMs) > 0 ? Number(options.timeoutMs) : 60000;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    let response;
+    try {
+      response = await fetchImpl(url, {
+        method: "POST",
+        redirect: "error",
+        headers: { "content-type": "application/json", accept: "application/json", ...(apiKey ? { authorization: "Bearer " + apiKey } : {}) },
+        body: JSON.stringify({
+          source: image.name,
+          language,
+          psm,
+          image: { filename: image.name, mimeType: mimeType(image.name), base64: image.data.toString("base64") },
+        }),
+        signal: controller.signal,
+      });
+    } catch (error) {
+      if (error?.name === "AbortError") throw coded("E_OCR_REMOTE", "remote OCR request timed out");
+      throw coded("E_OCR_REMOTE", "remote OCR request failed: " + String(error?.message || error).slice(0, 300));
+    }
+    const text = await response.text();
+    if (!response.ok) throw coded("E_OCR_REMOTE", "remote OCR returned HTTP " + response.status);
+    let body;
+    try { body = JSON.parse(text); } catch { throw coded("E_OCR_REMOTE", "remote OCR returned invalid JSON"); }
+    return remoteRecord(image, body, url, language, psm);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** Run local Tesseract and return an OCR review record. */
 export function ocrKrkrImage(project, source, options = {}) {
   const image = readKrkrImage(project, source);
@@ -176,4 +271,4 @@ export function reviewOcrRecord(record, corrections = []) {
   };
 }
 
-export default { parseTesseractTsv, resolveOcrExecutable, readKrkrImage, ocrKrkrImage, reviewOcrRecord };
+export default { parseTesseractTsv, resolveOcrExecutable, readKrkrImage, ocrKrkrImage, ocrRemoteKrkrImage, reviewOcrRecord };

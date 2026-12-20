@@ -32,7 +32,7 @@ import { SOURCE_LANGUAGES, sourceLanguage } from "../languages/index.js";
 import { sourceTerms } from "../pipeline/lexicon.js";
 import { mineTerms, toGlossary } from "../pipeline/terms.js";
 import { inspectKrkrImages } from "../engines/krkr/assets.js";
-import { ocrKrkrImage } from "../engines/krkr/ocr.js";
+import { ocrKrkrImage, ocrRemoteKrkrImage } from "../engines/krkr/ocr.js";
 import {
   API_FORMATS,
   DEFAULT_BASE_URL,
@@ -343,12 +343,20 @@ async function commandOcr(dir, flags, sink) {
   if (typeof flags.image !== "string" || !flags.image.trim()) {
     throw new CliError("E_USAGE", "ocr requires --image <archive asset path>");
   }
-  const result = ocrKrkrImage(project, flags.image, {
+  const loaded = loadConfig({ env: process.env });
+  writeConfigWarnings(loaded.warnings, sink);
+  const effective = resolveEffective(loaded, { flags, env: process.env });
+  const ocrProvider = String(flags["ocr-provider"] || effective.ocrProvider?.value || "local").toLowerCase();
+  if (!['local', 'remote'].includes(ocrProvider)) throw new CliError("E_USAGE", "--ocr-provider must be local or remote");
+  const options = {
     ocrPath: flags["ocr-path"],
     tessdataDir: flags["tessdata-dir"],
     lang: flags.lang,
     psm: flags.psm,
-  });
+    url: flags["ocr-url"] || effective.ocrUrl?.value || undefined,
+    apiKey: flags["ocr-api-key"] || process.env.YAKUSHA_OCR_API_KEY || undefined,
+  };
+  const result = ocrProvider === "remote" ? await ocrRemoteKrkrImage(project, flags.image, options) : ocrKrkrImage(project, flags.image, options);
   if (typeof flags.out === "string" && flags.out.trim()) {
     const file = path.resolve(flags.out);
     fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -358,6 +366,7 @@ async function commandOcr(dir, flags, sink) {
   sink.out("OCR      : " + result.source);
   sink.out("segments : " + result.segments.length);
   sink.out("confidence: " + (result.confidence === null ? "unknown" : result.confidence));
+  sink.out("provider : " + ocrProvider);
   sink.out("review   : required before making an image replacement");
   return { payload: result };
 }
@@ -844,6 +853,12 @@ async function commandTranslate(dir, flags, sink, onProgress, opts = {}) {
         baseUrl: { value: null, source: "none" },
         apiFormat: { value: "chat-completions", source: "default" },
         apiKey: { set: false, source: null },
+        ocrProvider: { value: "local", source: "default" },
+        ocrUrl: { value: null, source: "default" },
+        ocrPath: { value: null, source: "default" },
+        ocrLanguage: { value: "jpn", source: "default" },
+        ocrPsm: { value: "6", source: "default" },
+        tessdataDir: { value: null, source: "default" },
       };
   const translationMode = String(flags["translation-mode"] || effective.translationMode?.value || "simple").trim().toLowerCase();
   if (!["simple", "ocr"].includes(translationMode)) {
@@ -961,12 +976,19 @@ async function commandTranslate(dir, flags, sink, onProgress, opts = {}) {
       for (const image of candidates) {
         ocr.scanned += 1;
         try {
-          const record = ocrKrkrImage(project, image.name, {
+          const ocrProvider = String(flags["ocr-provider"] || effective.ocrProvider?.value || "local").toLowerCase();
+          if (!['local', 'remote'].includes(ocrProvider)) throw new CliError("E_USAGE", "--ocr-provider must be local or remote");
+          const ocrOptions = {
             ocrPath: flags["ocr-path"] || effective.ocrPath?.value || undefined,
             tessdataDir: flags["tessdata-dir"] || effective.tessdataDir?.value || undefined,
             lang: flags["ocr-lang"] || effective.ocrLanguage?.value || "jpn",
             psm: flags["ocr-psm"] || effective.ocrPsm?.value || "6",
-          });
+            url: flags["ocr-url"] || effective.ocrUrl?.value || undefined,
+            apiKey: flags["ocr-api-key"] || process.env.YAKUSHA_OCR_API_KEY || undefined,
+          };
+          const record = ocrProvider === "remote"
+            ? await ocrRemoteKrkrImage(project, image.name, ocrOptions)
+            : ocrKrkrImage(project, image.name, ocrOptions);
           bySource.set(String(record.source).toLowerCase(), { ...record, mode: "ocr", translated: false });
           ocr.recognized += 1;
         } catch (error) {
@@ -1498,7 +1520,7 @@ async function commandDoctor(dir, flags, sink) {
 }
 
 const CONFIG_ACTION_NAMES = new Set(["list", "get", "set", "unset"]);
-const CONFIG_KEY_NAMES = new Set(["provider", "model", "baseUrl", "apiFormat", "translationMode", "ocrProvider", "ocrPath", "ocrLanguage", "ocrPsm", "tessdataDir"]);
+const CONFIG_KEY_NAMES = new Set(["provider", "model", "baseUrl", "apiFormat", "translationMode", "ocrProvider", "ocrUrl", "ocrPath", "ocrLanguage", "ocrPsm", "tessdataDir"]);
 
 /**
  * Reject a key the config command does not manage. apiKey is a special case
@@ -1551,6 +1573,7 @@ async function commandConfig(args, sink) {
     sink.out("apiFormat: " + configEntryText(resolved.apiFormat));
     sink.out("translationMode: " + configEntryText(resolved.translationMode));
     sink.out("ocrProvider: " + configEntryText(resolved.ocrProvider));
+    sink.out("ocrUrl: " + configEntryText(resolved.ocrUrl));
     sink.out("ocrPath: " + configEntryText(resolved.ocrPath));
     sink.out("ocrLanguage: " + configEntryText(resolved.ocrLanguage));
     sink.out("ocrPsm: " + configEntryText(resolved.ocrPsm));
@@ -1569,6 +1592,7 @@ async function commandConfig(args, sink) {
           apiFormat: resolved.apiFormat,
           translationMode: resolved.translationMode,
           ocrProvider: resolved.ocrProvider,
+          ocrUrl: resolved.ocrUrl,
           ocrPath: resolved.ocrPath,
           ocrLanguage: resolved.ocrLanguage,
           ocrPsm: resolved.ocrPsm,

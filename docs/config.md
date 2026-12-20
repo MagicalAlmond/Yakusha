@@ -36,6 +36,7 @@ Windows 上无法满足 0600。0.10 的配置里没有秘密，分享游戏目�
   "apiFormat": "chat-completions",
   "translationMode": "simple",
   "ocrProvider": "local",
+  "ocrUrl": "http://127.0.0.1:8080/ocr",
   "ocrPath": "C:\\Program Files\\Tesseract-OCR\\tesseract.exe",
   "ocrLanguage": "jpn",
   "ocrPsm": "6"
@@ -57,7 +58,8 @@ Windows 上无法满足 0600。0.10 的配置里没有秘密，分享游戏目�
 | `baseUrl` | 字符串 | `https://api.openai.com/v1`（仅 `provider=openai`）；`compatible` 必填 | 绝对 `http(s)` URL；不含 userinfo、query、fragment；≤2000 字符；去掉结尾 `/` |
 | `apiFormat` | 字符串 | `chat-completions` | `chat-completions` / `responses`；大小写不敏感，写盘前规范成小写 |
 | `translationMode` | 字符串 | `simple` | `simple` 只翻译可导出的文本；`ocr` 在文本翻译完成后启用图片 OCR |
-| `ocrProvider` | 字符串 | `local` | 当前支持 `local`，使用外部 Tesseract，不把模型打包进 Yakusha |
+| `ocrProvider` | 字符串 | `local` | `local` 使用外部 Tesseract，`remote` 调用用户配置的 JSON OCR 服务 |
+| `ocrUrl` | 字符串 | 无 | `remote` 必填，绝对 `http(s)` 地址，不含凭据、查询参数或片段 |
 | `ocrPath` | 字符串 | 自动搜索 PATH | Tesseract 可执行文件的绝对路径 |
 | `ocrLanguage` | 字符串 | `jpn` | Tesseract 语言模型代码 |
 | `ocrPsm` | 字符串 | `6` | Tesseract 页面分割模式，0 到 13 |
@@ -71,7 +73,7 @@ Windows 上无法满足 0600。0.10 的配置里没有秘密，分享游戏目�
 
 ### OCR 翻译模式
 
-默认 `translationMode=simple`，完全跳过图片扫描和 OCR。设置为 `ocr` 或在 GUI 中选择“OCR 翻译”后，Kirikiri 文本翻译完成会扫描疑似菜单图片，调用本地 Tesseract，并用当前翻译 provider 自动翻译识别段落，结果保存到游戏目录的 `yakusha/ocr-results.json`。OCR 失败不会回滚已经完成的纯文本翻译。图片替换仍需后续视觉细化，原始 XP3 不会被修改。当前 OCR 服务只支持本地 Tesseract，远端 OCR 预留在后续版本。
+默认 `translationMode=simple`，完全跳过图片扫描和 OCR。设置为 `ocr` 或在 GUI 中选择“OCR 翻译”后，Kirikiri 文本翻译完成会扫描疑似菜单图片。`ocrProvider=local` 调用本地 Tesseract，`ocrProvider=remote` 向 `ocrUrl` 发送 JSON 请求。请求体包含 `source`、`language`、`psm` 和 `image:{filename,mimeType,base64}`，服务可返回 `{text,confidence}` 或 `{segments:[{text,confidence,box}]}`，结果保存到游戏目录的 `yakusha/ocr-results.json`。远端密钥只从 `YAKUSHA_OCR_API_KEY` 或 `--ocr-api-key` 读取，不写入配置文件。OCR 失败不会回滚已经完成的纯文本翻译。图片替换仍需后续视觉细化，原始 XP3 不会被修改。
 
 无效值分两种处理：
 

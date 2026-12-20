@@ -203,7 +203,6 @@ install 的 `staleBackup: true` 与 uninstall 的 `drifted: true` 都要停下�
 GUI 永远不做以下事情（与 [limitations.md](limitations.md) 的工具边界一致）：
 
 - 游戏内悬浮窗 / 运行中改字典热生效（`liveReload` 契约位存在、始终为 false，无排期）；
-- 远端 OCR 服务配置（当前版本支持本地 Tesseract，远端服务仍在后续路线）；
 - 字体替换或字体补丁；
 - 补丁广场 / 汉化分享社区 / 云端字典同步；
 - 多用户、多角色权限、远程协作；
@@ -294,3 +293,6 @@ npm start               # 等价于 npx electron gui/main.js
 `node tools/gui-acceptance.mjs --navigation` 检查中英文、三种宽度、侧栏折叠、键盘导航和滚动位置。`node tools/gui-acceptance.mjs --deepseek-test --timeout 45000` 仅在显式指定时调用真实服务，查询模型、试译一句并翻译两条人工日文样例，可能产生费用。验收使用独立配置和临时游戏副本。
 
 在 Windows 开发环境运行 `node tools/gui-acceptance.mjs --playthrough` 可以从拖入目录开始验收。需要开发依赖中的 Electron 和 .NET Framework 4 的 csc.exe。脚本在独立目录生成最小测试宿主和本机翻译服务，通过真实安装的插件读取 MZ 角色和地图数据，验证启动、取消、重新打开、记忆选择和窗口中的中文。测试宿主只模拟 MZ 数据加载接口，不包含完整 RPG Maker 引擎。窗口截图和校验结果位于对应验收目录中。
+### OCR 翻译设置
+
+设置页的 OCR provider 可选本地 Tesseract 或远端 JSON OCR 服务。远端模式需要填写服务地址，API 密钥通过 `YAKUSHA_OCR_API_KEY` 提供，界面和配置文件都不保存密钥。远端服务返回 `text` 或 `segments` 后，结果仍进入同一审核 sidecar，低质量识别不会直接修改 XP3。

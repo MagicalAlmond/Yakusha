@@ -3,13 +3,14 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import http from "node:http";
 
 import { inspectKrkrImages, loadImageOverrides, saveImageOverride } from "../src/engines/krkr/assets.js";
 import { installPatch } from "../src/engines/krkr/patch.js";
 import { buildXp3 } from "../src/engines/krkr/xp3writer.js";
 import { openXp3 } from "../src/engines/krkr/xp3.js";
 import { runCommand } from "../src/cli/runner.js";
-import { parseTesseractTsv, resolveOcrExecutable, reviewOcrRecord } from "../src/engines/krkr/ocr.js";
+import { ocrRemoteKrkrImage, parseTesseractTsv, resolveOcrExecutable, reviewOcrRecord } from "../src/engines/krkr/ocr.js";
 
 const made = [];
 const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64");
@@ -79,6 +80,59 @@ test("krkr OCR reports a clear local dependency error without calling a provider
     () => resolveOcrExecutable("C:/yakusha/no-tesseract.exe", {}),
     (error) => error.code === "E_OCR" && /not found/.test(error.message),
   );
+});
+
+test("krkr remote OCR accepts a mock JSON service without writing its key", async () => {
+  const game = project();
+  let requestBody = null;
+  let requestAuth = null;
+  const server = http.createServer((request, response) => {
+    const chunks = [];
+    requestAuth = request.headers.authorization || null;
+    request.on("data", (chunk) => chunks.push(chunk));
+    request.on("end", () => {
+      requestBody = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(JSON.stringify({ segments: [{ text: "新しいゲーム", confidence: 96, box: { left: 1, top: 2, width: 30, height: 10 } }] }));
+    });
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  try {
+    const address = server.address();
+    const result = await ocrRemoteKrkrImage(game, "graphic/frame/interface/title/title_bt_newgame.png", {
+      url: `http://127.0.0.1:${address.port}/ocr`,
+      apiKey: "mock-secret",
+      lang: "jpn",
+    });
+    assert.equal(result.engine, "remote");
+    assert.equal(result.segments[0].text, "新しいゲーム");
+    assert.equal(result.confidence, 96);
+    assert.equal(requestAuth, "Bearer mock-secret");
+    assert.equal(requestBody.language, "jpn");
+    assert.equal(requestBody.image.mimeType, "image/png");
+    assert.equal(typeof requestBody.image.base64, "string");
+    assert.equal(result.providerUrl, `http://127.0.0.1:${address.port}/ocr`);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test("remote OCR rejects a mock service with no text", async () => {
+  const game = project();
+  const server = http.createServer((_request, response) => {
+    response.writeHead(200, { "content-type": "application/json" });
+    response.end(JSON.stringify({ segments: [] }));
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  try {
+    const address = server.address();
+    await assert.rejects(
+      () => ocrRemoteKrkrImage(game, "graphic/frame/interface/title/title_bt_newgame.png", { url: `http://127.0.0.1:${address.port}/ocr` }),
+      (error) => error.code === "E_OCR_REMOTE" && /no text/.test(error.message),
+    );
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
 });
 
 test("ocr command requires a selected image and never falls back to translation", async () => {
