@@ -29,6 +29,7 @@ import { assertInsideRoot } from "../../core/paths.js";
 import { collectKsStrings, decodeKs, stripInlineTags } from "./ks.js";
 import { openXp3 } from "./xp3.js";
 import { buildXp3 } from "./xp3writer.js";
+import { buildImageOverrides } from "./assets.js";
 
 /** Directory holding the manifest, under the game root. */
 export const PATCH_DIR = "yakusha";
@@ -491,7 +492,14 @@ function buildPatchFiles(project, dict, skipArchive) {
     }
   }
 
-  return { files, entries, skipped, undecodable };
+  const images = buildImageOverrides(project, skipArchive);
+  return {
+    files: files.concat(images.files),
+    entries,
+    imageEntries: images.files.length,
+    skipped,
+    undecodable: undecodable.concat(images.problems),
+  };
 }
 
 /**
@@ -519,6 +527,7 @@ export function installPatch(project, dict, options = {}) {
     engine: "krkr",
     archive: target.name,
     entries: built.entries,
+    imageEntries: built.imageEntries,
     files: built.files.map((file) => file.name),
     dictionaryHash: dictionaryHash(pairs),
     archiveHash: sha256(archive),
@@ -538,6 +547,7 @@ export function installPatch(project, dict, options = {}) {
       path: target.path,
       archive: target.name,
       entries: built.entries,
+      imageEntries: built.imageEntries,
       files: built.files.length,
       created: target.created,
       changed,
@@ -555,6 +565,7 @@ export function installPatch(project, dict, options = {}) {
     path: target.path,
     archive: target.name,
     entries: built.entries,
+    imageEntries: built.imageEntries,
     files: built.files.length,
     created: target.created,
     changed,

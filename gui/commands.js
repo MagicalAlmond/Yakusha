@@ -10,6 +10,7 @@
 
 export const GUI_COMMANDS = [
   "scan",
+  "images",
   "extract",
   "status",
   "verify",

@@ -240,6 +240,7 @@ export const adapter = {
         path: result.path,
         archive: result.archive,
         entries: result.entries,
+        imageEntries: result.imageEntries || 0,
         files: result.files,
         created: result.created,
         changed: result.changed,

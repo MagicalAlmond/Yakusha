@@ -91,6 +91,7 @@ const VALUE = [
 const COMMAND_OPTIONS = {
   config: [],
   scan: [],
+  images: [],
   extract: ["prune"],
   status: [],
   export: ["out", "format", "flat", "force"],

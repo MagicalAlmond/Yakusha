@@ -47,8 +47,8 @@ test("gui-preload: every button in index.html drives a command the bridge expose
   const buttons = [...html.matchAll(/data-cmd="([a-z-]+)"/g)].map((m) => m[1]);
   // The same command may appear on more than one surface (rail, page header,
   // advanced row); what matters is that every rendered control names a command
-  // the bridge exposes and that the workbench still carries its 12 commands.
-  assert.equal(new Set(buttons).size, 12);
+  // the bridge exposes and that the workbench still carries its 13 commands.
+  assert.equal(new Set(buttons).size, 13);
   for (const command of buttons) {
     assert.ok(api.commands.includes(command), "button drives an exposed command: " + command);
   }

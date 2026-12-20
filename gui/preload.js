@@ -104,7 +104,7 @@ contextBridge.exposeInMainWorld(WORLD, {
 
   /** The commands this shell may drive; the UI greys out what it does not map to. */
   commands: [
-    "scan", "extract", "status", "verify", "speaker", "terms", "translate",
+    "scan", "images", "extract", "status", "verify", "speaker", "terms", "translate",
     "install", "uninstall", "launch", "export", "import", "doctor", "config",
   ],
 });

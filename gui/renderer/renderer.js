@@ -618,6 +618,7 @@ function summaryFor(command, envelope) {
   if (command === "doctor") return e.verdict ? t("summary.verdict", { verdict: e.verdict }) : t("summary.checkComplete");
   if (command === "speaker") return e.entries !== undefined ? t("summary.namesAcross", { names: e.names || 0, entries: e.entries }) : t("summary.speakerUpdated");
   if (command === "terms") return e.names !== undefined ? t("summary.namesMined", { names: e.names }) : t("summary.termsMined");
+  if (command === "images") return t("summary.images", { candidates: e.candidates || 0, overrides: e.overrides?.configured || 0 });
   if (command === "config") {
     if (e.values) return t("summary.configLoaded");
     if (e.action === "set") return t("summary.configSaved", { key: e.key });

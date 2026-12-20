@@ -16,7 +16,7 @@
 | MZ-B | 58,256 | 0 | 0 | 2 | 标题菜单、说话人和连续对白已中文。修正人名等，保留两句讨论假名的台词。 |
 | MV-G | 4,388 | 0 | 0 | 0 | 菜单、地图开场和角色对话已中文。全角空格在本地保留，另校正两条拟声词。 |
 | RGSS VX-A | 736 | 0 | 0 | 0 | 正文已中文。抽取 733 条，另补入三个脚本绘制的菜单标签，重装后确认标题菜单中文。 |
-| Kirikiri 日文样本 | 5,401 | 0 | 0 | 0 | 日语区域配置下验证连续中文对白。图片菜单仍是日文。 |
+| Kirikiri 日文样本 | 5,401 | 0 | 0 | 0 | 日语区域配置下验证连续中文对白；图片菜单通过人工替换图写入 patch 并完成窗口启动验收。 |
 
 四款复查均为 `ready`。本次 Ren’Py 商业样本启动菜单为英文，抽取串无假名，未送译。VX Ace-A 直接启动是中文，未送译。RGSS 按引擎家族选用 VX-A。历史批次的结果保留如下。
 
@@ -265,6 +265,8 @@ XP3 索引只读标准格式：索引体以 `File` 开头的是标准索引；�
 `install` 写 `data/patch.xp3` 与 `yakusha/krkr-patch.json`，`uninstall` 只删这两个文件；
 `doctor` 装前 `install info` / verdict `not-installed`，装后 `install ok` / `runtime ok` / verdict `ready`。
 游戏自己的 `data.xp3` 从不修改。
+
+图片菜单验收补充：`yakusha images` 在真实隔离副本中识别出标题界面资源，并报告尺寸与可解析脚本引用。人工制作的中文 `title_bt_newgame.png` 通过 `yakusha/image-overrides.json` 安装进同一个 patch 归档，`install` 返回 `imageEntries: 1`，回读的 XP3 条目与替换图字节一致。随后使用 Locale Emulator 启动，进程和可见窗口标题检查通过；`uninstall` 后 `doctor` 回到 `not-installed`，原始 XP3 SHA-256 不变。图片文字仍需要人工制作或审核，工具不会自动 OCR 或猜测覆盖位置。
 
 根目录形状是目录里（或其 `data/` 子目录里）放着 `.xp3` 归档；`findKrkrRoot` 往下最多 3 层
 找这个形状，同层出现多个项目报 `E_MULTI_ROOT` 并列出候选（`src/engines/krkr/project.js:99-114`），

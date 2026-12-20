@@ -34,6 +34,7 @@ const USAGE = [
   "  --version           print the version and exit",
   "",
   "  scan       report what is translatable",
+  "  images     inventory Kirikiri image assets and replacement candidates",
   "  extract    build/refresh yakusha/dictionary.json",
   "  status     show translation progress",
   "  translate  fill the dictionary through an LLM",

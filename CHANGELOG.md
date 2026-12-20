@@ -6,6 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+- Kirikiri 新增离线图片资源清单与人工替换图交付。`images` 命令识别疑似菜单资产、尺寸和脚本引用，`yakusha/image-overrides.json` 中的审核后 PNG/BMP/JPEG/WebP 会随 `patch.xp3` 安全覆盖，原始 XP3 保持不变。
 - Locale Emulator 可在设置中通过文件选择器配置 `LEProc.exe` 绝对路径。日语区域启动会优先使用该路径，并提供不启动游戏的可用性检查。
 - `launch` 新增 `--locale-path`，真实区域验收工具支持 `--locale-path ... --run`，仍不修改系统区域设置。
 - 区域验收工具现在会轮询真实游戏进程和可见窗口标题，并支持 `--rollback` 校验交付层移除、`doctor` 状态和原始 XP3/插件文件 SHA-256。

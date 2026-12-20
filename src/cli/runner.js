@@ -31,6 +31,7 @@ import { repairSpeakerNames } from "../pipeline/speaker.js";
 import { SOURCE_LANGUAGES, sourceLanguage } from "../languages/index.js";
 import { sourceTerms } from "../pipeline/lexicon.js";
 import { mineTerms, toGlossary } from "../pipeline/terms.js";
+import { inspectKrkrImages } from "../engines/krkr/assets.js";
 import {
   API_FORMATS,
   DEFAULT_BASE_URL,
@@ -307,6 +308,31 @@ async function commandScan(dir, sink) {
   // longer; keep at least one space so the columns stay readable.
   for (const [file, count] of top) sink.out("  " + file.padEnd(24) + (file.length >= 24 ? " " : "") + count);
   return unreadable ? { payload, outcome: "findings" } : { payload };
+}
+
+/**
+ * Inventory Kirikiri image resources without OCR or model calls.  The result
+ * is intentionally a review list. A player can prepare a replacement PNG and
+ * list it in yakusha/image-overrides.json before install.
+ * @param {string|undefined} dir
+ * @param {{out(line:string):void}} sink
+ */
+async function commandImages(dir, sink) {
+  const { project } = requireProject(dir);
+  if (project.engine !== "krkr") throw new CliError("E_USAGE", "images is supported for Kirikiri games only");
+  const result = inspectKrkrImages(project);
+  sink.out("images    : " + result.images.length + " assets");
+  sink.out("referenced: " + result.referenced);
+  sink.out("candidates: " + result.candidates + " (manual review)");
+  sink.out("overrides : " + result.overrides.configured + " configured");
+  if (result.overrides.problems.length > 0) {
+    for (const problem of result.overrides.problems) sink.out("WARNING   : " + problem);
+  }
+  for (const row of result.images.filter((item) => item.candidate).slice(0, 50)) {
+    const refs = row.references.length ? " [" + row.references.length + " refs]" : "";
+    sink.out("  " + row.name + refs + (row.sourceText ? " source=" + row.sourceText : ""));
+  }
+  return { payload: result };
 }
 
 /**
@@ -1479,6 +1505,7 @@ async function commandConfig(args, sink) {
 /** The command table: name → handler. The CLI and the GUI dispatch through it. */
 const commands = {
   scan: (dir, flags, sink) => commandScan(dir, sink),
+  images: (dir, flags, sink) => commandImages(dir, sink),
   extract: (dir, flags, sink) => commandExtract(dir, flags, sink),
   status: (dir, flags, sink) => commandStatus(dir, sink),
   verify: (dir, flags, sink) => commandVerify(dir, flags, sink),
