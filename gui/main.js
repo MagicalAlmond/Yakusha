@@ -48,6 +48,7 @@ import { readWindowState, WINDOW_STATE_FILE, writeWindowState } from "./window-s
 import { listExecutables, launchDirectory, localeEmulatorPath } from "../src/engines/launch.js";
 import { configFilePath } from "../src/cli/config.js";
 import { createProvider, listModels, isDeepSeekEndpoint } from "../src/pipeline/provider.js";
+import { readOcrReview, writeOcrReview, writeImageOverride } from "./image-tools.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
@@ -498,6 +499,18 @@ function registerIpc() {
         error: { code: error && error.code ? error.code : "E_INTERNAL", message: String(error && error.message ? error.message : error) },
       };
     }
+  });
+  ipcMain.handle("gui:ocr-load", (_event, file) => {
+    try { return { ok: true, ...readOcrReview(file) }; }
+    catch (error) { return { ok: false, error: { code: error?.code || "E_OCR_REVIEW", message: error?.message || String(error) } }; }
+  });
+  ipcMain.handle("gui:ocr-review", (_event, file, corrections) => {
+    try { return { ok: true, ...writeOcrReview(file, corrections) }; }
+    catch (error) { return { ok: false, error: { code: error?.code || "E_OCR_REVIEW", message: error?.message || String(error) } }; }
+  });
+  ipcMain.handle("gui:image-override", (_event, root, source, replacement, expectedSourceSha256) => {
+    try { return { ok: true, ...writeImageOverride(root, source, replacement, expectedSourceSha256) }; }
+    catch (error) { return { ok: false, error: { code: error?.code || "E_IMAGE", message: error?.message || String(error) } }; }
   });
   ipcMain.handle("gui:pick-directory", async () => {
     const win = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null;

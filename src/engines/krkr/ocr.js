@@ -16,6 +16,7 @@ import { execFileSync } from "node:child_process";
 
 import { openXp3 } from "./xp3.js";
 import { IMAGE } from "./assets.js";
+import crypto from "node:crypto";
 
 function coded(code, message) {
   const error = new Error(message);
@@ -135,6 +136,8 @@ export function ocrKrkrImage(project, source, options = {}) {
       ocrSchema: 1,
       source: image.name,
       archive: image.archive,
+      sourceBytes: image.data.length,
+      sourceSha256: crypto.createHash("sha256").update(image.data).digest("hex"),
       engine: "tesseract",
       language: lang,
       psm,
@@ -149,4 +152,28 @@ export function ocrKrkrImage(project, source, options = {}) {
   }
 }
 
-export default { parseTesseractTsv, resolveOcrExecutable, readKrkrImage, ocrKrkrImage };
+/** Apply human corrections to an OCR record without translating anything. */
+export function reviewOcrRecord(record, corrections = []) {
+  if (!record || record.ocrSchema !== 1 || !Array.isArray(record.segments)) throw coded("E_OCR_REVIEW", "invalid OCR review record");
+  const segments = record.segments.flatMap((segment, index) => {
+    const correction = Array.isArray(corrections) ? corrections.find((item) => Number(item?.index) === index) : null;
+    const text = correction && typeof correction.text === "string" ? correction.text.trim() : String(segment.text || "").trim();
+    // Blank corrections are an explicit way to discard a false-positive OCR
+    // segment. This is important for decorative menu art where Tesseract may
+    // invent punctuation or isolated glyphs between real words.
+    if (correction && (correction.remove === true || text === "")) return [];
+    if (!text) throw coded("E_OCR_REVIEW", "reviewed OCR segments cannot be empty");
+    return [{ ...segment, text, reviewed: Boolean(correction) }];
+  });
+  if (segments.length === 0) throw coded("E_OCR_REVIEW", "reviewed OCR must keep at least one segment");
+  return {
+    ...record,
+    text: segments.map((segment) => segment.text).join(" "),
+    segments,
+    review: "approved",
+    reviewedAt: new Date().toISOString(),
+    translated: false,
+  };
+}
+
+export default { parseTesseractTsv, resolveOcrExecutable, readKrkrImage, ocrKrkrImage, reviewOcrRecord };

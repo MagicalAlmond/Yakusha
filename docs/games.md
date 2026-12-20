@@ -266,7 +266,7 @@ XP3 索引只读标准格式：索引体以 `File` 开头的是标准索引；�
 `doctor` 装前 `install info` / verdict `not-installed`，装后 `install ok` / `runtime ok` / verdict `ready`。
 游戏自己的 `data.xp3` 从不修改。
 
-图片菜单验收补充：`yakusha images` 在真实隔离副本中识别出标题界面资源，并报告尺寸与可解析脚本引用。人工制作的中文 `title_bt_newgame.png` 通过 `yakusha/image-overrides.json` 安装进同一个 patch 归档，`install` 返回 `imageEntries: 1`，回读的 XP3 条目与替换图字节一致。随后使用 Locale Emulator 启动，进程和可见窗口标题检查通过；`uninstall` 后 `doctor` 回到 `not-installed`，原始 XP3 SHA-256 不变。图片文字仍需要人工制作或审核，工具不会自动 OCR 或猜测覆盖位置。
+图片菜单验收补充：`yakusha images` 在真实隔离副本中识别出标题界面资源，并报告尺寸与可解析脚本引用。使用本地 Tesseract 对标题按钮生成待审核 JSON，实测平均置信度只有 18.49%，人工修正了可见日文并删除一个装饰性误识别段，结果标记为 `approved`。人工制作的中文 `title_bt_newgame.png` 通过 `yakusha/image-overrides.json` 安装进同一个 patch 归档，`install` 返回 `imageEntries: 1`，回读的 XP3 条目与替换图字节一致。审核记录中的原图 SHA-256 与归档再次校验，尺寸不一致或源图变化都会拒绝登记。随后使用 Locale Emulator 启动，进程和可见窗口标题检查通过；`uninstall` 后 `doctor` 回到 `not-installed`，原始 XP3 SHA-256 不变。OCR 只生成待审核记录，图片文字仍需要人工制作或确认，工具不会调用模型或自动猜测覆盖位置。
 
 根目录形状是目录里（或其 `data/` 子目录里）放着 `.xp3` 归档；`findKrkrRoot` 往下最多 3 层
 找这个形状，同层出现多个项目报 `E_MULTI_ROOT` 并列出候选（`src/engines/krkr/project.js:99-114`），

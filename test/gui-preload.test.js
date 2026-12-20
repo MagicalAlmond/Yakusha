@@ -30,10 +30,10 @@ test("gui-preload: the bridge is exposed as window.yakusha with the documented s
   assert.equal(WORLD, "yakusha");
   assert.deepEqual(Object.keys(api).sort(), [
     "cancel", "checkLocaleLauncher", "clearApiKey", "commands", "hasApiKey", "listModels", "loadDictionary",
-    "loadGlossary", "logPath", "logTail", "onProgress", "onResult", "onWarning", "openFolder", "openLog",
+    "loadGlossary", "loadOcr", "logPath", "logTail", "onProgress", "onResult", "onWarning", "openFolder", "openLog",
     "pathForFile", "pickDirectory", "pickOpenFile", "pickSaveFile", "projectState",
     "resolveInput", "run", "saveApiKey", "saveEntries", "saveEntry", "saveGlossary",
-    "termTools", "testProvider",
+    "saveImageOverride", "saveOcrReview", "termTools", "testProvider",
   ]);
 });
 
@@ -128,6 +128,19 @@ test("gui-preload: file dialogs, provider probe, batches and glossary pass argum
     ["gui:glossary-load", "C:/games/x", undefined],
     ["gui:glossary-load", "C:/games/x", "C:/shared/terms.json"],
     ["gui:glossary-save", "C:/games/x", [{ source: "HP", target: "生命" }], "C:/shared/terms.json"],
+  ]);
+});
+
+test("gui-preload: OCR review and image override channels pass their arguments through", async () => {
+  stub.__reset();
+  await api.loadOcr("D:/games/x/yakusha/image-ocr.json");
+  await api.saveOcrReview("D:/games/x/yakusha/image-ocr.json", [{ index: 0, text: "げーむ" }]);
+  await api.saveImageOverride("D:/games/x", "graphic/title.png", "D:/art/title.png", "sha256");
+  await flush();
+  assert.deepEqual(state.rendererInvokes, [
+    ["gui:ocr-load", "D:/games/x/yakusha/image-ocr.json"],
+    ["gui:ocr-review", "D:/games/x/yakusha/image-ocr.json", [{ index: 0, text: "げーむ" }]],
+    ["gui:image-override", "D:/games/x", "graphic/title.png", "D:/art/title.png", "sha256"],
   ]);
 });
 

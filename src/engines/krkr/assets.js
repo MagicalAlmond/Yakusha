@@ -10,6 +10,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import crypto from "node:crypto";
 
 import { openXp3 } from "./xp3.js";
 import { decodeKs } from "./ks.js";
@@ -22,7 +23,7 @@ function basenameWithoutExtension(value) {
   return path.posix.basename(value).replace(/\.[^.]+$/, "");
 }
 
-function imageDimensions(data, name) {
+export function imageDimensions(data, name) {
   try {
     if (/\.png$/i.test(name) && data.length >= 24 && data.toString("latin1", 1, 4) === "PNG") {
       return { width: data.readUInt32BE(16), height: data.readUInt32BE(20) };
@@ -193,6 +194,69 @@ export function buildImageOverrides(project, skipArchive = null) {
   return { files, problems };
 }
 
+/**
+ * Save one reviewed replacement mapping without touching the game's archives.
+ * The source must exist in an original XP3 and the replacement must be an
+ * image with matching dimensions when both formats expose dimensions.
+ */
+export function saveImageOverride(project, source, replacement, options = {}) {
+  const sourceName = String(source || "").replaceAll("\\", "/").replace(/^\/+/, "");
+  if (!IMAGE.test(sourceName)) throw codedAsset("E_IMAGE_SOURCE", "image override source must be a PNG, BMP, JPEG or WebP asset");
+  const replacementFile = path.isAbsolute(String(replacement || ""))
+    ? String(replacement)
+    : path.resolve(project.root, String(replacement || ""));
+  if (!fs.existsSync(replacementFile) || !fs.statSync(replacementFile).isFile()) {
+    throw codedAsset("E_IMAGE_REPLACEMENT", "replacement image not found: " + replacement);
+  }
+  if (!IMAGE.test(replacementFile)) throw codedAsset("E_IMAGE_REPLACEMENT", "replacement must be a PNG, BMP, JPEG or WebP image");
+  const sourceKey = imageKey(sourceName);
+  let sourceData = null;
+  let sourceArchive = null;
+  for (const archivePath of project.archives || []) {
+    const archiveName = path.basename(archivePath);
+    if (/^patch\d*\.xp3$/i.test(archiveName)) continue;
+    let archive;
+    try { archive = openXp3(archivePath); } catch { continue; }
+    const entry = archive.entries.find((item) => imageKey(item.name) === sourceKey);
+    if (!entry) continue;
+    if (sourceData) throw codedAsset("E_IMAGE_SOURCE", "image asset is present in more than one original archive: " + sourceName);
+    sourceData = entry.read();
+    sourceArchive = archiveName;
+  }
+  if (!sourceData) throw codedAsset("E_IMAGE_SOURCE", "image asset was not found in the original XP3 archives: " + sourceName);
+  if (options.expectedSourceSha256) {
+    const actual = crypto.createHash("sha256").update(sourceData).digest("hex");
+    if (actual !== String(options.expectedSourceSha256)) throw codedAsset("E_IMAGE_STALE", "the source image changed since OCR review; run OCR again");
+  }
+  const replacementData = fs.readFileSync(replacementFile);
+  const sourceSize = imageDimensions(sourceData, sourceName);
+  const replacementSize = imageDimensions(replacementData, replacementFile);
+  if (sourceSize.width && sourceSize.height && replacementSize.width && replacementSize.height &&
+      (sourceSize.width !== replacementSize.width || sourceSize.height !== replacementSize.height)) {
+    throw codedAsset("E_IMAGE_DIMENSIONS", `replacement dimensions ${replacementSize.width}x${replacementSize.height} do not match source ${sourceSize.width}x${sourceSize.height}`);
+  }
+  const loaded = loadImageOverrides(project);
+  if (loaded.problems.length > 0) throw codedAsset("E_IMAGE_CONFIG", loaded.problems[0]);
+  const relative = path.relative(project.root, replacementFile).replaceAll(path.sep, "/");
+  const replacementValue = relative && !relative.startsWith("..") ? relative : replacementFile;
+  const entries = loaded.entries.map((row) => ({ source: row.source, replacement: path.isAbsolute(row.replacement) ? row.replacement : path.relative(project.root, row.replacement).replaceAll(path.sep, "/") }));
+  const existing = entries.find((row) => imageKey(row.source) === sourceKey);
+  if (existing) existing.replacement = replacementValue;
+  else entries.push({ source: sourceName, replacement: replacementValue });
+  const file = imageOverridesPath(project);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const temp = file + ".tmp-" + process.pid + "-" + Date.now();
+  fs.writeFileSync(temp, JSON.stringify({ entries }, null, 2) + "\n", "utf8");
+  fs.renameSync(temp, file);
+  return { file, source: sourceName, replacement: replacementValue, archive: sourceArchive, sourceSize, replacementSize, entries: entries.length, changed: true };
+}
+
+function codedAsset(code, message) {
+  const error = new Error(message);
+  error.code = code;
+  return error;
+}
+
 export { IMAGE, OVERRIDES };
 
-export default { inspectKrkrImages, buildImageOverrides, loadImageOverrides, imageOverridesPath };
+export default { inspectKrkrImages, buildImageOverrides, loadImageOverrides, imageOverridesPath, saveImageOverride, imageDimensions };

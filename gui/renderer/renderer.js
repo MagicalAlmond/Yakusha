@@ -1510,8 +1510,71 @@ async function runImageOcr() {
   const source = window.prompt(t("ocr.pick", { candidates: hint }), candidates[0]);
   if (!source || !source.trim()) return;
   const out = String(currentDir).replace(/[\\/]$/, "") + "\\yakusha\\image-ocr.json";
-  await run("ocr", [currentDir], { image: source.trim(), out });
+  const result = await run("ocr", [currentDir], { image: source.trim(), out });
+  if (result?.ok && result.out) openImageReview(result.out);
 }
+
+let imageReviewState = null;
+function openImageReview(file) {
+  const dialog = $("image-review-dialog");
+  if (!dialog || typeof window.yakusha.loadOcr !== "function") return;
+  window.yakusha.loadOcr(file).then((answer) => {
+    if (!answer?.ok || !answer.record) {
+      showToast({ title: t("cmd.ocr"), detail: answer?.error?.message || t("player.failed"), kind: "error" });
+      return;
+    }
+    imageReviewState = { file, record: answer.record, replacement: "" };
+    setValue("image-replacement-path", "");
+    const confidence = answer.record.confidence === null || answer.record.confidence === undefined ? "—" : String(answer.record.confidence);
+    setText("image-review-info", answer.record.source + " · " + t("ocr.confidence", { confidence }) + (Number(answer.record.confidence) < 70 ? " · " + t("ocr.lowConfidence") : ""));
+    setText("image-review-hint", t("ocr.removeHint"));
+    const list = $("image-review-list");
+    list.replaceChildren();
+    for (const [index, segment] of answer.record.segments.entries()) {
+      const row = document.createElement("label");
+      row.className = "image-review-row";
+      const caption = document.createElement("span");
+      caption.textContent = "#" + (index + 1) + " · " + (segment.confidence ?? "—") + "%";
+      const input = document.createElement("input");
+      input.type = "text";
+      input.value = segment.text || "";
+      input.dataset.index = String(index);
+      row.append(caption, input);
+      list.appendChild(row);
+    }
+    dialog.showModal();
+  });
+}
+function imageReviewCorrections() {
+  return [...$("image-review-list").querySelectorAll("input[data-index]")].map((input) => ({ index: Number(input.dataset.index), text: input.value }));
+}
+async function saveImageReview(withReplacement) {
+  if (!imageReviewState || typeof window.yakusha.saveOcrReview !== "function") return;
+  const reviewed = await window.yakusha.saveOcrReview(imageReviewState.file, imageReviewCorrections());
+  if (!reviewed?.ok) {
+    showToast({ title: t("cmd.ocr"), detail: reviewed?.error?.message || t("player.failed"), kind: "error" });
+    return;
+  }
+  imageReviewState.record = reviewed.record || imageReviewState.record;
+  if (!withReplacement) {
+    showToast({ title: t("cmd.ocr"), detail: t("ocr.reviewSaved"), kind: "success" });
+    return;
+  }
+  const picked = await window.yakusha.pickOpenFile(t("ocr.chooseReplacement"), ["png", "bmp", "jpg", "jpeg", "webp"]);
+  if (!picked) return;
+  const saved = await window.yakusha.saveImageOverride(currentDir, imageReviewState.record.source, picked, imageReviewState.record.sourceSha256);
+  if (!saved?.ok) {
+    const detail = saved?.error?.code === "E_IMAGE_DIMENSIONS" ? t("ocr.dimensionMismatch") : saved?.error?.code === "E_IMAGE_STALE" ? t("ocr.stale") : saved?.error?.message || t("player.failed");
+    showToast({ title: t("cmd.ocr"), detail, kind: "error" });
+    return;
+  }
+  imageReviewState.replacement = picked;
+  setValue("image-replacement-path", picked);
+  showToast({ title: t("cmd.ocr"), detail: t("ocr.overrideSaved"), kind: "success" });
+}
+$("image-review-close")?.addEventListener("click", () => $("image-review-dialog")?.close());
+$("image-review-save")?.addEventListener("click", () => saveImageReview(false));
+$("image-review-apply")?.addEventListener("click", () => saveImageReview(true));
 
 const launchRun = $("launch-run");
 if (launchRun) launchRun.addEventListener("click", () => launchCurrent(false));

@@ -4,12 +4,12 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { inspectKrkrImages, loadImageOverrides } from "../src/engines/krkr/assets.js";
+import { inspectKrkrImages, loadImageOverrides, saveImageOverride } from "../src/engines/krkr/assets.js";
 import { installPatch } from "../src/engines/krkr/patch.js";
 import { buildXp3 } from "../src/engines/krkr/xp3writer.js";
 import { openXp3 } from "../src/engines/krkr/xp3.js";
 import { runCommand } from "../src/cli/runner.js";
-import { parseTesseractTsv, resolveOcrExecutable } from "../src/engines/krkr/ocr.js";
+import { parseTesseractTsv, resolveOcrExecutable, reviewOcrRecord } from "../src/engines/krkr/ocr.js";
 
 const made = [];
 const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64");
@@ -86,5 +86,55 @@ test("ocr command requires a selected image and never falls back to translation"
   await assert.rejects(
     () => runCommand("ocr", [game.root], { flags: { "ocr-path": "C:/missing/tesseract.exe" }, sink: { out() {}, warn() {} } }),
     (error) => error.code === "E_USAGE" && /--image/.test(error.message),
+  );
+});
+
+test("reviewed OCR can be corrected offline and marked approved", () => {
+  const record = { ocrSchema: 1, source: "button.png", segments: [
+    { text: "新し", confidence: 40, box: { left: 0, top: 0, width: 1, height: 1 } },
+    { text: "い", confidence: 80, box: { left: 1, top: 0, width: 1, height: 1 } },
+  ], review: "required", translated: false };
+  const reviewed = reviewOcrRecord(record, [{ index: 0, text: "新しい" }]);
+  assert.equal(reviewed.review, "approved");
+  assert.equal(reviewed.text, "新しい い");
+  assert.equal(reviewed.segments[0].reviewed, true);
+});
+
+test("reviewed OCR can remove a decorative false-positive segment", () => {
+  const record = { ocrSchema: 1, source: "button.png", segments: [
+    { text: "げーむ", confidence: 40, box: { left: 0, top: 0, width: 1, height: 1 } },
+    { text: "。", confidence: 0, box: { left: 1, top: 0, width: 1, height: 1 } },
+  ], review: "required", translated: false };
+  const reviewed = reviewOcrRecord(record, [{ index: 1, text: "" }]);
+  assert.equal(reviewed.review, "approved");
+  assert.equal(reviewed.segments.length, 1);
+  assert.equal(reviewed.text, "げーむ");
+});
+
+test("reviewed OCR refuses to approve an empty result", () => {
+  const record = { ocrSchema: 1, source: "button.png", segments: [
+    { text: "。", confidence: 0, box: { left: 0, top: 0, width: 1, height: 1 } },
+  ], review: "required", translated: false };
+  assert.throws(() => reviewOcrRecord(record, [{ index: 0, text: "" }]), (error) => error.code === "E_OCR_REVIEW");
+});
+
+test("image override helper rejects a replacement with different dimensions", () => {
+  const game = project();
+  const replacement = path.join(game.root, "wrong-size.png");
+  const png2x1 = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64");
+  fs.writeFileSync(replacement, png2x1);
+  assert.throws(
+    () => saveImageOverride(game, "graphic/frame/interface/title/title_bt_newgame.png", replacement),
+    (error) => error.code === "E_IMAGE_DIMENSIONS",
+  );
+});
+
+test("image override helper rejects a stale OCR source hash", () => {
+  const game = project();
+  const replacement = path.join(game.root, "translated-button.png");
+  fs.writeFileSync(replacement, png);
+  assert.throws(
+    () => saveImageOverride(game, "graphic/frame/interface/title/title_bt_newgame.png", replacement, { expectedSourceSha256: "stale" }),
+    (error) => error.code === "E_IMAGE_STALE",
   );
 });

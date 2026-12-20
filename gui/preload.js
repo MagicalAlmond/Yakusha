@@ -72,6 +72,9 @@ contextBridge.exposeInMainWorld(WORLD, {
   termTools: (root, request) => ipcRenderer.invoke("gui:term-tools", root, request),
   loadGlossary: (root, file) => ipcRenderer.invoke("gui:glossary-load", root, file),
   saveGlossary: (root, entries, file) => ipcRenderer.invoke("gui:glossary-save", root, entries, file),
+  loadOcr: (file) => ipcRenderer.invoke("gui:ocr-load", file),
+  saveOcrReview: (file, corrections) => ipcRenderer.invoke("gui:ocr-review", file, corrections),
+  saveImageOverride: (root, source, replacement, expectedSourceSha256) => ipcRenderer.invoke("gui:image-override", root, source, replacement, expectedSourceSha256),
 
   /** @param {(e: {runId: number, command: string, progress: object}) => void} cb */
   onProgress: (cb) => {

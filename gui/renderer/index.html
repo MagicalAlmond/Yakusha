@@ -475,6 +475,14 @@
       <div class="hero-actions"><button class="btn" value="no" formnovalidate autofocus data-i18n="quality.cancel">Cancel</button><button class="btn primary" id="confirm-yes" value="yes"></button></div>
     </form>
   </dialog>
+  <dialog id="image-review-dialog" aria-labelledby="image-review-title">
+    <header><h2 id="image-review-title" data-i18n="ocr.reviewTitle"></h2><button class="btn small ghost" id="image-review-close" type="button" data-i18n="terms.close"></button></header>
+    <p class="small" id="image-review-info"></p>
+    <p class="small muted" id="image-review-hint"></p>
+    <div id="image-review-list"></div>
+    <label class="form-field"><span data-i18n="ocr.replacement"></span><input id="image-replacement-path" readonly></label>
+    <footer><button class="btn small" id="image-review-save" type="button" data-i18n="ocr.saveReview"></button><button class="btn primary" id="image-review-apply" type="button" data-i18n="ocr.applyReplacement"></button></footer>
+  </dialog>
   <script src="renderer.js"></script>
   <dialog id="terms-dialog" aria-labelledby="terms-title">
     <header><h2 id="terms-title"></h2><button class="btn small ghost" id="terms-close" data-i18n="terms.close"></button></header>
