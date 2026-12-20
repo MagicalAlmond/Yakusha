@@ -64,9 +64,27 @@ test("krkr image overrides are validated and delivered through patch.xp3", () =>
   const loaded = loadImageOverrides(game);
   assert.equal(loaded.entries.length, 1);
   const result = installPatch(game, { entries: { "こんにちは": { text: "你好", locator: ["data.xp3:scenario/title.ks:2"] } } });
-  assert.equal(result.imageEntries, 1);
+  assert.equal(result.imageEntries, 2);
   const archive = openXp3(result.path);
   assert.deepEqual(archive.entry("graphic/frame/interface/title/title_bt_newgame.png").read(), fs.readFileSync(replacement));
+  assert.deepEqual(archive.entry("title_bt_newgame.png").read(), fs.readFileSync(replacement));
+});
+
+test("krkr image overrides avoid root aliases when a basename is ambiguous", () => {
+  const game = project();
+  const second = path.join(game.dataDir, "extra.xp3");
+  fs.writeFileSync(second, buildXp3([{ name: "other/title_bt_newgame.png", data: png }]));
+  game.archives.push(second);
+  const replacement = path.join(game.root, "translated-button.png");
+  fs.writeFileSync(replacement, Buffer.concat([png, Buffer.from("translated", "utf8")]));
+  fs.mkdirSync(path.join(game.root, "yakusha"), { recursive: true });
+  fs.writeFileSync(path.join(game.root, "yakusha", "image-overrides.json"), JSON.stringify({ entries: [
+    { source: "graphic/frame/interface/title/title_bt_newgame.png", replacement: "translated-button.png" },
+  ] }));
+  const result = installPatch(game, { entries: { "こんにちは": { text: "你好", locator: ["data.xp3:scenario/title.ks:2"] } } });
+  const archive = openXp3(result.path);
+  assert.equal(result.imageEntries, 1);
+  assert.equal(archive.entry("title_bt_newgame.png"), null);
 });
 
 test("approved OCR records can generate a reviewed replacement and keep collection rows intact", () => {

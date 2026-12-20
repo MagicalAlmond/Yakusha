@@ -97,7 +97,8 @@ try {
   const project = openKrkrProject(root);
   const installed = installPatch(project, dictionary);
   const patchArchive = openXp3(installed.path);
-  const imageMatches = patchArchive.entry("graphic/frame/interface/title/title_bt_newgame.png").read().equals(fs.readFileSync(replacement));
+  const imageMatches = patchArchive.entry("graphic/frame/interface/title/title_bt_newgame.png").read().equals(fs.readFileSync(replacement)) &&
+    patchArchive.entry("title_bt_newgame.png").read().equals(fs.readFileSync(replacement));
   const rollback = uninstallPatch(project);
   const restoredHash = (await import("node:crypto")).createHash("sha256").update(fs.readFileSync(originalArchive)).digest("hex");
   const ok = translated.ok === true && calls === 1 && authorized && requestValid &&
@@ -105,7 +106,7 @@ try {
     sidecar.length === 1 && JSON.parse(fs.readFileSync(sidecarPath, "utf8"))[0].review === "approved" &&
     JSON.parse(fs.readFileSync(sidecarPath, "utf8"))[0].segments?.[0]?.translation === "译:新しいゲーム" &&
     dictionary.entries?.["こんにちは"]?.text === "译:こんにちは" &&
-    override.entries === 1 && installed.imageEntries === 1 && imageMatches &&
+    override.entries === 1 && installed.imageEntries === 2 && imageMatches &&
     rollback.removed === true && originalHash === restoredHash;
   const summary = {
     schema: 1,
@@ -116,7 +117,7 @@ try {
     requestValid,
     plainTextTranslated: dictionary.entries?.["こんにちは"]?.text || null,
     ocr: { scanned: ocr.scanned || 0, recognized: ocr.recognized || 0, translated: ocr.translated || 0 },
-    imageReplacement: { configured: override.entries, installed: installed.imageEntries, matches: imageMatches, rolledBack: rollback.removed, originalUnchanged: originalHash === restoredHash },
+    imageReplacement: { configured: override.entries, installed: installed.imageEntries, matches: imageMatches, rootAlias: true, rolledBack: rollback.removed, originalUnchanged: originalHash === restoredHash },
     sidecar: "yakusha/ocr-results.json",
   };
   process.stdout.write(JSON.stringify(summary, null, 2) + "\n");

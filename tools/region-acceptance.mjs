@@ -25,6 +25,8 @@ let run = false;
 let rollback = false;
 let visual = false;
 let windowTimeout = 15000;
+let settleMs = 3000;
+let screenshot = "";
 for (let i = 0; i < args.length; i += 1) {
   if (args[i] === "--dir") dir = args[++i] || "";
   else if (args[i] === "--exe") exe = args[++i] || exe;
@@ -32,9 +34,11 @@ for (let i = 0; i < args.length; i += 1) {
   else if (args[i] === "--run") run = true;
   else if (args[i] === "--rollback") rollback = true;
   else if (args[i] === "--visual") visual = true;
+  else if (args[i] === "--screenshot") screenshot = args[++i] || "";
   else if (args[i] === "--window-timeout") windowTimeout = Math.max(1000, Number(args[++i]) || windowTimeout);
+  else if (args[i] === "--settle-ms") settleMs = Math.max(0, Number(args[++i]) || settleMs);
   else if (args[i] === "--help" || args[i] === "-h") {
-    console.log("Usage: node tools/region-acceptance.mjs --dir <isolated-game-copy> [--exe game.exe] [--locale-path LEProc.exe] [--run] [--visual] [--window-timeout ms] [--rollback]");
+    console.log("Usage: node tools/region-acceptance.mjs --dir <isolated-game-copy> [--exe game.exe] [--locale-path LEProc.exe] [--run] [--visual] [--screenshot file.png] [--window-timeout ms] [--settle-ms ms] [--rollback]");
     process.exit(0);
   } else throw new Error("unknown argument: " + args[i]);
 }
@@ -121,6 +125,16 @@ function terminateProcess(pid) {
   if (process.platform !== "win32" || !pid) return false;
   try { execFileSync("taskkill", ["/PID", String(pid), "/T", "/F"], { stdio: "ignore", windowsHide: true }); return true; } catch { return false; }
 }
+function captureWindow(pid, target) {
+  if (process.platform !== "win32") return { ok: false, error: "window capture is only supported on Windows" };
+  const output = path.resolve(target);
+  const helper = path.join(ROOT, "tools", "window-capture.ps1");
+  const result = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", helper, "-TargetPid", String(pid), "-Out", output], { encoding: "utf8", windowsHide: true });
+  const line = (result.stdout || "").trim().split(/\r?\n/).filter(Boolean).at(-1) || "";
+  if (result.status !== 0) return { ok: false, error: (result.stderr || line || "window capture failed").trim() };
+  try { return { ok: true, ...JSON.parse(line) }; }
+  catch { return { ok: false, error: "window capture returned invalid metadata" }; }
+}
 const doctor = cli(["doctor", dir]);
 if (!doctor.body.ok) throw new Error("doctor failed: " + JSON.stringify(doctor.body.error));
 const missing = cli(["launch", dir, "--exe", exe, "--locale", "japanese"], { ...env, PATH: "" });
@@ -137,6 +151,13 @@ if (run) {
   report.window = await waitForWindow(path.basename(exe, path.extname(exe)), beforePids);
   if (!report.window.processFound) throw new Error("Locale Emulator reported success, but the game process did not appear within " + windowTimeout + " ms");
   if (!report.window.windowFound) throw new Error("Game process appeared, but no visible game window was found within " + windowTimeout + " ms");
+  if (settleMs) await wait(settleMs);
+  if (screenshot) {
+    const captured = captureWindow(report.window.pid || launched.body.pid, screenshot);
+    if (!captured.ok) throw new Error("game window screenshot failed: " + captured.error);
+    report.window.screenshot = captured;
+    if (!captured.visualReady) throw new Error("game window screenshot is blank or not rendered yet: " + JSON.stringify(captured));
+  }
   if (rollback) terminateProcess(report.window.pid || launched.body.pid);
 }
 if (rollback) {

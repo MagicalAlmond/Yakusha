@@ -176,11 +176,19 @@ export function inspectKrkrImages(project) {
 export function buildImageOverrides(project, skipArchive = null) {
   const loaded = loadImageOverrides(project);
   const available = new Map();
+  const basenameCounts = new Map();
+  const rootNames = new Set();
   for (const archivePath of project.archives) {
     const archiveName = path.basename(archivePath);
     if (skipArchive && archiveName.toLowerCase() === String(skipArchive).toLowerCase()) continue;
     let archive; try { archive = openXp3(archivePath); } catch { continue; }
-    for (const entry of archive.entries) if (IMAGE.test(entry.name)) available.set(imageKey(entry.name), entry.name);
+    for (const entry of archive.entries) {
+      if (!IMAGE.test(entry.name)) continue;
+      available.set(imageKey(entry.name), entry.name);
+      const basename = path.posix.basename(entry.name).toLowerCase();
+      basenameCounts.set(basename, (basenameCounts.get(basename) || 0) + 1);
+      if (!entry.name.includes("/")) rootNames.add(basename);
+    }
   }
   const files = [];
   const problems = [...loaded.problems];
@@ -189,7 +197,18 @@ export function buildImageOverrides(project, skipArchive = null) {
       problems.push("image override source is not present in the game: " + row.source);
       continue;
     }
-    files.push({ name: available.get(row.sourceKey), data: fs.readFileSync(row.replacement) });
+    const sourceName = available.get(row.sourceKey);
+    const data = fs.readFileSync(row.replacement);
+    files.push({ name: sourceName, data });
+    // KAG projects commonly register only the archive root as an auto path.
+    // Keep the original path for engines that support full archive paths, and
+    // add a root alias when the basename is unique. This makes a replacement
+    // visible to games whose scripts request `button.png` without exposing a
+    // guessed alias when two assets share the same basename.
+    const basename = path.posix.basename(sourceName);
+    if (basename && basename !== sourceName && basenameCounts.get(basename.toLowerCase()) === 1 && !rootNames.has(basename.toLowerCase())) {
+      files.push({ name: basename, data });
+    }
   }
   return { files, problems };
 }
