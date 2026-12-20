@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+- 安装前预览现在显示本地词典的交付统计、待翻译数量和术语变更提示。预览只读取本地词典与术语表，不调用翻译接口。
+- 新增 `tools/region-acceptance.mjs`，可在真实隔离游戏副本上检查 `doctor`、已安装交付层和缺少 Locale Emulator 时的 `E_LOCALE` 路径，并可在明确传入 `--run` 时通过已安装的日语区域工具启动。
+
 - Add offline P1 role cards and context review. Players can inspect canonical names, aliases, variants, first locations and grouped residual-language or glossary-drift findings, then jump to the affected dictionary entry without spending API credits.
 
 - Fix the terminology scan dialog when a project contains source-name candidates. Alias and name candidates now render reliably before offline rename and undo workflows.

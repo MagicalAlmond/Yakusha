@@ -101,7 +101,43 @@ window.playerView = (() => {
     try {
       const info = [$("delivery-copy").textContent, $("delivery-caution").textContent].filter(Boolean).join("\n");
       if (command === "uninstall") return await ask(label("restore"), label("remove") + "\n" + info, label("restore"));
-      if (command === "install") return await ask(label("apply"), currentTitle + "\n" + info, label("apply"));
+      if (command === "install") {
+        let dict;
+        try {
+          dict = await window.yakusha.loadDictionary(currentDir);
+        } catch (error) {
+          showToast({ title: label("prepare"), detail: error?.message || label("failed"), kind: "error" });
+          return false;
+        }
+        if (!dict?.ok && dict?.error) {
+          showToast({ title: label("prepare"), detail: dict.error.message || label("failed"), kind: "error" });
+          return false;
+        }
+        const entries = dict?.entries ? Object.values(dict.entries) : [];
+        const translated = entries.filter(entry => entry && !entry.pending && String(entry.text || "").length > 0).length;
+        const pending = entries.filter(entry => entry && entry.pending).length;
+        let glossaryChanges = 0;
+        try {
+          const glossary = glossaryState.loadedFor === currentDir
+            ? { entries: glossaryEntries() }
+            : await window.yakusha.loadGlossary(currentDir);
+          const terms = Array.isArray(glossary?.entries) ? glossary.entries : [];
+          for (const entry of entries) {
+            if (!entry || !entry.text) continue;
+            if (terms.some(term => term && term.source && term.target &&
+              String(entry.key || "").includes(term.source) && !String(entry.text).includes(term.target))) glossaryChanges++;
+          }
+        } catch { /* Preview remains useful when no glossary exists or it cannot be read. */ }
+        const reapply = ui.installed && (record().dirty || glossaryChanges > 0);
+        const preview = label("installPreview", {
+          translated,
+          pending,
+          changes: glossaryChanges,
+          reapply: reapply ? label("installReapply") : "",
+          delivery: ui.delivery ? " (" + ui.delivery + ")" : "",
+        });
+        return await ask(label("apply"), currentTitle + "\n" + preview + "\n" + info, label("apply"));
+      }
       if (!configured()) {
         if (service.provider === "mock" && document.body.dataset.page === "workflow") {
           return await ask(label("demo"), label("demoHelp"), t("service.provider.mock"));

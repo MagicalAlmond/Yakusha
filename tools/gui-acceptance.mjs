@@ -215,11 +215,19 @@ async function clickJs(cdp, selector) {
 async function clickCommand(cdp, logFile, selector, command, timeout) {
   const before = countResults(logFile, command);
   await clickSelector(cdp, selector);
+  let confirmation = "";
   if (["translate", "install", "uninstall"].includes(command)) {
     await waitFor(cdp, '$("player-confirm").open', timeout, command + " confirmation");
+    if (command === "install") {
+      confirmation = await cdp.evaluate('$("confirm-info").textContent || ""');
+      if (!/Preview:|安装预览/.test(confirmation) || !/translated|已翻译/.test(confirmation) || !/pending|untranslated|未翻译/.test(confirmation)) {
+        throw new Error("install confirmation did not show the offline delivery preview: " + confirmation);
+      }
+    }
     await clickJs(cdp, "#confirm-yes");
   }
   const event = await waitForRunResult(logFile, command, before, timeout);
+  if (confirmation) event.confirmation = confirmation;
   return event.envelope;
 }
 
