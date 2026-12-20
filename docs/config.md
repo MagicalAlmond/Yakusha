@@ -236,3 +236,5 @@ yakusha config unset <key>
 - [x] `config list` 不回显 key，只报 `set` 与来源。
 - [x] `launch` 的 child env 里没有 `YAKUSHA_API_KEY` / `OPENAI_API_KEY`（`test/launch.test.js` 用注入的 spawn 断言，含大小写变体）。
 - [x] Windows CI（`windows-latest`，Node 22 / 24）通过；测试与实现里都没有 `chmod` 代码或断言。
+
+可以使用 `node tools/remote-ocr-acceptance.mjs` 执行完整的离线验收。脚本会创建一次性 Kirikiri 归档，启动本机 mock OCR 服务，运行真实 `extract` 和 `translate --provider mock --translation-mode ocr`，然后检查普通文本字典、OCR sidecar、认证头和 base64 图片请求。

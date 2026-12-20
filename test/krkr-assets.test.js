@@ -135,6 +135,43 @@ test("remote OCR rejects a mock service with no text", async () => {
   }
 });
 
+test("translate runs plain text and remote OCR through a mock service end to end", async () => {
+  const game = project();
+  await runCommand("extract", [game.root], { sink: { out() {}, warn() {} } });
+  let calls = 0;
+  const server = http.createServer((_request, response) => {
+    calls += 1;
+    response.writeHead(200, { "content-type": "application/json" });
+    response.end(JSON.stringify({ text: "新しいゲーム", confidence: 91 }));
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  try {
+    const address = server.address();
+    const result = await runCommand("translate", [game.root], {
+      flags: {
+        provider: "mock",
+        "translation-mode": "ocr",
+        "ocr-provider": "remote",
+        "ocr-url": `http://127.0.0.1:${address.port}/ocr`,
+      },
+      sink: { out() {}, warn() {} },
+    });
+    assert.equal(result.payload.translationMode, "ocr");
+    assert.equal(result.payload.ocr.scanned, 1);
+    assert.equal(result.payload.ocr.recognized, 1);
+    assert.equal(result.payload.ocr.failed, 0);
+    assert.equal(result.payload.ocr.translated, 1);
+    assert.equal(calls, 1);
+    const sidecar = JSON.parse(fs.readFileSync(path.join(game.root, "yakusha", "ocr-results.json"), "utf8"));
+    assert.equal(sidecar.length, 1);
+    assert.equal(sidecar[0].segments[0].translation, "译:新しいゲーム");
+    const dictionary = JSON.parse(fs.readFileSync(path.join(game.root, "yakusha", "dictionary.json"), "utf8"));
+    assert.equal(dictionary.entries["こんにちは"].text, "译:こんにちは");
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
 test("ocr command requires a selected image and never falls back to translation", async () => {
   const game = project();
   await assert.rejects(

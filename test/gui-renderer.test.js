@@ -33,6 +33,9 @@ const IDS = [
   "service-config", "config-load", "config-provider", "config-api-format", "config-model",
   "config-base-url", "config-save", "config-clear", "config-state", "config-query-models",
   "config-model-list", "config-model-status", "brand-home", "nav-overview", "nav-workflow",
+  "translation-mode", "ocr-provider", "ocr-url", "ocr-url-field", "ocr-path", "ocr-path-field",
+  "ocr-language", "ocr-psm", "ocr-tessdata", "ocr-tessdata-field", "ocr-config-save", "ocr-config-test",
+  "ocr-config-state",
   "nav-dictionary", "nav-settings", "page-overview", "page-workflow", "page-dictionary",
   "page-settings", "overview-heading", "workflow-heading", "dictionary-heading",
   "settings-heading", "project-card-title", "project-card-line", "project-card-engine",
@@ -448,6 +451,24 @@ test("config load fills the provider form and hides the setup banner", async () 
   assert.equal(dom.elements.get("config-base-url").value, "https://api.example.test/v1");
   assert.equal(dom.elements.get("service-banner").hidden, true);
   assert.match(dom.elements.get("config-summary").textContent, /Provider: openai · Format: \(not set\)/);
+});
+
+test("OCR settings switch between local and remote controls", async () => {
+  const dom = makeDom();
+  const provider = dom.elements.get("ocr-provider");
+  await provider.dispatch("change");
+  assert.equal(dom.elements.get("ocr-url-field").hidden, true);
+  assert.equal(dom.elements.get("ocr-path-field").hidden, false);
+  assert.equal(dom.elements.get("ocr-tessdata-field").hidden, false);
+  provider.value = "remote";
+  await provider.dispatch("change");
+  assert.equal(dom.elements.get("ocr-url-field").hidden, false);
+  assert.equal(dom.elements.get("ocr-path-field").hidden, true);
+  assert.equal(dom.elements.get("ocr-tessdata-field").hidden, true);
+  assert.equal(dom.elements.get("ocr-config-test").textContent, "Validate remote OCR URL");
+  dom.elements.get("ocr-url").value = "http://127.0.0.1:8080/ocr";
+  await dom.elements.get("ocr-config-test").click();
+  assert.match(dom.elements.get("ocr-config-state").textContent, /Remote OCR URL is valid/);
 });
 
 test("saving the service writes provider, model and base URL, then reloads", async () => {

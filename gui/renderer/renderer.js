@@ -1080,6 +1080,7 @@ function applyConfig(envelope) {
   setValue("ocr-language", configEntry(values.ocrLanguage) || "jpn");
   setValue("ocr-psm", configEntry(values.ocrPsm) || "6");
   setValue("ocr-tessdata", configEntry(values.tessdataDir));
+  updateOcrProviderFields();
   configValues = values;
   window.playerView?.setService(envelope);
   configEmpty = false;
@@ -1153,6 +1154,7 @@ async function clearConfigForm() {
     setValue("config-model", "");
     setValue("config-base-url", "");
     setValue("translation-mode", "simple"); setValue("ocr-provider", "local"); setValue("ocr-url", ""); setValue("ocr-path", ""); setValue("ocr-language", "jpn"); setValue("ocr-psm", "6"); setValue("ocr-tessdata", "");
+    updateOcrProviderFields();
     renderModelList([]);
     modelStatusState = null;
     setText("config-model-status", "");
@@ -1198,6 +1200,15 @@ async function saveOcrConfig() {
     setText("ocr-config-state", brief(error?.message || error));
     showToast({ title: t("toast.settings"), detail: brief(error?.message || error), kind: "error", timeout: 8000 });
   }
+}
+
+function updateOcrProviderFields() {
+  const remote = $("ocr-provider")?.value === "remote";
+  setHidden("ocr-url-field", !remote);
+  setHidden("ocr-path-field", remote);
+  setHidden("ocr-tessdata-field", remote);
+  const testButton = $("ocr-config-test");
+  if (testButton) testButton.textContent = t(remote ? "ocr.testRemote" : "ocr.testLocal");
 }
 
 async function testOcrConfig() {
@@ -2180,6 +2191,8 @@ const configTest = $("config-test");
 if (configTest) configTest.addEventListener("click", testConnection);
 $("ocr-config-save")?.addEventListener("click", saveOcrConfig);
 $("ocr-config-test")?.addEventListener("click", testOcrConfig);
+$("ocr-provider")?.addEventListener("change", updateOcrProviderFields);
+updateOcrProviderFields();
 $("ocr-path-pick")?.addEventListener("click", async () => {
   const file = await window.yakusha.pickOpenFile(t("ocr.chooseTitle"), [{ name: "Tesseract", extensions: ["exe", "cmd", "bat"] }]);
   if (file) setValue("ocr-path", file);
