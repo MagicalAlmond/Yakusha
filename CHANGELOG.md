@@ -1391,3 +1391,4 @@ First stable release.
 [0.2.0]: https://github.com/MagicalAlmond/Yakusha/releases/tag/v0.2.0
 
 - P2 区域启动体验：支持为游戏选择原生或日语区域启动。日语模式通过 PATH 中的 Locale Emulator LEProc.exe 启动，不修改 Windows 系统区域。缺少外部工具时返回明确提示，Kirikiri 中文 Windows 的 ANSI 启动边界已在隔离副本记录。
+- 翻译模式增加“简单翻译”和“OCR 翻译”。简单模式保持原有纯文本流程，OCR 模式在 Kirikiri 文本翻译完成后调用本地 Tesseract，并用当前翻译 provider 自动翻译识别段落，结果保存到 `yakusha/ocr-results.json`。GUI 设置页支持模式、Tesseract 路径、语言、PSM 和 tessdata 目录配置，配置文件不保存密钥。

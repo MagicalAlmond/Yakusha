@@ -44,6 +44,7 @@ const IPC_CHANNELS = [
   "gui:list-models",
   "gui:log-path",
   "gui:log-tail",
+  "gui:ocr-check",
   "gui:ocr-load",
   "gui:ocr-review",
   "gui:locale-check",

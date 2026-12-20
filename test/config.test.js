@@ -33,6 +33,15 @@ test.after(() => {
   for (const dir of created) fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test("OCR configuration defaults to simple mode and local Tesseract", () => {
+  const resolved = resolveEffective({ config: {}, raw: null }, { env: {} });
+  assert.equal(resolved.translationMode.value, "simple");
+  assert.equal(resolved.ocrProvider.value, "local");
+  assert.equal(resolved.ocrLanguage.value, "jpn");
+  assert.equal(resolved.ocrPsm.value, "6");
+  assert.equal(resolved.ocrPath.value, null);
+});
+
 /**
  * @param {string[]} args
  * @param {{env?: Record<string, string>, remove?: string[]}} [options]
@@ -320,6 +329,19 @@ test("config: provider compatible has no default base URL", () => {
   run(["config", "set", "provider", "compatible", "--json"], { env });
   const body = json(run(["config", "list", "--json"], { env }));
   assert.deepEqual(body.values.baseUrl, { value: null, source: "none" });
+});
+
+test("config: OCR mode and Tesseract settings round-trip", () => {
+  const { dir, file } = configDir();
+  const env = { YAKUSHA_CONFIG_DIR: dir };
+  assert.equal(run(["config", "set", "translationMode", "ocr", "--json"], { env }).code, 0);
+  assert.equal(run(["config", "set", "ocrLanguage", "jpn", "--json"], { env }).code, 0);
+  assert.equal(run(["config", "set", "ocrPsm", "6", "--json"], { env }).code, 0);
+  const body = json(run(["config", "list", "--json"], { env }));
+  assert.deepEqual(body.values.translationMode, { value: "ocr", source: "file" });
+  assert.deepEqual(body.values.ocrProvider, { value: "local", source: "default" });
+  assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).ocrPsm, "6");
+  assert.notEqual(run(["config", "set", "translationMode", "remote", "--json"], { env }).code, 0);
 });
 
 test("config: precedence is flag over env over file over default", () => {

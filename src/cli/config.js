@@ -28,7 +28,10 @@ export const DEFAULT_API_FORMAT = "chat-completions";
 export const API_FORMATS = ["chat-completions", "responses"];
 
 /** Keys a user may read or write with the config command. */
-export const CONFIG_KEYS = ["provider", "model", "baseUrl", "apiFormat"];
+export const CONFIG_KEYS = [
+  "provider", "model", "baseUrl", "apiFormat",
+  "translationMode", "ocrProvider", "ocrPath", "ocrLanguage", "ocrPsm", "tessdataDir",
+];
 
 /** Names that would turn the config file into a secret store. Never used or shown. */
 const SENSITIVE = new Set(["apikey", "key", "token", "authorization"]);
@@ -127,6 +130,36 @@ export function validateConfigValue(key, value) {
     if (parsed.search || parsed.hash) {
       return { ok: false, message: "baseUrl must not contain a query string or fragment" };
     }
+    return { ok: true, value: normalised };
+  }
+  if (key === "translationMode") {
+    if (typeof value !== "string") return { ok: false, message: "translationMode must be a string" };
+    const normalised = value.trim().toLowerCase();
+    if (!["simple", "ocr"].includes(normalised)) return { ok: false, message: "translationMode must be simple or ocr" };
+    return { ok: true, value: normalised };
+  }
+  if (key === "ocrProvider") {
+    if (typeof value !== "string") return { ok: false, message: "ocrProvider must be a string" };
+    const normalised = value.trim().toLowerCase();
+    if (normalised !== "local") return { ok: false, message: "ocrProvider must be local" };
+    return { ok: true, value: normalised };
+  }
+  if (["ocrPath", "tessdataDir"].includes(key)) {
+    if (typeof value !== "string") return { ok: false, message: key + " must be a string" };
+    const normalised = value.trim();
+    if (!normalised) return { ok: false, message: key + " must not be empty" };
+    if (normalised.length > 2000 || CONTROL.test(normalised)) return { ok: false, message: key + " contains invalid characters" };
+    return { ok: true, value: normalised };
+  }
+  if (key === "ocrLanguage") {
+    if (typeof value !== "string") return { ok: false, message: "ocrLanguage must be a string" };
+    const normalised = value.trim();
+    if (!/^[A-Za-z0-9_+.-]{1,80}$/.test(normalised)) return { ok: false, message: "ocrLanguage must be a Tesseract language code" };
+    return { ok: true, value: normalised };
+  }
+  if (key === "ocrPsm") {
+    const normalised = String(value).trim();
+    if (!/^\d{1,2}$/.test(normalised) || Number(normalised) < 0 || Number(normalised) > 13) return { ok: false, message: "ocrPsm must be a Tesseract page segmentation mode from 0 to 13" };
     return { ok: true, value: normalised };
   }
   return { ok: false, message: "unknown config key: " + key };
@@ -311,7 +344,19 @@ export function resolveEffective(loaded, options = {}) {
   else if (env.OPENAI_API_KEY) apiKey = { set: true, source: "OPENAI_API_KEY" };
   else apiKey = { set: false, source: null };
 
-  return { provider, model, baseUrl, apiFormat, apiKey };
+  const fileValue = (key, fallback) => ({
+    value: config[key] === undefined ? fallback : config[key],
+    source: config[key] === undefined ? "default" : "file",
+  });
+  return {
+    provider, model, baseUrl, apiFormat, apiKey,
+    translationMode: fileValue("translationMode", "simple"),
+    ocrProvider: fileValue("ocrProvider", "local"),
+    ocrPath: fileValue("ocrPath", null),
+    ocrLanguage: fileValue("ocrLanguage", "jpn"),
+    ocrPsm: fileValue("ocrPsm", "6"),
+    tessdataDir: fileValue("tessdataDir", null),
+  };
 }
 
 /**

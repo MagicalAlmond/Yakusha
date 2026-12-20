@@ -1073,6 +1073,12 @@ function applyConfig(envelope) {
   setValue("config-api-format", apiFormat);
   setValue("config-model", model);
   setValue("config-base-url", baseUrl);
+  setValue("translation-mode", configEntry(values.translationMode) || "simple");
+  setValue("ocr-provider", configEntry(values.ocrProvider) || "local");
+  setValue("ocr-path", configEntry(values.ocrPath));
+  setValue("ocr-language", configEntry(values.ocrLanguage) || "jpn");
+  setValue("ocr-psm", configEntry(values.ocrPsm) || "6");
+  setValue("ocr-tessdata", configEntry(values.tessdataDir));
   configValues = values;
   window.playerView?.setService(envelope);
   configEmpty = false;
@@ -1130,7 +1136,11 @@ async function saveConfigForm() {
 async function clearConfigForm() {
   if (window.playerView?.ready) await window.playerView.ready;
   try {
-    for (const key of ["provider", "model", "baseUrl", "apiFormat"]) {
+    const clearKeys = ["provider", "model", "baseUrl", "apiFormat"];
+    for (const key of ["translationMode", "ocrProvider", "ocrPath", "ocrLanguage", "ocrPsm", "tessdataDir"]) {
+      if (configValues && Object.hasOwn(configValues, key)) clearKeys.push(key);
+    }
+    for (const key of clearKeys) {
       const envelope = await window.yakusha.run("config", ["unset", key], {}, 0, false);
       if (!envelope || envelope.ok === false) {
         showToast({ title: t("toast.settings"), detail: summaryFor("config", envelope), kind: "error", timeout: 8000 });
@@ -1141,6 +1151,7 @@ async function clearConfigForm() {
     setValue("config-api-format", "chat-completions");
     setValue("config-model", "");
     setValue("config-base-url", "");
+    setValue("translation-mode", "simple"); setValue("ocr-provider", "local"); setValue("ocr-path", ""); setValue("ocr-language", "jpn"); setValue("ocr-psm", "6"); setValue("ocr-tessdata", "");
     renderModelList([]);
     modelStatusState = null;
     setText("config-model-status", "");
@@ -1155,6 +1166,40 @@ async function clearConfigForm() {
   } catch (error) {
     showToast({ title: t("toast.settings"), detail: brief(error && error.message ? error.message : error), kind: "error", timeout: 8000 });
   }
+}
+
+async function saveOcrConfig() {
+  const jobs = [
+    ["translationMode", $("translation-mode")?.value || "simple"],
+    ["ocrProvider", "local"],
+    ["ocrLanguage", $("ocr-language")?.value.trim() || "jpn"],
+    ["ocrPsm", $("ocr-psm")?.value.trim() || "6"],
+  ];
+  const pathValue = $("ocr-path")?.value.trim() || "";
+  const tessdata = $("ocr-tessdata")?.value.trim() || "";
+  if (pathValue) jobs.push(["ocrPath", pathValue]);
+  else jobs.push(["ocrPath", ""]);
+  if (tessdata) jobs.push(["tessdataDir", tessdata]);
+  else jobs.push(["tessdataDir", ""]);
+  try {
+    for (const [key, value] of jobs) {
+      const envelope = await window.yakusha.run("config", value ? ["set", key, value] : ["unset", key], {}, 0, false);
+      if (!envelope?.ok) throw new Error(envelope?.error?.message || t("settings.status.failed"));
+    }
+    const current = await window.yakusha.run("config", ["list"], {}, 0, false);
+    applyConfig(current);
+    setText("ocr-config-state", t("ocr.saved"));
+    showToast({ title: t("toast.settings"), detail: t("ocr.saved"), kind: "success", timeout: 5000 });
+  } catch (error) {
+    setText("ocr-config-state", brief(error?.message || error));
+    showToast({ title: t("toast.settings"), detail: brief(error?.message || error), kind: "error", timeout: 8000 });
+  }
+}
+
+async function testOcrConfig() {
+  const file = $("ocr-path")?.value.trim() || "";
+  const result = await window.yakusha.checkOcr(file);
+  setText("ocr-config-state", result?.ok ? t("ocr.ready", { path: result.path }) : (result?.error?.message || t("ocr.pathMissing")));
 }
 
 function renderModelList(models) {
@@ -2117,6 +2162,12 @@ const queryModelsButton = $("config-query-models");
 if (queryModelsButton) queryModelsButton.addEventListener("click", queryModels);
 const configTest = $("config-test");
 if (configTest) configTest.addEventListener("click", testConnection);
+$("ocr-config-save")?.addEventListener("click", saveOcrConfig);
+$("ocr-config-test")?.addEventListener("click", testOcrConfig);
+$("ocr-path-pick")?.addEventListener("click", async () => {
+  const file = await window.yakusha.pickOpenFile(t("ocr.chooseTitle"), [{ name: "Tesseract", extensions: ["exe", "cmd", "bat"] }]);
+  if (file) setValue("ocr-path", file);
+});
 const settingsTest = $("settings-test");
 if (settingsTest) settingsTest.addEventListener("click", testConnection);
 

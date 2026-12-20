@@ -1,9 +1,9 @@
 /**
  * Optional local OCR support for Kirikiri image assets.
  *
- * OCR is deliberately a candidate-generation step. It never edits an XP3,
- * calls a translation provider, or turns an uncertain recognition into a
- * replacement image. Tesseract is invoked as an external local executable so
+ * OCR is deliberately a candidate-generation step. It never edits an XP3 or
+ * turns an uncertain recognition into a replacement image. Tesseract is
+ * invoked as an external local executable so
  * Yakusha stays usable without shipping a large OCR model.
  *
  * @module engines/krkr/ocr

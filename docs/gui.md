@@ -203,7 +203,7 @@ install 的 `staleBackup: true` 与 uninstall 的 `drifted: true` 都要停下�
 GUI 永远不做以下事情（与 [limitations.md](limitations.md) 的工具边界一致）：
 
 - 游戏内悬浮窗 / 运行中改字典热生效（`liveReload` 契约位存在、始终为 false，无排期）；
-- OCR / 图片文字翻译（`img/pictures` 不在文本面内）；
+- 远端 OCR 服务配置（当前版本支持本地 Tesseract，远端服务仍在后续路线）；
 - 字体替换或字体补丁；
 - 补丁广场 / 汉化分享社区 / 云端字典同步；
 - 多用户、多角色权限、远程协作；

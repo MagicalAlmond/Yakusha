@@ -33,7 +33,12 @@ Windows 上无法满足 0600。0.10 的配置里没有秘密，分享游戏目�
   "provider": "openai",
   "model": "gpt-4o-mini",
   "baseUrl": "https://api.openai.com/v1",
-  "apiFormat": "chat-completions"
+  "apiFormat": "chat-completions",
+  "translationMode": "simple",
+  "ocrProvider": "local",
+  "ocrPath": "C:\\Program Files\\Tesseract-OCR\\tesseract.exe",
+  "ocrLanguage": "jpn",
+  "ocrPsm": "6"
 }
 ```
 
@@ -51,12 +56,22 @@ Windows 上无法满足 0600。0.10 的配置里没有秘密，分享游戏目�
 | `model` | 字符串 | 无（必填） | 非空、≤200 字符、不含控制字符 |
 | `baseUrl` | 字符串 | `https://api.openai.com/v1`（仅 `provider=openai`）；`compatible` 必填 | 绝对 `http(s)` URL；不含 userinfo、query、fragment；≤2000 字符；去掉结尾 `/` |
 | `apiFormat` | 字符串 | `chat-completions` | `chat-completions` / `responses`；大小写不敏感，写盘前规范成小写 |
+| `translationMode` | 字符串 | `simple` | `simple` 只翻译可导出的文本；`ocr` 在文本翻译完成后启用图片 OCR |
+| `ocrProvider` | 字符串 | `local` | 当前支持 `local`，使用外部 Tesseract，不把模型打包进 Yakusha |
+| `ocrPath` | 字符串 | 自动搜索 PATH | Tesseract 可执行文件的绝对路径 |
+| `ocrLanguage` | 字符串 | `jpn` | Tesseract 语言模型代码 |
+| `ocrPsm` | 字符串 | `6` | Tesseract 页面分割模式，0 到 13 |
+| `tessdataDir` | 字符串 | 自动 | 可选的 Tesseract tessdata 目录 |
 
 没有内置模型：不配置 `model` 时不会替你假设 `gpt-4o-mini`，而是直接 `E_CONFIG`。
 真实调用（`openai` / `compatible`）必须同时具备 provider、model 和密钥；缺任何一项都在
 发请求前失败，不会带着默认值去试。`mock`、`--dry-run`、`--glossary-only` 不需要这三项。
 
 `apiFormat` 只影响真实 provider 的线上请求形状：`chat-completions`（默认）向 `<baseUrl>/chat/completions` POST `messages`，读回 `choices[0].message.content`；`responses` 向 `<baseUrl>/responses` POST `instructions` + `input`，读回 `output_text`（缺失时回退拼接 `output[].content[].text`）。`mock` 忽略该键。GUI 的 `Fetch models` 走 `GET <baseUrl>/models`，与 apiFormat 无关。
+
+### OCR 翻译模式
+
+默认 `translationMode=simple`，完全跳过图片扫描和 OCR。设置为 `ocr` 或在 GUI 中选择“OCR 翻译”后，Kirikiri 文本翻译完成会扫描疑似菜单图片，调用本地 Tesseract，并用当前翻译 provider 自动翻译识别段落，结果保存到游戏目录的 `yakusha/ocr-results.json`。OCR 失败不会回滚已经完成的纯文本翻译。图片替换仍需后续视觉细化，原始 XP3 不会被修改。当前 OCR 服务只支持本地 Tesseract，远端 OCR 预留在后续版本。
 
 无效值分两种处理：
 
@@ -135,7 +150,7 @@ yakusha config unset <key>
 }
 ```
 
-`key` 只接受 `provider` / `model` / `baseUrl` / `apiFormat`；`apiKey` → `E_USAGE`。
+`key` 接受上表中的翻译和 OCR 配置键；`apiKey` → `E_USAGE`。
 
 ### 5.3 `set` / `unset`
 

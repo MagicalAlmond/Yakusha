@@ -49,6 +49,7 @@ import { listExecutables, launchDirectory, localeEmulatorPath } from "../src/eng
 import { configFilePath } from "../src/cli/config.js";
 import { createProvider, listModels, isDeepSeekEndpoint } from "../src/pipeline/provider.js";
 import { readOcrReview, writeOcrReview, writeImageOverride } from "./image-tools.js";
+import { resolveOcrExecutable } from "../src/engines/krkr/ocr.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
@@ -304,6 +305,14 @@ function registerIpc() {
           : "Locale Emulator (LEProc.exe) was not found in PATH",
       },
     };
+  });
+  ipcMain.handle("gui:ocr-check", (_event, file) => {
+    try {
+      const resolved = resolveOcrExecutable(typeof file === "string" ? file : "", process.env);
+      return { ok: true, path: resolved };
+    } catch (error) {
+      return { ok: false, error: { code: error?.code || "E_OCR", message: String(error?.message || error) } };
+    }
   });
   ipcMain.handle("gui:open-log", async () => {
     const file = logFilePath();

@@ -845,6 +845,10 @@ async function commandTranslate(dir, flags, sink, onProgress, opts = {}) {
         apiFormat: { value: "chat-completions", source: "default" },
         apiKey: { set: false, source: null },
       };
+  const translationMode = String(flags["translation-mode"] || effective.translationMode?.value || "simple").trim().toLowerCase();
+  if (!["simple", "ocr"].includes(translationMode)) {
+    throw new CliError("E_USAGE", "--translation-mode must be simple or ocr");
+  }
   // 0.10 has no default provider: the flag, the config file or nothing.
   const providerName = glossaryOnly ? null : dryRun ? "mock" : effective.provider.value;
   if (!glossaryOnly && !dryRun && !providerName) {
@@ -943,6 +947,74 @@ async function commandTranslate(dir, flags, sink, onProgress, opts = {}) {
     },
   });
 
+  let ocr = { mode: translationMode, scanned: 0, recognized: 0, failed: 0, records: [] };
+  if (translationMode === "ocr" && !dryRun && !glossaryOnly) {
+    if (project.engine !== "krkr") {
+      sink.warn("warning: OCR mode is currently available for Kirikiri only; text translation was kept");
+    } else {
+      const manifest = inspectKrkrImages(project);
+      const candidates = manifest.images.filter((image) => image.candidate);
+      const resultsFile = path.join(project.root, "yakusha", "ocr-results.json");
+      const previous = (() => { try { return JSON.parse(fs.readFileSync(resultsFile, "utf8")); } catch { return []; } })();
+      const records = Array.isArray(previous) ? previous : [];
+      const bySource = new Map(records.filter((item) => item && item.source).map((item) => [String(item.source).toLowerCase(), item]));
+      for (const image of candidates) {
+        ocr.scanned += 1;
+        try {
+          const record = ocrKrkrImage(project, image.name, {
+            ocrPath: flags["ocr-path"] || effective.ocrPath?.value || undefined,
+            tessdataDir: flags["tessdata-dir"] || effective.tessdataDir?.value || undefined,
+            lang: flags["ocr-lang"] || effective.ocrLanguage?.value || "jpn",
+            psm: flags["ocr-psm"] || effective.ocrPsm?.value || "6",
+          });
+          bySource.set(String(record.source).toLowerCase(), { ...record, mode: "ocr", translated: false });
+          ocr.recognized += 1;
+        } catch (error) {
+          ocr.failed += 1;
+          sink.warn("warning: OCR failed for " + image.name + ": " + sanitizeMessage(error.message));
+        }
+      }
+      ocr.records = [...bySource.values()];
+      // OCR text is translated automatically in the same run. It is kept in
+      // the OCR sidecar because pixels are not dictionary entries and still
+      // need a later image-rendering step. A failed OCR translation never
+      // rolls back the already completed plain-text dictionary translation.
+      const imageSources = new Map();
+      for (const record of ocr.records) {
+        for (const segment of record.segments || []) {
+          const source = String(segment.text || "").trim();
+          if (source && !imageSources.has(source)) imageSources.set(source, []);
+          if (source) imageSources.get(source).push({ record, segment });
+        }
+      }
+      if (imageSources.size > 0) {
+        const imageDict = dict.emptyDictionary(project.title || null);
+        for (const source of imageSources.keys()) imageDict.entries[source] = { text: "", contexts: [] };
+        const imageResult = await translateDictionary(imageDict, {
+          provider,
+          profile: adapter.profile,
+          sourceLanguage: sourceLangFlag(flags),
+          targetLang: typeof flags["target-lang"] === "string" ? flags["target-lang"] : undefined,
+          glossary,
+          batchSize: numberFlag(flags, "batch-size", undefined),
+          charBudget: numberFlag(flags, "char-budget", undefined),
+          concurrency: numberFlag(flags, "concurrency", undefined),
+          maxColumns: maxLength,
+          signal: opts.signal,
+        });
+        for (const [source, holders] of imageSources) {
+          const translation = imageDict.entries[source]?.text || "";
+          for (const holder of holders) holder.segment.translation = translation;
+        }
+        ocr.translated = imageResult.translated;
+        ocr.translationRejected = imageResult.rejected.length;
+      }
+      fs.mkdirSync(path.dirname(resultsFile), { recursive: true });
+      fs.writeFileSync(resultsFile, JSON.stringify(ocr.records, null, 2) + "\n", "utf8");
+      ocr.file = resultsFile;
+    }
+  }
+
   const overwritten = result.overwritten || 0;
   // Glossary-only mode seeds entries the extractor never saw (script-drawn UI
   // labels), so the run can grow the dictionary as well as fill it.
@@ -967,6 +1039,8 @@ async function commandTranslate(dir, flags, sink, onProgress, opts = {}) {
         translated: result.translated,
         seeded,
         rejected: result.rejected.length,
+        translationMode,
+        ocr,
       },
     };
   }
@@ -999,6 +1073,8 @@ async function commandTranslate(dir, flags, sink, onProgress, opts = {}) {
       seeded,
       overwritten,
       rejected: result.rejected.length,
+      translationMode,
+      ocr,
       failedBatches: result.failed,
       rewrapped: result.rewrapped,
       progress: s,
@@ -1422,7 +1498,7 @@ async function commandDoctor(dir, flags, sink) {
 }
 
 const CONFIG_ACTION_NAMES = new Set(["list", "get", "set", "unset"]);
-const CONFIG_KEY_NAMES = new Set(["provider", "model", "baseUrl", "apiFormat"]);
+const CONFIG_KEY_NAMES = new Set(["provider", "model", "baseUrl", "apiFormat", "translationMode", "ocrProvider", "ocrPath", "ocrLanguage", "ocrPsm", "tessdataDir"]);
 
 /**
  * Reject a key the config command does not manage. apiKey is a special case
@@ -1439,7 +1515,7 @@ function requireConfigKey(key) {
     );
   }
   if (!CONFIG_KEY_NAMES.has(key)) {
-    throw new CliError("E_USAGE", "unknown config key: " + key + " (expected provider, model, baseUrl or apiFormat)");
+    throw new CliError("E_USAGE", "unknown config key: " + key + " (expected a documented translation or OCR setting)");
   }
 }
 
@@ -1473,6 +1549,12 @@ async function commandConfig(args, sink) {
     sink.out("model   : " + configEntryText(resolved.model));
     sink.out("baseUrl : " + configEntryText(resolved.baseUrl));
     sink.out("apiFormat: " + configEntryText(resolved.apiFormat));
+    sink.out("translationMode: " + configEntryText(resolved.translationMode));
+    sink.out("ocrProvider: " + configEntryText(resolved.ocrProvider));
+    sink.out("ocrPath: " + configEntryText(resolved.ocrPath));
+    sink.out("ocrLanguage: " + configEntryText(resolved.ocrLanguage));
+    sink.out("ocrPsm: " + configEntryText(resolved.ocrPsm));
+    sink.out("tessdataDir: " + configEntryText(resolved.tessdataDir));
     sink.out("apiKey  : " + (resolved.apiKey.set ? "set (" + resolved.apiKey.source + ")" : "(not set)"));
     warnNonDefaultBaseUrl(resolved.baseUrl.value, sink);
     return {
@@ -1485,6 +1567,12 @@ async function commandConfig(args, sink) {
           model: resolved.model,
           baseUrl: resolved.baseUrl,
           apiFormat: resolved.apiFormat,
+          translationMode: resolved.translationMode,
+          ocrProvider: resolved.ocrProvider,
+          ocrPath: resolved.ocrPath,
+          ocrLanguage: resolved.ocrLanguage,
+          ocrPsm: resolved.ocrPsm,
+          tessdataDir: resolved.tessdataDir,
         },
         apiKey: resolved.apiKey,
       },
