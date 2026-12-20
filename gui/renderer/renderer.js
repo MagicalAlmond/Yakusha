@@ -1605,6 +1605,56 @@ function openOcrResults() {
 }
 
 let imageReviewState = null;
+async function refreshImageReplacementPreview() {
+  if (!imageReviewState || typeof window.yakusha.loadOcrImage !== "function" || typeof Image !== "function") return;
+  const canvas = $("image-review-preview");
+  if (!canvas || typeof canvas.getContext !== "function") return;
+  try {
+    const loaded = imageReviewState.sourceDataUrl
+      ? { ok: true, dataUrl: imageReviewState.sourceDataUrl }
+      : await window.yakusha.loadOcrImage(currentDir, imageReviewState.record.source);
+    if (!loaded?.ok || !loaded.dataUrl) return;
+    imageReviewState.sourceDataUrl = loaded.dataUrl;
+    const image = imageReviewState.previewImage || await new Promise((resolve, reject) => {
+      const element = new Image();
+      element.onload = () => resolve(element);
+      element.onerror = () => reject(new Error("cannot decode source image"));
+      element.src = loaded.dataUrl;
+    });
+    imageReviewState.previewImage = image;
+    canvas.width = image.naturalWidth || image.width;
+    canvas.height = image.naturalHeight || image.height;
+    const context = canvas.getContext("2d");
+    if (!context || !canvas.width || !canvas.height) return;
+    context.clearRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    const rows = imageReviewCorrections();
+    for (const correction of rows) {
+      const segment = imageReviewState.record.segments?.[correction.index];
+      if (!segment || !correction.translation.trim()) continue;
+      const box = segment.box || {};
+      const width = Math.max(1, Math.min(canvas.width, Number(box.width) || Math.floor(canvas.width * 0.8)));
+      const height = Math.max(1, Math.min(canvas.height, Number(box.height) || Math.max(24, Math.floor(canvas.height * 0.12))));
+      const left = Math.max(0, Math.min(canvas.width - width, Number(box.left) || Math.floor((canvas.width - width) / 2)));
+      const top = Math.max(0, Math.min(canvas.height - height, Number(box.top) || canvas.height - height));
+      context.fillStyle = "rgba(255,255,255,0.94)";
+      context.fillRect(left, top, width, height);
+      const text = String(correction.translation).trim();
+      let size = Math.max(12, Math.min(Math.floor(height * 0.72), Math.floor(width / Math.max(1, text.length) * 1.7)));
+      context.textAlign = "center";
+      context.textBaseline = "middle";
+      context.fillStyle = "#111827";
+      do {
+        context.font = size + "px sans-serif";
+        size -= 1;
+      } while (size > 12 && typeof context.measureText === "function" && context.measureText(text).width > width - 8);
+      context.font = Math.max(12, size + 1) + "px sans-serif";
+      context.fillText(text, left + width / 2, top + height / 2, Math.max(1, width - 8));
+    }
+  } catch (error) {
+    setText("image-review-hint", error?.message || t("ocr.autoUnavailable"));
+  }
+}
 function openImageReview(file, index = 0) {
   const dialog = $("image-review-dialog");
   if (!dialog || typeof window.yakusha.loadOcr !== "function") return;
@@ -1613,7 +1663,7 @@ function openImageReview(file, index = 0) {
       showToast({ title: t("cmd.ocr"), detail: answer?.error?.message || t("player.failed"), kind: "error" });
       return;
     }
-    imageReviewState = { file, index: Number(answer.index) || 0, total: Number(answer.total) || 1, record: answer.record, replacement: "" };
+    imageReviewState = { file, index: Number(answer.index) || 0, total: Number(answer.total) || 1, record: answer.record, replacement: "", sourceDataUrl: "", previewImage: null };
     setValue("image-replacement-path", "");
     const confidence = answer.record.confidence === null || answer.record.confidence === undefined ? "—" : String(answer.record.confidence);
     setText("image-review-info", answer.record.source + " · " + (imageReviewState.total > 1 ? (imageReviewState.index + 1) + "/" + imageReviewState.total + " · " : "") + t("ocr.confidence", { confidence }) + (Number(answer.record.confidence) < 70 ? " · " + t("ocr.lowConfidence") : ""));
@@ -1645,6 +1695,7 @@ function openImageReview(file, index = 0) {
     setHidden("image-review-prev", imageReviewState.total <= 1 || imageReviewState.index <= 0);
     setHidden("image-review-next", imageReviewState.total <= 1 || imageReviewState.index >= imageReviewState.total - 1);
     dialog.showModal();
+    refreshImageReplacementPreview();
   });
 }
 function imageReviewCorrections() {
@@ -1747,6 +1798,9 @@ $("image-review-apply")?.addEventListener("click", () => saveImageReview(true));
 $("image-review-auto")?.addEventListener("click", generateImageReview);
 $("image-review-prev")?.addEventListener("click", () => imageReviewState && openImageReview(imageReviewState.file, imageReviewState.index - 1));
 $("image-review-next")?.addEventListener("click", () => imageReviewState && openImageReview(imageReviewState.file, imageReviewState.index + 1));
+$("image-review-list")?.addEventListener("input", (event) => {
+  if (event.target?.dataset?.field === "translation") refreshImageReplacementPreview();
+});
 $("ocr-review-run")?.addEventListener("click", openOcrResults);
 
 const launchRun = $("launch-run");

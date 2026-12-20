@@ -24,6 +24,8 @@ Kirikiri 的普通归档路径在部分 KAG 游戏上不能覆盖正文。现在
 
 可对仓库外的隔离副本运行 `node tools/region-acceptance.mjs --dir <副本> --exe game.exe`，它会检查 `doctor`、已安装补丁和缺少 Locale Emulator 时的 `E_LOCALE` 提示，不调用翻译接口。确认本机已配置 `LEProc.exe` 后可用 `--locale-path <LEProc.exe> --run` 指定路径真实启动游戏，工具会等待游戏进程和可见窗口标题出现。追加 `--screenshot <文件.png>` 时，工具会在默认 3 秒渲染稳定期后调用 Win32 `PrintWindow`，记录窗口标题、尺寸、客户区非白像素比例和 `visualReady`，白屏或尚未渲染的窗口会让验收失败；加载较慢的游戏可用 `--settle-ms` 调整等待时间。对已配置的 PNG 替换图追加 `--visual`，会逐像素检查尺寸、非透明覆盖率和实际变化比例。`--rollback` 会先记录原始 XP3/插件文件的 SHA-256，再执行 `uninstall`，确认交付文件全部移除、`doctor` 回到 `not-installed` 且原始文件未改变。标题和对白仍需在游戏窗口中人工核对，截图只作为真实窗口出现和图片是否渲染的自动化证据，不代替玩家对译文自然度的检查。
 
+要把完整玩家流程一次性复查，可使用 `node tools/krkr-flow-acceptance.mjs --dir <隔离副本> --exe game.exe --locale-path <LEProc.exe>`。该工具使用 mock 翻译服务，要求 `yakusha/ocr-results.json` 中至少有一条 `approved` 且 `translated` 的 OCR 记录，并要求已有替换图配置。它会完成安装、真实窗口截图和回滚，输出每个阶段的布尔结果，不会把付费 API 密钥传给游戏或 Locale Emulator。
+
 ## 支持的游戏
 
 已实测：

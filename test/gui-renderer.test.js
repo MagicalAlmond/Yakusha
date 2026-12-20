@@ -60,7 +60,7 @@ const IDS = [
   "config-test", "settings-test",
   "log-toggle", "log-dock", "log-backdrop", "log-refresh", "log-close", "log-lines", "log-count",
   "workspace",
-  "image-review-dialog", "image-review-info", "image-review-hint", "image-review-list", "image-replacement-path",
+  "image-review-dialog", "image-review-info", "image-review-hint", "image-review-preview", "image-review-list", "image-replacement-path",
   "image-review-close", "image-review-save", "image-review-apply", "image-review-auto", "image-review-prev", "image-review-next", "ocr-review-run",
 ];
 const COMMANDS = ["scan", "extract", "status", "translate", "verify", "install",
