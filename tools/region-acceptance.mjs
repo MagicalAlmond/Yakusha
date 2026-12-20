@@ -49,7 +49,7 @@ function processRows(name) {
   if (process.platform !== "win32") return [];
   const safe = String(name).replace(/[^A-Za-z0-9_.-]/g, "");
   if (!safe) return [];
-  const script = "$rows=@(Get-Process -Name '" + safe.replace(/'/g, "''") + "' -ErrorAction SilentlyContinue | ForEach-Object { [pscustomobject]@{ pid=$_.Id; title=$_.MainWindowTitle; handle=[Int64]$_.MainWindowHandle } }); $rows | ConvertTo-Json -Compress";
+  const script = "$OutputEncoding=New-Object System.Text.UTF8Encoding; [Console]::OutputEncoding=New-Object System.Text.UTF8Encoding; $rows=@(Get-Process -Name '" + safe.replace(/'/g, "''") + "' -ErrorAction SilentlyContinue | ForEach-Object { [pscustomobject]@{ pid=$_.Id; title=$_.MainWindowTitle; handle=[Int64]$_.MainWindowHandle } }); $rows | ConvertTo-Json -Compress";
   try {
     const text = execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], { encoding: "utf8", windowsHide: true }).trim();
     if (!text) return [];
