@@ -58,12 +58,15 @@ Windows 上无法满足 0600。0.10 的配置里没有秘密，分享游戏目�
 | `baseUrl` | 字符串 | `https://api.openai.com/v1`（仅 `provider=openai`）；`compatible` 必填 | 绝对 `http(s)` URL；不含 userinfo、query、fragment；≤2000 字符；去掉结尾 `/` |
 | `apiFormat` | 字符串 | `chat-completions` | `chat-completions` / `responses`；大小写不敏感，写盘前规范成小写 |
 | `translationMode` | 字符串 | `simple` | `simple` 只翻译可导出的文本；`ocr` 在文本翻译完成后启用图片 OCR |
+| `translationPrompt` | 字符串 | 内置游戏本地化说明 | 支持换行，去除首尾空白后限 1 至 4,000 个字符。保存在用户配置中，所有游戏共用 |
 | `ocrProvider` | 字符串 | `local` | `local` 使用外部 Tesseract，`remote` 调用用户配置的 JSON OCR 服务 |
 | `ocrUrl` | 字符串 | 无 | `remote` 必填，绝对 `http(s)` 地址，不含凭据、查询参数或片段 |
 | `ocrPath` | 字符串 | 自动搜索 PATH | Tesseract 可执行文件的绝对路径 |
 | `ocrLanguage` | 字符串 | `jpn` | Tesseract 语言模型代码 |
 | `ocrPsm` | 字符串 | `6` | Tesseract 页面分割模式，0 到 13 |
 | `tessdataDir` | 字符串 | 自动 | 可选的 Tesseract tessdata 目录 |
+
+使用 `yakusha config get translationPrompt` 查看当前提示词，用 `yakusha config set translationPrompt "忠实翻译原文，菜单简短，保留角色语气。"` 自定义，用 `yakusha config unset translationPrompt` 恢复默认。自定义内容替换内置本地化说明，程序仍会提供引擎、源语言、目标语言、术语和输出规则。提示词以明文保存在本机，随每批文本发送给翻译模型，请勿写入凭据。桌面运行日志会隐藏提示词正文，命令行查看配置和导出 JSON 时可见。
 
 没有内置模型：不配置 `model` 时不会替你假设 `gpt-4o-mini`，而是直接 `E_CONFIG`。
 真实调用（`openai` / `compatible`）必须同时具备 provider、model 和密钥；缺任何一项都在

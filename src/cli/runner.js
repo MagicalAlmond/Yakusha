@@ -35,7 +35,9 @@ import { inspectKrkrImages } from "../engines/krkr/assets.js";
 import { ocrKrkrImage, ocrRemoteKrkrImage } from "../engines/krkr/ocr.js";
 import {
   API_FORMATS,
+  CONFIG_KEYS,
   DEFAULT_BASE_URL,
+  DEFAULT_TRANSLATION_PROMPT,
   loadConfig,
   requireUsableConfig,
   resolveEffective,
@@ -936,6 +938,7 @@ async function commandTranslate(dir, flags, sink, onProgress, opts = {}) {
     profile: adapter.profile,
     signal: opts.signal,
     targetLang: typeof flags["target-lang"] === "string" ? flags["target-lang"] : undefined,
+    translationPrompt: effective.translationPrompt?.value,
     sourceLanguage: sourceLangFlag(flags),
     glossary,
     batchSize: numberFlag(flags, "batch-size", undefined),
@@ -1025,6 +1028,7 @@ async function commandTranslate(dir, flags, sink, onProgress, opts = {}) {
           profile: adapter.profile,
           sourceLanguage: sourceLangFlag(flags),
           targetLang: typeof flags["target-lang"] === "string" ? flags["target-lang"] : undefined,
+          translationPrompt: effective.translationPrompt?.value,
           glossary,
           batchSize: numberFlag(flags, "batch-size", undefined),
           charBudget: numberFlag(flags, "char-budget", undefined),
@@ -1543,7 +1547,7 @@ async function commandDoctor(dir, flags, sink) {
 }
 
 const CONFIG_ACTION_NAMES = new Set(["list", "get", "set", "unset"]);
-const CONFIG_KEY_NAMES = new Set(["provider", "model", "baseUrl", "apiFormat", "translationMode", "ocrProvider", "ocrUrl", "ocrPath", "ocrLanguage", "ocrPsm", "tessdataDir"]);
+const CONFIG_KEY_NAMES = new Set(CONFIG_KEYS);
 
 /**
  * Reject a key the config command does not manage. apiKey is a special case
@@ -1595,6 +1599,7 @@ async function commandConfig(args, sink) {
     sink.out("baseUrl : " + configEntryText(resolved.baseUrl));
     sink.out("apiFormat: " + configEntryText(resolved.apiFormat));
     sink.out("translationMode: " + configEntryText(resolved.translationMode));
+    sink.out("translationPrompt: " + resolved.translationPrompt.source);
     sink.out("ocrProvider: " + configEntryText(resolved.ocrProvider));
     sink.out("ocrUrl: " + configEntryText(resolved.ocrUrl));
     sink.out("ocrPath: " + configEntryText(resolved.ocrPath));
@@ -1614,6 +1619,7 @@ async function commandConfig(args, sink) {
           baseUrl: resolved.baseUrl,
           apiFormat: resolved.apiFormat,
           translationMode: resolved.translationMode,
+          translationPrompt: { ...resolved.translationPrompt, defaultValue:DEFAULT_TRANSLATION_PROMPT },
           ocrProvider: resolved.ocrProvider,
           ocrUrl: resolved.ocrUrl,
           ocrPath: resolved.ocrPath,

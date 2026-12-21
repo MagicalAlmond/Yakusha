@@ -53,6 +53,7 @@ function wrapOptions(options) {
  * @typedef {object} TranslateOptions
  * @property {import("./provider.js").Provider} provider
  * @property {string} [targetLang]
+ * @property {string} [translationPrompt] User guidance, separate from the required response format.
  * @property {boolean} [prioritizeTerms]
  * @property {boolean} [recoverTruncated] Split unfinished batches after explicit output limits.
  * @property {boolean} [skipFiltered] Leave previously filtered rows for review on a guided resume.
@@ -159,7 +160,7 @@ const ESCAPE_EXAMPLES = [
  * examples; without one the RPG Maker defaults below are used, which keeps the
  * prompt byte identical for every existing caller.
  *
- * @param {{ targetLang?: string, glossary?: Record<string,string>, maxColumns?: number, profile?: import("../engines/profile.js").EngineProfile }} options
+ * @param {{ targetLang?: string, translationPrompt?: string, glossary?: Record<string,string>, maxColumns?: number, profile?: import("../engines/profile.js").EngineProfile }} options
  * @returns {string}
  */
 export function systemPrompt(options = {}) {
@@ -175,6 +176,7 @@ export function systemPrompt(options = {}) {
   const lines = [
     "You are a professional game localiser.",
     task,
+    options.translationPrompt?.trim() || null,
     "",
     "Rules:",
     "1. Reply with JSON only, no prose, no markdown fences.",
@@ -468,6 +470,7 @@ async function runBatch(batch, options, glossaryIndex, billing) {
     const request = {
       systemPrompt: systemPrompt({
         targetLang: options.targetLang,
+        translationPrompt: options.translationPrompt,
         glossary: selectGlossary(options.glossary, pending, glossaryIndex),
         maxColumns: options.maxColumns,
         profile: options.profile,

@@ -372,6 +372,11 @@ body.rail-collapsed .rail-footer { justify-content: center; }
 .settings-main { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 .settings-card { padding: 20px 22px; }
 .settings-card .form-grid { margin-top: 16px; }
+#translation-prompt { width:100%; padding:12px 14px; font-size:14px; font-weight:400; line-height:1.7; color:var(--ink); background:var(--surface); border:1px solid var(--line); border-radius:9px; resize:vertical; min-height:130px; }
+#translation-prompt:focus { outline:3px solid var(--focus); outline-offset:1px; border-color:var(--teal); }
+.prompt-meta { display:flex; gap:12px; justify-content:space-between; color:var(--ink-soft); font-size:12px; line-height:1.6; margin:8px 0 12px; }
+#prompt-count, #prompt-status { white-space:nowrap; font-variant-numeric:tabular-nums; }
+#prompt-notice { border-left:3px solid var(--teal); padding:9px 12px; background:var(--surface-2); line-height:1.65; }
 .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 16px; }
 .form-field { display: flex; flex-direction: column; gap: 6px; font-size: 11px; font-weight: 600; color: var(--ink-soft); min-width: 0; }
 .form-field.full { grid-column: 1 / -1; }

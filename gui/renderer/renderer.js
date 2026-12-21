@@ -41,7 +41,8 @@ const ui = {
 };
 
 const PAGES = ["overview", "workflow", "dictionary", "settings"];
-const SETTINGS_TABS = ["service", "credentials", "translation", "glossary"];
+const SETTINGS_TABS = ["service", "credentials", "translation", "prompt", "glossary"];
+let savedPrompt = "", defaultPrompt = "", savingPrompt = false;
 const UI_LANG_KEY = "yakusha.lang";
 const LOCALE_PATH_KEY = ["yakusha", "locale-emulator-path"].join(".");
 let uiLanguage = "en";
@@ -999,6 +1000,7 @@ function setUiLanguage(lang, persist) {
 }
 
 function refreshLanguageDependentUi() {
+  renderPrompt();
   updateInputLine();
   if (currentDir) showProjectRoot(currentDir, currentTitle);
   else if (scanRoot) {
@@ -1073,10 +1075,58 @@ async function refreshProjectState(root, engine) {
   } catch { /* project state is convenience, not a gate */ }
 }
 
+function renderPrompt(message = "") {
+  const field = $("translation-prompt");
+  if (!field || !defaultPrompt) return;
+  const value = field.value.trim();
+  const changed = value !== savedPrompt;
+  field.disabled = savingPrompt;
+  $("prompt-save").disabled = savingPrompt || !changed || !value || value.length > field.maxLength;
+  $("prompt-reset").disabled = savingPrompt || field.value === defaultPrompt;
+  setText("prompt-count", field.value.length + " / " + field.maxLength);
+  setText("prompt-status", t(changed ? "prompt.draft" : value === defaultPrompt ? "prompt.default" : "prompt.custom"));
+  setText("prompt-state", message || (!value ? t("prompt.empty") : ""));
+}
+
+function loadPrompt(entry) {
+  const field = $("translation-prompt");
+  if (!entry?.defaultValue || !field || savingPrompt) return;
+  // Saving a service or OCR setting also reloads configuration. Keep drafts.
+  const dirty = savedPrompt && field.value.trim() !== savedPrompt;
+  defaultPrompt = entry.defaultValue;
+  savedPrompt = entry.value;
+  if (!dirty) field.value = savedPrompt;
+  renderPrompt();
+}
+
+async function savePrompt() {
+  const field = $("translation-prompt");
+  const value = field.value.trim();
+  if (!value || !defaultPrompt || savingPrompt || value === savedPrompt) return;
+  savingPrompt = true;
+  renderPrompt();
+  let message;
+  try {
+    const args = value === defaultPrompt ? ["unset", "translationPrompt"] : ["set", "translationPrompt", value];
+    const result = await window.yakusha.run("config", args, {}, 0, false);
+    if (!result?.ok) throw new Error(result?.error?.message || t("settings.status.failed"));
+    savedPrompt = result.value ?? defaultPrompt;
+    field.value = savedPrompt;
+    message = t("prompt.saved");
+  } catch (error) {
+    message = brief(error?.message || error);
+    showToast({ title:t("tab.prompt"), detail:message, kind:"error", timeout:8000 });
+  } finally {
+    savingPrompt = false;
+    renderPrompt(message);
+  }
+}
+
 function applyConfig(envelope, savedPreset) {
 
   const values = envelope && envelope.values ? envelope.values : null;
   if (!values) return;
+  loadPrompt(values.translationPrompt);
   const provider = configEntry(values.provider);
   const model = configEntry(values.model);
   const baseUrl = configEntry(values.baseUrl);
@@ -2426,6 +2476,12 @@ if (queryModelsButton) queryModelsButton.addEventListener("click", queryModels);
 const configTest = $("config-test");
 if (configTest) configTest.addEventListener("click", testConnection);
 $("ocr-config-save")?.addEventListener("click", saveOcrConfig);
+$("translation-prompt")?.addEventListener("input", () => renderPrompt());
+$("prompt-save")?.addEventListener("click", savePrompt);
+$("prompt-reset")?.addEventListener("click", () => {
+  setValue("translation-prompt", defaultPrompt);
+  renderPrompt(savedPrompt !== defaultPrompt ? t("prompt.resetHint") : "");
+});
 $("ocr-config-test")?.addEventListener("click", testOcrConfig);
 $("ocr-provider")?.addEventListener("change", updateOcrProviderFields);
 updateOcrProviderFields();

@@ -144,6 +144,16 @@ test("translate: a request only pays for the glossary rows it needs", async () =
   }
 });
 
+test("translation guidance preserves required language, format, placeholders and glossary", () => {
+  const translationPrompt = "保持语气。\n菜单要简洁。";
+  const options = {targetLang:"French", glossary:{"港町":"Port"}};
+  const original = systemPrompt(options);
+  const customized = systemPrompt({...options, translationPrompt});
+  assert.equal(customized.replace(translationPrompt + "\n", ""), original);
+  assert.ok(customized.indexOf(translationPrompt) < customized.indexOf("Reply with JSON"));
+  assert.ok(customized.includes("%1") && customized.includes("French") && customized.includes("Port"));
+});
+
 test("translate: systemPrompt carries the language and glossary", () => {
   const prompt = systemPrompt({ targetLang: "Japanese", glossary: { "勇者": "勇士" } });
   assert.match(prompt, /Japanese/);

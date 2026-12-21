@@ -131,6 +131,24 @@ test("config: set writes a schema first LF file with no key", () => {
   assert.equal(JSON.parse(text).provider, "openai");
 });
 
+test("translation prompt supports multiline guidance, validation and reset", () => {
+  const {dir} = configDir();
+  const env = {YAKUSHA_CONFIG_DIR:dir};
+  const config = (...args) => run(["config", ...args, "--json"], {env});
+  const key = "translationPrompt";
+  const initial = json(config("list")).values[key];
+  assert.equal(initial.source, "default");
+  assert.equal(initial.value, initial.defaultValue);
+  assert.match(initial.value, /NSFW/);
+  assert.equal(config("set", key, "  翻译菜单。\r\n保持简洁。  ").code, 0);
+  for (const invalid of ["   ", "a".repeat(4001), "bad\x07value"]) {
+    assert.notEqual(config("set", key, invalid).code, 0);
+  }
+  assert.equal(json(config("get", key)).value, "翻译菜单。\n保持简洁。");
+  assert.equal(config("unset", key).code, 0);
+  assert.deepEqual(json(config("list")).values[key], initial);
+});
+
 test("config: get reports file, env and default sources", () => {
   const { dir } = configDir();
   const env = { YAKUSHA_CONFIG_DIR: dir };

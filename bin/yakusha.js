@@ -149,7 +149,7 @@ const USAGE = [
   "",
   "config commands (no game directory):",
   "  yakusha config list",
-  "  yakusha config get <provider|model|baseUrl|apiFormat|ocrProvider|ocrUrl>",
+  "  yakusha config get <key> (including translationPrompt and translationMode)",
   "  yakusha config set <key> <value> (translation and OCR settings)",
   "  yakusha config unset <key> (translation and OCR settings)",
   "",

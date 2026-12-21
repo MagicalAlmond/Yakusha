@@ -61,6 +61,15 @@ export function sanitizeFlags(flags = {}) {
 export function appendGuiLog(file, entry) {
   if (!file) return false;
   try {
+    if (entry.command === "config") {
+      const {args, envelope} = entry;
+      if (args?.[1] === "translationPrompt") entry = {...entry, args:args.slice(0, 2)};
+      if (envelope?.key === "translationPrompt" && "value" in envelope) {
+        entry = {...entry, envelope:{...envelope, value:"[redacted]"}};
+      } else if (envelope?.values?.translationPrompt) {
+        entry = {...entry, envelope:{...envelope, values:{...envelope.values, translationPrompt:"[redacted]"}}};
+      }
+    }
     fs.mkdirSync(path.dirname(file), { recursive: true });
     const line = JSON.stringify({ time: new Date().toISOString(), ...entry }) + "\n";
     fs.appendFileSync(file, line, "utf8");

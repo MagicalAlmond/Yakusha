@@ -247,6 +247,45 @@ test("remote OCR connection test uses a disposable image request", async () => {
   }
 });
 
+test("Responses applies saved guidance to game and OCR translations but not the OCR service", async t => {
+  const game = project();
+  const previous = process.env.YAKUSHA_CONFIG_DIR;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "yakusha-prompt-"));
+  made.push(dir);
+  process.env.YAKUSHA_CONFIG_DIR = dir;
+  t.after(() => {
+    if (previous === undefined) delete process.env.YAKUSHA_CONFIG_DIR;
+    else process.env.YAKUSHA_CONFIG_DIR = previous;
+  });
+  const translationPrompt = "菜单使用简短动词。\n保留原有语气。";
+  fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify({translationPrompt}));
+  const sink = {out() {}, warn() {}};
+  await runCommand("extract", [game.root], {sink});
+  const requests = [];
+  const server = http.createServer(async (req, res) => {
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    requests.push({url:req.url, ...JSON.parse(body)});
+    res.setHeader("Content-Type", "application/json");
+    res.end(JSON.stringify(req.url === "/ocr" ? {text:"新しいゲーム", confidence:99} :
+      {output_text:JSON.stringify({translations:[{i:0,t:"开始游戏"}]})}));
+  });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  const local = "http://127.0.0.1:" + server.address().port;
+  const result = await runCommand("translate", [game.root], {sink, flags:{
+    provider:"compatible", model:"test", "base-url":local + "/v1", "api-format":"responses", "api-key":"test",
+    "translation-mode":"ocr", "ocr-provider":"remote", "ocr-url":local + "/ocr", "ocr-api-key":"mock",
+  }});
+  assert.equal(result.payload.ocr.translated, 1);
+  assert.deepEqual(requests.map(r=>r.url), ["/v1/responses", "/ocr", "/v1/responses"]);
+  for (const request of [requests[0], requests[2]]) {
+    assert.ok(request.instructions.includes(translationPrompt));
+    assert.ok(request.instructions.includes("Output shape:"));
+  }
+  assert.ok(!JSON.stringify(requests[1]).includes("菜单使用简短动词"));
+});
+
 test("translate runs plain text and remote OCR through a mock service end to end", async () => {
   const game = project();
   await runCommand("extract", [game.root], { sink: { out() {}, warn() {} } });

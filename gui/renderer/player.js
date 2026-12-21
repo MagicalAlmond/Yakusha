@@ -719,7 +719,10 @@ window.playerView = (() => {
   render();
   const ready = window.yakusha.run("config", ["list"], {}, 0, false).then(result => {
     if (!result?.ok || !result.values) return;
-    if (configStateKey === "settings.status.draft") setService(result, false);
+    if (configStateKey === "settings.status.draft") {
+      loadPrompt(result.values.translationPrompt);
+      setService(result, false);
+    }
     else applyConfig(result);
   }).catch(() => {});
   return { ready, render, busy, start, finish, progress, confirm, setService, edited, saved, chooseLauncher };

@@ -48,7 +48,7 @@ import { projectState } from "./project-state.js";
 import { resolveProfileDir } from "./profile.js";
 import { readWindowState, WINDOW_STATE_FILE, writeWindowState } from "./window-state.js";
 import { listExecutables, launchDirectory, localeEmulatorPath } from "../src/engines/launch.js";
-import { configFilePath } from "../src/cli/config.js";
+import { configFilePath, DEFAULT_TRANSLATION_PROMPT, loadConfig } from "../src/cli/config.js";
 import { createProvider, listModels, isDeepSeekEndpoint } from "../src/pipeline/provider.js";
 import { readOcrReview, writeOcrReview, writeImageOverride, writeReviewedImageOverride, writeGeneratedImageOverride, readOcrImage } from "./image-tools.js";
 import { resolveOcrExecutable, testRemoteOcr } from "../src/engines/krkr/ocr.js";
@@ -470,6 +470,7 @@ function registerIpc() {
         // Don't use the discarded translation itself as an inferred exact match.
         delete existing[source];
         const result = await translateDictionary(dictionary, {
+          translationPrompt:loadConfig().config.translationPrompt ?? DEFAULT_TRANSLATION_PROMPT,
           glossary:databaseGlossary(existing, Object.fromEntries(terms.filter(t => t.target.trim()).map(t => [t.source, t.target]))),
           provider:instance, profile:adapter.profile, sourceLanguage:input.lang === "en" ? "en" : "ja",
         });

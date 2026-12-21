@@ -904,6 +904,8 @@ async function checkMagpie(cdp, root, shots, timeout) {
 async function checkPlayer(cdp, root, shots, timeout) {
   let exhausted = true;
   let calls = 0, wrongKey = false, failNext = false, retryBatch = 0, filterNext = false;
+  const guidance = "对白请保留角色语气。\n道具名保持一致。";
+  let guidedBatches = 0;
   const recoveryFixture = new Map([["遊びを始める", "開始遊戲"], ["まちに戻る", "返回城鎮"]]);
   const recoverySizes = [];
   const server = http.createServer(async (req, res) => {
@@ -919,6 +921,9 @@ async function checkPlayer(cdp, root, shots, timeout) {
     let content = "今天天气真好。";
     if (prompt.startsWith("{")) {
       calls++;
+      const system = JSON.parse(body).messages[0].content;
+      if (system.includes(guidance) && system.includes("Output shape:") && system.includes("%1") &&
+          !system.includes("NSFW")) guidedBatches++;
       const { items } = JSON.parse(prompt);
       if (items.every(item => recoveryFixture.has(item.text))) {
         recoverySizes.push(items.length);
@@ -974,6 +979,13 @@ async function checkPlayer(cdp, root, shots, timeout) {
     await wait('!$("probe-feedback").hidden && $("probe-feedback").textContent.includes("今天天气")', "inline probe");
     await click("#config-save");
     await wait('!$("setup-back").hidden', "saved service");
+    await click("#tab-prompt");
+    await wait('!$("settings-prompt").hidden && $("translation-prompt").value.includes("NSFW")', "localization guidance");
+    await capturePage("translation-prompt");
+    await cdp.evaluate('$("translation-prompt").value = ' + JSON.stringify(guidance) + '; $("translation-prompt").dispatchEvent(new Event("input"))');
+    await click("#prompt-save");
+    await wait('$("prompt-status").textContent === "自定义" && $("prompt-save").disabled', "persisted custom prompt");
+    await click("#tab-service");
     await click("#setup-back");
     const dict = JSON.parse(fs.readFileSync(file, "utf8"));
     for (let i = 0; i < 480; i++) dict.entries["村の人" + i] = { text:"", contexts:[] };
@@ -1122,6 +1134,14 @@ async function checkPlayer(cdp, root, shots, timeout) {
     await wait('$("terms-undo").hidden && $("glossary-state").textContent.includes("校正前")', "undo automatic corrections");
     const undone = JSON.parse(fs.readFileSync(file, "utf8")).entries;
     for (const [key, value] of recoveryFixture) if (undone[key].text !== value) throw new Error("lost provider results during undo");
+    if (!guidedBatches || guidedBatches !== calls) throw new Error("requests with prompt and formatting rules: " + guidedBatches + "/" + calls);
+    await click("#tab-prompt");
+    await click("#prompt-reset");
+    await wait('$("translation-prompt").value.includes("NSFW") && !$("prompt-save").disabled', "default prompt draft");
+    await click("#prompt-save");
+    await wait('$("prompt-status").textContent === "默认" && $("prompt-save").disabled', "restored prompt");
+    const reset = await cdp.evaluate('window.yakusha.run("config", ["get","translationPrompt"], {}, 0, false)');
+    if (reset.source !== "default") throw new Error("default prompt did not reset");
     await click("#nav-overview");
     fs.writeFileSync(file, "{invalid");
     await click(".game-open");
@@ -1129,7 +1149,7 @@ async function checkPlayer(cdp, root, shots, timeout) {
     if (fs.readFileSync(file,"utf8") !== "{invalid") throw new Error("damaged dictionary overwritten");
     fs.writeFileSync(file, original);
     if (retryBatch !== 16) throw new Error("retry did not reduce the batch size");
-    return { calls, pausedAt, retryBatch, total, restored:true, recoverySizes, corrected:2, correctionUndo:true };
+    return { calls, guidedBatches, promptReset:true, pausedAt, retryBatch, total, restored:true, recoverySizes, corrected:2, correctionUndo:true };
   } finally {
     server.close();
   }

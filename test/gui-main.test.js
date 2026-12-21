@@ -410,6 +410,19 @@ test("gui-main: the log file keeps the redacted request and the full result", as
   assert.ok(Number.isInteger(result.durationMs));
 });
 
+test("gui-main: custom prompt stays out of logs for set, get and list", async t => {
+  const value = "private text for translator";
+  const key = "translationPrompt";
+  t.after(() => handlersStub.__setImpl(null));
+  for (const args of [["set",key,value], ["get",key], ["list"]]) {
+    const result = args[0] === "list" ? {values:{[key]:{value}}} : {key,value};
+    handlersStub.__setImpl(command => Promise.resolve({...okEnvelope(command), ...result}));
+    const data = await stub.ipcMain.__invoke("gui:run", null, {command:"config", args, flags:{}, runId:37});
+    assert.equal(data.value ?? data.values[key].value, value);
+  }
+  assert.equal(fs.readFileSync(LOG_FILE, "utf8").includes(value), false);
+});
+
 test("gui-main: gui:log-path names the file and gui:open-log reveals it", async () => {
   const file = await stub.ipcMain.__invoke("gui:log-path");
   assert.equal(file, LOG_FILE);
