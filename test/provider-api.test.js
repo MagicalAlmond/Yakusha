@@ -40,6 +40,20 @@ test("provider: chat completions posts messages and reads choices[0].message.con
   assert.equal(calls[0].init.headers.authorization, "Bearer test-key");
 });
 
+test("provider: HTTP 200 content filtering is not a successful translation", async () => {
+  for (const [apiFormat, body] of [
+    ["chat-completions", {choices:[{finish_reason:"content_filter", message:{content:"untrusted refusal"}}]}],
+    ["responses", {status:"incomplete", incomplete_details:{reason:"content_filter"}, output_text:"partial"}],
+  ]) {
+    const provider = createProvider("compatible", {
+      apiKey:"local", model:"group/test", baseUrl:"http://127.0.0.1:3425/v1", apiFormat,
+      fetchImpl: async () => reply(body),
+    });
+    await assert.rejects(provider.complete({systemPrompt:"demo", userPrompt:"test"}),
+      error => error.code === "E_CONTENT_FILTER" && !/untrusted|partial/.test(error.message));
+  }
+});
+
 test("provider: responses posts instructions/input and reads output_text", async () => {
   const calls = [];
   const provider = createProvider("compatible", {

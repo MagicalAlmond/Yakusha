@@ -435,6 +435,21 @@ test("402 stops concurrent workers including validation retries, keeps in-flight
   assert.equal(resumed.translated, 6);
 });
 
+test("filtered retries keep accepted text, leave blocked rows pending and continue other batches", async () => {
+  const d = dictOf({a:"",b:"",c:""});
+  let calls = 0;
+  const provider = {name:"filtered", async complete() {
+    if (++calls === 2) throw Object.assign(new Error("declined"), {code:"E_CONTENT_FILTER"});
+    return JSON.stringify({translations:[{i:0,t:"完成"}]});
+  }};
+  const result = await translateDictionary(d, {provider, batchSize:2, concurrency:1});
+  assert.equal(calls, 3);
+  assert.equal(result.translated, 2);
+  assert.deepEqual(result.rejected, [{key:"b",reason:"E_CONTENT_FILTER"}]);
+  assert.equal(d.entries.b.error, "E_CONTENT_FILTER");
+  assert.deepEqual(selectPending(d).map(item=>item.key), ["b"]);
+});
+
 test("402 during retry preserves accepted items from the same batch", async () => {
   const d = dictOf({ a:"", b:"" });
   let calls = 0;

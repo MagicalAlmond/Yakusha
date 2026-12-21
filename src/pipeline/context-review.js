@@ -1,5 +1,5 @@
 import { characterHints } from "./characters.js";
-import { sourceTerms } from "./lexicon.js";
+import { databaseGlossary, sourceTerms } from "./lexicon.js";
 import { verifyDictionary } from "./verify.js";
 
 // Offline quality review grouped for a player. It never rewrites text or calls a model.
@@ -11,7 +11,7 @@ export function reviewContext(entries, glossary = [], options = {}) {
     for (const variant of hint.variants || []) groups.nameVariant.push({ source, ...variant });
   }
   // Use the same visible-text and compound-term rules as the install check.
-  const saved = Object.fromEntries(glossary.map(t => [t.source, t.target]));
+  const saved = databaseGlossary(entries, Object.fromEntries(glossary.filter(t => t.target?.trim()).map(t => [t.source, t.target])));
   const audit = verifyDictionary({ entries }, { profile:options.profile, kinds:["kana", "term"], glossary:saved });
   for (const { key, target:text, kind, name } of audit.problems) {
     if (kind === "kana") groups.untranslated.push({ key, text, contexts:entries[key].contexts || [] });

@@ -34,10 +34,12 @@ export function projectState(root, engine) {
 
   try {
     const dictionary = readDictionary(root);
+    const filtered = dictionary.entries.filter(row => row.pending && row.error === "E_CONTENT_FILTER").length;
     result.dictionary = {
       exists: true,
       translated: dictionary.translated,
       pending: dictionary.pendingCount,
+      ...(filtered ? { filtered } : {}),
       total: dictionary.entries.length,
     };
   } catch (error) {

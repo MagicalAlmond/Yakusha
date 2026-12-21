@@ -57,6 +57,37 @@ function tempDictGame(entries) {
   return game;
 }
 
+test("guided resume keeps filtered batches visible and sends only the remaining lines", async t => {
+  const game = tempDictGame(3);
+  const requests = [];
+  const server = http.createServer(async (req, res) => {
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    const { items } = JSON.parse(JSON.parse(body).messages.at(-1).content);
+    requests.push(items.map(item => item.text));
+    const content = JSON.stringify({translations:items.map(({i}) => ({i, t:"测试"}))});
+    res.end(JSON.stringify({choices:[{finish_reason:requests.length === 1 ? "content_filter" : "stop", message:{content}}]}));
+  });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  const translate = limit => runGuiCommand("translate", [game], {flags:{
+    provider:"compatible", model:"test", "base-url":"http://127.0.0.1:" + server.address().port + "/v1",
+    "api-key":"mock-only", "api-format":"chat-completions", "translation-mode":"simple", limit, skipFiltered:true,
+  }});
+  const first = await translate(2);
+  assert.equal(first.filtered, 2);
+  assert.equal(first.progress.pending, 3);
+  assert.equal(first.rejected, 2);
+  assert.equal(first.failedBatches, 0);
+  const second = await translate(1);
+  assert.equal(second.translated, 1);
+  assert.equal(second.progress.pending, 2);
+  assert.deepEqual(requests, [["key000","key001"],["key002"]]);
+  const { entries } = JSON.parse(fs.readFileSync(path.join(game, "yakusha", "dictionary.json"), "utf8"));
+  assert.equal(entries.key000.error, "E_CONTENT_FILTER");
+  assert.equal(entries.key000.text, "");
+});
+
 test("simple translation seeds exact terms, then sends only relevant names and verifies drift", async t => {
   const game = tempDictGame(0);
   const file = path.join(game, "yakusha", "dictionary.json");
@@ -101,6 +132,11 @@ test("simple translation seeds exact terms, then sends only relevant names and v
   saved.entries[line].text = target.replace("港城", "港口");
   fs.writeFileSync(file, JSON.stringify(saved));
   assert.deepEqual((await verify()).counts, {term:1});
+  saved.entries[line].text = target.replace("米娜", "美娜");
+  fs.writeFileSync(file, JSON.stringify(saved));
+  const nameDrift = await verify();
+  assert.deepEqual(nameDrift.counts, {term:1});
+  assert.equal(nameDrift.problems[0].name, "ミナ");
   assert.equal(fs.existsSync(path.join(game, "yakusha", "ocr-results.json")), false);
 });
 

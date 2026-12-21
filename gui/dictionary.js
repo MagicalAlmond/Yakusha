@@ -104,7 +104,10 @@ export function writeEntries(projectRoot, updates) {
     if (update.review === "approved") entry.review = dict.approvalFor(entry.text);
     else if (update.review === "marked") entry.review = "marked";
     else if (update.review === "") delete entry.review;
-    else entry.text = update.text;
+    else {
+      entry.text = update.text;
+      if (entry.text) delete entry.error;
+    }
   }
   try {
     dict.saveDictionary(file, data);

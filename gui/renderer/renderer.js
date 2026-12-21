@@ -1053,6 +1053,7 @@ async function refreshProjectState(root, engine) {
     if (dictionary.translated !== undefined) ui.translatedCount = dictionary.translated;
     if (dictionary.exists && dictionary.total !== undefined) ui.total = dictionary.total;
     if (dictionary.pending !== undefined) ui.pending = dictionary.pending;
+    ui.filtered = dictionary.filtered || 0;
     ui.translated = Number(dictionary.translated || 0) > 0;
     ui.extracted = Boolean(dictionary.exists);
     ui.installed = state.installed ?? Boolean(state.native?.installed);
@@ -1412,7 +1413,7 @@ async function executeCommand(command, args, flags) {
     ui.scanned = true; ui.extracted = false; ui.translated = false; ui.verified = false; ui.installed = false;
     ui.engine = e.engine || ""; ui.engineVersion = e.engineVersion || ""; ui.capabilities = caps;
     ui.total = e.uniqueStrings !== undefined ? e.uniqueStrings : (e.totalStrings !== undefined ? e.totalStrings : null);
-    ui.translatedCount = 0; ui.pending = null;
+    ui.translatedCount = 0; ui.pending = null; ui.filtered = 0;
     ui.termCount = 0; setHidden("terms-undo", true);
     glossaryState.entries = []; glossaryState.file = ""; glossaryState.exists = false; glossaryState.loadedFor = "";
     $("glossary-replace").checked = false;
@@ -1890,6 +1891,7 @@ async function loadDictionary(selectKey) {
   dictState = result;
   ui.translatedCount = result.translated;
   ui.pending = result.pendingCount;
+  ui.filtered = result.entries.filter(row => row.pending && row.error === "E_CONTENT_FILTER").length;
   updateHealth();
   window.playerView?.render();
   dictSelection.clear();

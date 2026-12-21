@@ -6,6 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+- 桌面校验与上下文审查同步检查自动提取的数据库译名，人工术语优先。服务明确过滤的批次单独计数，首页续译会跳过受影响的条目，支持直接查看未译文本并手动补译。
 - Kirikiri 图片资源增加可选本地 Tesseract OCR 入口。识别结果只生成带坐标和置信度的待审查 JSON，不自动生成替换图，也不调用翻译 API。
 - OCR 审核界面支持逐段离线修正，留空可移除装饰性误识别段，并记录 `approved` 状态。配置替换图时会复核 OCR 记录中的源文件 SHA-256 和图片尺寸，源资源变化或尺寸不匹配会阻止写入。
 - OCR 翻译模式支持可配置的远端 JSON OCR 服务。设置页可填写服务地址，命令行支持 `--ocr-provider remote` 和 `--ocr-url`，密钥仅来自 `YAKUSHA_OCR_API_KEY` 或 `--ocr-api-key`，不会写入配置文件。远端结果仍保持人工审核状态，不会直接修改 XP3。

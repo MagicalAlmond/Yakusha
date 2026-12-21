@@ -903,7 +903,7 @@ async function checkMagpie(cdp, root, shots, timeout) {
 
 async function checkPlayer(cdp, root, shots, timeout) {
   let exhausted = true;
-  let calls = 0, wrongKey = false, failNext = false, retryBatch = 0;
+  let calls = 0, wrongKey = false, failNext = false, retryBatch = 0, filterNext = false;
   const server = http.createServer(async (req, res) => {
     if (req.headers.authorization !== "Bearer local") wrongKey = true;
     let body = "";
@@ -918,6 +918,11 @@ async function checkPlayer(cdp, root, shots, timeout) {
     if (prompt.startsWith("{")) {
       calls++;
       const { items } = JSON.parse(prompt);
+      if (filterNext) {
+        filterNext = false;
+        res.end(JSON.stringify({choices:[{finish_reason:"content_filter", message:{content:""}}]}));
+        return;
+      }
       if (failNext) {
         failNext = false;
         res.writeHead(503);
@@ -1071,6 +1076,24 @@ async function checkPlayer(cdp, root, shots, timeout) {
     await wait('!ui.installed && !playerView.busy()', "restore original");
     if (wrongKey || !calls || !fs.existsSync(file)) throw new Error("credentials or dictionary not isolated");
     const total = await cdp.evaluate("ui.total");
+    const filtered = JSON.parse(fs.readFileSync(file, "utf8"));
+    filtered.entries["町からの手紙"] = {text:"",contexts:[]};
+    fs.writeFileSync(file, JSON.stringify(filtered));
+    await click("#play-check");
+    await wait('!playerView.busy() && ui.pending === 1', "one newly added line");
+    filterNext = true;
+    const beforeFilter = calls;
+    await click("#play-action");
+    await wait('$("player-confirm").open', "filter confirmation");
+    await click("#confirm-yes");
+    await wait('!playerView.busy() && $("play-action").dataset.action === "reviewPending" && $("player-hint").textContent.includes("过滤")', "filtered batch review");
+    await click("#play-action");
+    await wait('document.body.dataset.page === "dictionary" && dictFilter === "pending" && visibleDictionaryEntries()[0]?.error === "E_CONTENT_FILTER"', "filtered line selected");
+    await cdp.evaluate('$("dict-text").value = "城里寄来的信"');
+    await click("#dict-save");
+    await wait('!ui.pending && !ui.filtered && !dictionaryEntries().some(row => row.error === "E_CONTENT_FILTER")', "manual review clears rejection");
+    if (calls !== beforeFilter + 1) throw new Error("filtered batch was submitted again");
+    await click("#nav-overview");
     fs.writeFileSync(file, "{invalid");
     await click(".game-open");
     await wait('!playerView.busy() && ui.readable === false', "damaged dictionary warning");

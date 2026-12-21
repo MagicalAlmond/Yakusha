@@ -179,7 +179,8 @@ window.playerView = (() => {
         showToast({ title: label("prepare"), detail: dict?.error?.message || label("failed"), kind: "warning" });
         return false;
       }
-      const pending = dict.entries.filter(e => e.pending);
+      if (document.body.dataset.page === "overview") flags.skipFiltered = true;
+      const pending = dict.entries.filter(e => e.pending && !(flags.skipFiltered && e.error === "E_CONTENT_FILTER"));
       // The pipeline processes the longest entries first, including when limited.
       const ratio = sourceLang() === "ja" ? 2 : 0.85;
       const lengths = pending.map(e => e.key.length * ratio).sort((a,b) => b-a);
@@ -374,6 +375,11 @@ window.playerView = (() => {
   }
   $("setup-back").onclick = () => showPage("overview");
   const edit = () => { showPage("dictionary"); loadDictionary(); };
+  const reviewPending = () => {
+    dictQuery = $("dict-search").value = "";
+    setDictionaryFilter("pending");
+    edit();
+  };
   const verify = () => run("verify", undefined, { "source-lang": sourceLang() });
   const translate = () => run("translate", undefined, { "source-lang": sourceLang(), "save-every": 50 });
   const prepare = () => run("extract");
@@ -382,6 +388,7 @@ window.playerView = (() => {
     if (!ui.readable) return ["details", () => showPage("workflow")];
     if (ui.installed && ui.translatedCount > 0 && !ui.pending && !record().dirty && !ui.repair && ui.capabilities?.launch) return ["play", () => launchCurrent(false)];
     if (!ui.extracted || !ui.total) return ["prepare", prepare];
+    if (ui.pending > 0 && ui.filtered === ui.pending) return ["reviewPending", reviewPending];
     if (ui.pending > 0 && record().retry && configured()) return ["retry", translate];
     if (ui.pending > 0) return !configured() ? ["need", setup] : [ui.translatedCount ? "continue" : "start", translate];
     if (!ui.verified) return ["verify", verify];
@@ -404,7 +411,8 @@ window.playerView = (() => {
     setText("player-title", has ? title : label("title"));
     setText("project-state", active ? commandLabel(active) : has ? [ui.engine.toUpperCase(), ready ? label("ready") : progress].join("  ·  ") : label("empty"));
     const hint = !ui.readable ? label("damaged") : ui.repair ? label("repair") : ui.verified ? label("ok") : verifyState?.errors ? label("blocked") : progress;
-    setText("player-hint", note || (!has ? label("drop") : ready ? progress : [issues, hint === progress ? serviceName() : hint].filter(Boolean).join(" · ")));
+    const filteredHint = has && ui.filtered ? label("contentFiltered", {count:ui.filtered, pending:ui.pending}) : "";
+    setText("player-hint", note || filteredHint || (!has ? label("drop") : ready ? progress : [issues, hint === progress ? serviceName() : hint].filter(Boolean).join(" · ")));
     $("play-action").disabled = busy() || (ready && lastLaunch?.root === currentDir && Date.now() - lastLaunch.time < 1500);
     $("play-action").onclick = handler;
     setText("play-action", active === "launch" ? label("launching") : active ? label("working") : label(action));
@@ -548,6 +556,7 @@ window.playerView = (() => {
         if (state.ok) {
           ui.total = state.dictionary.total;
           ui.pending = state.dictionary.pending;
+          ui.filtered = state.dictionary.filtered || 0;
           ui.translatedCount = state.dictionary.translated;
           ui.extracted = state.dictionary.exists;
           ui.translated = ui.translatedCount > 0;
@@ -562,11 +571,11 @@ window.playerView = (() => {
           if (ui.installed) patch({ dirty:true });
         }
         if (command === "translate") {
-          const retry = !result.stopReason && !result.cancelled && ui.pending && (result.rejected || result.failedBatches);
+          const retry = !result.stopReason && !result.cancelled && ui.pending && (result.rejected > (result.filtered || 0) || result.failedBatches);
           const retrySize = retry ? (record().retrySize ? 6 : 16) : 0;
           patch({ retry: Boolean(retry), retrySize });
           if (ui.installed && (result.translated || result.seeded || result.overwritten)) patch({ dirty:true });
-          if (retry) note = label("failedCount", { count:result.rejected || ui.pending });
+          if (retry && !ui.filtered) note = label("failedCount", { count:result.rejected || ui.pending });
           if (result.stopReason === "E_BALANCE") note = label("balanceSaved");
           else if (result.cancelled) note = label("paused");
         }

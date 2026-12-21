@@ -54,6 +54,7 @@ function wrapOptions(options) {
  * @property {import("./provider.js").Provider} provider
  * @property {string} [targetLang]
  * @property {boolean} [prioritizeTerms]
+ * @property {boolean} [skipFiltered] Leave previously filtered rows for review on a guided resume.
  * @property {Record<string,string>} [glossary]
  * @property {number} [batchSize]
  * @property {number} [charBudget]
@@ -82,7 +83,7 @@ function wrapOptions(options) {
  * balanced, which keeps the model from rushing the tail of a request.
  *
  * @param {import("../core/dict.js").Dictionary} dict
- * @param {{ limit?: number, onlyContext?: string|string[], minLength?: number }} [options]
+ * @param {{ limit?: number, onlyContext?: string|string[], minLength?: number, skipFiltered?: boolean }} [options]
  * @returns {PendingItem[]}
  */
 export function selectPending(dict, options = {}) {
@@ -96,6 +97,7 @@ export function selectPending(dict, options = {}) {
   for (const key of Object.keys(dict.entries)) {
     const entry = dict.entries[key];
     if (entry.text) continue;
+    if (options.skipFiltered && entry.error === "E_CONTENT_FILTER") continue;
     if (key.length < minLength) continue;
     if (only.length > 0 && !entry.contexts.some((c) => only.some((part) => c.includes(part)))) continue;
     out.push({ key, contexts: entry.contexts });
@@ -460,7 +462,7 @@ async function runBatch(batch, options, glossaryIndex, billing) {
   for (let attempt = 0; attempt < maxAttempts && pending.length > 0; attempt += 1) {
     // Keep accepted entries even if credit runs out on a validation retry.
     if (billing.exhausted) break;
-    const reply = await provider.complete({
+    const request = {
       systemPrompt: systemPrompt({
         targetLang: options.targetLang,
         glossary: selectGlossary(options.glossary, pending, glossaryIndex),
@@ -469,12 +471,21 @@ async function runBatch(batch, options, glossaryIndex, billing) {
       }),
       userPrompt: userPrompt(pending),
       signal: options.signal,
-    }).catch(error => {
+    };
+    let reply;
+    try {
+      reply = await provider.complete(request);
+    } catch (error) {
+      if (error?.code === "E_CONTENT_FILTER") {
+        // A validation retry may contain only part of the original batch.
+        // Retain the rows accepted before the service declined the rest.
+        for (const { key } of pending) rejections.set(key, { key, reason:"E_CONTENT_FILTER" });
+        break;
+      }
       if (error?.code !== "E_BALANCE") throw error;
       billing.exhausted = true;
-      return null;
-    });
-    if (billing.exhausted && reply === null) break;
+      break;
+    }
     const parsed = parseReply(reply);
     const stillPending = [];
     for (let index = 0; index < pending.length; index += 1) {
@@ -540,6 +551,7 @@ export async function translateDictionary(dict, options) {
   }
 
   const items = selectPending(dict, {
+    skipFiltered: options.skipFiltered,
     limit: options.limit,
     onlyContext: options.onlyContext,
     minLength: options.minLength,

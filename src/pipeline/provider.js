@@ -235,6 +235,12 @@ export function openaiProvider(options = {}) {
         } catch {
           throw providerError("provider returned invalid JSON");
         }
+        // Some compatible gateways return HTTP 200 with a refusal in place
+        // of translations. Never parse that content as the requested JSON.
+        if (body?.choices?.[0]?.finish_reason === "content_filter" ||
+            body?.incomplete_details?.reason === "content_filter") {
+          throw providerError("provider filtered this batch", "E_CONTENT_FILTER");
+        }
         const content = extractProviderText(body, apiFormat);
         if (content === null) throw providerError("provider returned no message content");
         return content;

@@ -29,7 +29,7 @@ import { VERIFY_KINDS, verifyDictionary } from "../pipeline/verify.js";
 import { buildReport, buildSarif, namesNeedingInput } from "../pipeline/report.js";
 import { repairSpeakerNames } from "../pipeline/speaker.js";
 import { SOURCE_LANGUAGES, sourceLanguage } from "../languages/index.js";
-import { sourceTerms } from "../pipeline/lexicon.js";
+import { databaseGlossary, sourceTerms } from "../pipeline/lexicon.js";
 import { mineTerms, toGlossary } from "../pipeline/terms.js";
 import { inspectKrkrImages } from "../engines/krkr/assets.js";
 import { ocrKrkrImage, ocrRemoteKrkrImage } from "../engines/krkr/ocr.js";
@@ -476,8 +476,9 @@ async function commandVerify(dir, flags, sink) {
       "verify --kind width needs --max-length <columns>: the width check has no limit to compare against"
     );
   }
+  const manualTerms = projectGlossary(project, flags);
   const result = verifyDictionary(data, {
-    glossary: projectGlossary(project, flags),
+    glossary: flags.prioritizeTerms ? databaseGlossary(data.entries, manualTerms) : manualTerms,
     maxColumns,
     kinds,
     profile: adapter.profile,
@@ -924,6 +925,7 @@ async function commandTranslate(dir, flags, sink, onProgress, opts = {}) {
   const flush = () => dict.saveDictionary(file, data);
   const result = await translateDictionary(data, {
     prioritizeTerms: flags.prioritizeTerms === true,
+    skipFiltered: flags.skipFiltered === true,
     provider,
     profile: adapter.profile,
     signal: opts.signal,
@@ -1069,6 +1071,8 @@ async function commandTranslate(dir, flags, sink, onProgress, opts = {}) {
 
   dict.saveDictionary(file, data);
   const s = dictStats(data);
+  const filtered = result.rejected.filter(item => item.reason === "E_CONTENT_FILTER").length;
+  if (filtered) sink.warn("Service filtered batches containing " + filtered + " entries. They remain untranslated.");
   if (result.stopReason) sink.warn("Insufficient provider balance (HTTP 402). Progress saved. Top up and resume translation.");
   sink.out("provider  : " + provider.name);
   sink.out("translated: " + result.translated + "/" + result.total + " this run");
@@ -1098,6 +1102,7 @@ async function commandTranslate(dir, flags, sink, onProgress, opts = {}) {
       translationMode,
       ocr,
       failedBatches: result.failed,
+      ...(filtered ? { filtered } : {}),
       rewrapped: result.rewrapped,
       progress: s,
       // True when the run stopped early through the cancellation signal (the

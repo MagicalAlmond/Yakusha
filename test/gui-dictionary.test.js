@@ -73,6 +73,19 @@ test("writeEntry updates one entry and keeps the rest byte-faithful", () => {
   assert.equal(onDisk.entries["Second entry"].text, "第二");
 });
 
+test("manual translation clears the previous provider rejection, review marks alone do not", () => {
+  const game = tempDictGame();
+  const file = path.join(game, "yakusha", "dictionary.json");
+  const dict = JSON.parse(fs.readFileSync(file, "utf8"));
+  const key = "Hello world";
+  dict.entries[key].error = "E_CONTENT_FILTER";
+  fs.writeFileSync(file, JSON.stringify(dict));
+  writeEntries(game, [{ key, expectedText:"", review:"marked" }]);
+  assert.equal(readDictionary(game).entries[0].error, "E_CONTENT_FILTER");
+  writeEntry(game, key, "你好");
+  assert.equal(readDictionary(game).entries[0].error, undefined);
+});
+
 test("writeEntry rejects unknown keys and non-string text with E_USAGE", () => {
   const game = tempDictGame();
   assert.throws(() => writeEntry(game, "missing", "x"), (error) => error.code === "E_USAGE");

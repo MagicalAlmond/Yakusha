@@ -20,3 +20,14 @@ test("context review agrees with verify on punctuation, compounds and pending li
   assert.deepEqual(groups.untranslated, [{key:"森です", text:"林子です", contexts:["Map001:3"]}]);
   assert.deepEqual(groups.glossaryMissing, [{key:"森です", source:"森", expected:"森林", text:"林子です"}]);
 });
+
+test("context review checks the names used for translation before a manual glossary exists", () => {
+  const entries = {
+    "ミナ": {text:"米娜", contexts:["Actors.json:name"]},
+    "ミナが来た": {text:"美娜来了", contexts:["Map001.json:401"]},
+  };
+  const missing = reviewContext(entries).groups.glossaryMissing;
+  assert.deepEqual(missing,[{key:"ミナが来た",text:"美娜来了",source:"ミナ",expected:"米娜"}]);
+  const manual = reviewContext(entries,[{source:"ミナ",target:"美娜",locked:true}]);
+  assert.deepEqual(manual.groups.glossaryMissing.map(row=>row.key),["ミナ"]);
+});
