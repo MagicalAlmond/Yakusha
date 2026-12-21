@@ -6,17 +6,34 @@ import { writeFileAtomic } from "../src/core/atomic.js";
 import { characterHints } from "../src/pipeline/characters.js";
 import { plainName, sourceTerms } from "../src/pipeline/lexicon.js";
 import { reviewContext } from "../src/pipeline/context-review.js";
+import { getAdapter } from "../src/engines/registry.js";
+import { buildGlossaryIndex, mentionedKeys } from "../src/pipeline/glossary.js";
 import { readGlossary, saveGlossary, glossaryPath } from "./glossary.js";
 
 // Build player-facing role cards entirely from extracted dictionary metadata.
 export function roleCards(entries, terms = [], hints = {}) {
   const bySource = new Map(terms.filter(t => t.category === "person").map(t => [t.source, t]));
+  const index = buildGlossaryIndex(Object.fromEntries(bySource));
+  const seen = new Map();
+  for (const [key, entry] of Object.entries(entries)) {
+    const names = mentionedKeys(index, key);
+    for (const speaker of entry.speakers || []) if (bySource.has(speaker)) names.add(speaker);
+    for (const name of names) {
+      if (!seen.has(name)) seen.set(name, { first:key, count:0, locations:new Set() });
+      const row = seen.get(name);
+      row.count++;
+      for (const context of entry.contexts || []) {
+        if (row.locations.size === 8) break;
+        row.locations.add(context);
+      }
+    }
+  }
   const cards = [];
   for (const [source, term] of bySource) {
     const hint = hints[source] || {related:[],variants:[]};
-    const occurrences = Object.entries(entries).filter(([key]) => key.includes(source));
-    cards.push({source, target:term.target || "", aliases:hint.related || [], variants:hint.variants || [], count:term.count || occurrences.length,
-      first:occurrences[0]?.[0] || "", locations:[...new Set(occurrences.flatMap(([,e]) => e.contexts || []))].slice(0,8)});
+    const row = seen.get(source);
+    cards.push({source, target:term.target || "", aliases:hint.related || [], variants:hint.variants || [], count:term.count || row?.count || 0,
+      first:row?.first || "", locations:[...(row?.locations || [])]});
   }
   return cards.sort((a,b)=>b.count-a.count || a.source.localeCompare(b.source));
 }
@@ -90,7 +107,8 @@ export function termTools(root, request) {
     const data = loadDictionary(file), terms = sourceTerms(data.entries);
     const glossary = readGlossary(root).entries;
     const hints = characterHints(data.entries, terms, glossary);
-    const review = reviewContext(data.entries, glossary);
+    const engine = Object.values(data.entries).find(entry => entry.engine)?.engine;
+    const review = reviewContext(data.entries, glossary, { terms, hints, profile:getAdapter(engine)?.profile });
     const findings = Object.entries(review.groups).flatMap(([kind, rows]) => rows.map(row => ({kind, ...row})));
     return { terms, hints, cards:roleCards(data.entries, terms, hints), findings, review, undo:history.has(file) };
   }

@@ -329,6 +329,7 @@
                 <div class="service-presets">
                   <button id="deepseek-preset" type="button">DeepSeek</button>
                   <button id="cloud-preset" type="button" data-i18n="player.cloud"></button>
+                  <button id="magpie-preset" type="button" aria-pressed="false">Magpie</button>
                   <button id="local-preset" type="button" data-i18n="player.local"></button>
                   <button id="custom-preset" type="button" data-i18n="player.custom"></button>
                   <button id="play-key" type="button" data-i18n="player.key"></button>
@@ -344,7 +345,16 @@
                 </div>
                 </div>
                 <div class="form-grid">
-                  <label class="form-field full"><span data-i18n="service.model">Model</span><span class="input-with-action"><input id="config-model" type="text" placeholder="model name"><button class="inline-action" id="config-query-models" type="button"><span data-i18n="service.fetchModels">Fetch models</span></button></span><small id="config-model-status"></small><div class="model-list" id="config-model-list" hidden></div></label>
+                  <div class="form-field full">
+                    <span id="config-model-label" data-i18n="service.model">Model</span>
+                    <span class="input-with-action">
+                      <select id="magpie-model" aria-labelledby="config-model-label" hidden></select>
+                      <input id="config-model" aria-labelledby="config-model-label" type="text" placeholder="model name">
+                      <button class="inline-action" id="config-query-models" type="button"><span data-i18n="service.fetchModels">Fetch models</span></button>
+                    </span>
+                    <small id="config-model-status" role="status"></small>
+                    <div class="model-list" id="config-model-list" hidden></div>
+                  </div>
                 </div>
                 <div class="form-actions"><button class="btn primary" id="config-save" type="button"><span data-i18n="service.save">Save service</span></button><button class="btn" id="config-test" type="button"><span data-i18n="settings.test">Test connection</span></button><button class="btn ghost" id="config-clear" type="button"><span data-i18n="service.clear">Clear service</span></button></div>
                 <p id="probe-feedback" role="status" hidden></p>
@@ -462,6 +472,7 @@
       <h2 id="setup-title" data-i18n="player.need"></h2>
       <button value="deepseek"><b>DeepSeek</b><span data-i18n="player.deepseek"></span></button>
       <button value="cloud"><b data-i18n="player.cloud"></b><span data-i18n="player.cloudNote"></span></button>
+      <button value="magpie"><b>Magpie</b><span data-i18n="player.magpieNote"></span></button>
       <button value="local"><b data-i18n="player.local"></b><span data-i18n="player.localNote"></span></button>
       <button value="custom"><b data-i18n="player.custom"></b><span data-i18n="player.customNote"></span></button>
       <button value="import"><b data-i18n="player.import"></b><span>JSON · CSV · TSV · JSONL</span></button>

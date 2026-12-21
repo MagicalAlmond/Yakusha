@@ -59,6 +59,8 @@ function commandLabel(command) {
 let keyState = null;
 let logSummaryState = null;
 let modelStatusState = null;
+let servicePreset = "";
+let modelRequest = 0;
 let configValues = null;
 let configEmpty = false;
 let configStateKey = null;
@@ -111,7 +113,7 @@ function setSettingsStatus(kind, extra) {
 function renderSettingsStatus() {
   const values = readConfigForm();
   const deepseek = values.provider === "compatible" && /^https:\/\/api\.deepseek\.com(?:\/v1)?\/?$/i.test(values.baseUrl);
-  setText("settings-status-provider", deepseek ? "DeepSeek" : values.provider || "—");
+  setText("settings-status-provider", deepseek ? "DeepSeek" : servicePreset === "magpie" ? "Magpie" : values.provider || "—");
   setText("settings-status-endpoint", values.provider === "mock" ? "—" : values.baseUrl || "—");
   const fallback = values.provider && values.model ? "ready" : "notConfigured";
   const state = settingsStatusState || { kind: fallback, checked: "", roundTrip: "" };
@@ -1060,7 +1062,7 @@ async function refreshProjectState(root, engine) {
   } catch { /* project state is convenience, not a gate */ }
 }
 
-function applyConfig(envelope) {
+function applyConfig(envelope, savedPreset) {
 
   const values = envelope && envelope.values ? envelope.values : null;
   if (!values) return;
@@ -1068,6 +1070,11 @@ function applyConfig(envelope) {
   const model = configEntry(values.model);
   const baseUrl = configEntry(values.baseUrl);
   const apiFormat = configEntry(values.apiFormat) || "chat-completions";
+  const previous = readConfigForm();
+  if (previous.provider !== provider || previous.baseUrl !== baseUrl || previous.model !== model) {
+    clearModelChoices();
+    $("key-use").checked = false;
+  }
   const select = $("config-provider");
   if (select) select.value = provider;
   setValue("config-api-format", apiFormat);
@@ -1082,7 +1089,7 @@ function applyConfig(envelope) {
   setValue("ocr-tessdata", configEntry(values.tessdataDir));
   updateOcrProviderFields();
   configValues = values;
-  window.playerView?.setService(envelope);
+  window.playerView?.setService(envelope, true, savedPreset);
   configEmpty = false;
   renderConfigSummary();
   setHidden("service-banner", Boolean(provider));
@@ -1101,6 +1108,7 @@ function readConfigForm() {
 async function saveConfigForm() {
   if (window.playerView?.ready) await window.playerView.ready;
   const values = readConfigForm();
+  const preset = servicePreset;
   if (!values.provider) { showToast({ title: t("toast.settings"), detail: t("service.chooseProvider"), kind: "warning", timeout: 6000 }); return; }
   if ((values.provider === "openai" || values.provider === "compatible") && !values.model) {
     showToast({ title: t("toast.settings"), detail: t("service.modelRequired"), kind: "warning", timeout: 6000 }); return;
@@ -1123,7 +1131,7 @@ async function saveConfigForm() {
     const current = await window.yakusha.run("config", ["list"], {}, 0, false);
     if (!current?.ok) throw new Error(current?.error?.message || t("settings.status.failed"));
     const tested = settingsStatusState;
-    applyConfig(current);
+    applyConfig(current, preset);
     if (tested?.checked && tested.kind === "ready" && JSON.stringify(values) === JSON.stringify(readConfigForm())) {
       setSettingsStatus("ready", tested);
     }
@@ -1155,9 +1163,7 @@ async function clearConfigForm() {
     setValue("config-base-url", "");
     setValue("translation-mode", "simple"); setValue("ocr-provider", "local"); setValue("ocr-url", ""); setValue("ocr-path", ""); setValue("ocr-language", "jpn"); setValue("ocr-psm", "6"); setValue("ocr-tessdata", "");
     updateOcrProviderFields();
-    renderModelList([]);
-    modelStatusState = null;
-    setText("config-model-status", "");
+    clearModelChoices();
     configValues = null;
     configEmpty = true;
     renderConfigSummary();
@@ -1241,11 +1247,61 @@ async function testOcrConfig() {
   setText("ocr-config-state", result?.ok ? t("ocr.ready", { path: result.path }) : (result?.error?.message || t("ocr.pathMissing")));
 }
 
+function clearModelChoices() {
+  ++modelRequest;
+  renderModelList([]);
+  modelStatusState = null;
+  setText("config-model-status", "");
+}
+
+function showModelInput() {
+  setHidden("magpie-model", true);
+  setHidden("config-model", false);
+}
+
+$("magpie-model")?.addEventListener("change", () => {
+  const model = $("magpie-model").value;
+  setValue("config-model", model);
+  resetProbe();
+  if (model) setModelStatus("service.modelSelected", { model });
+  else {
+    showModelInput();
+    $("config-model").focus();
+    modelStatusState = null;
+    setText("config-model-status", "");
+  }
+});
+
 function renderModelList(models) {
   const list = $("config-model-list");
   if (!list) return;
   list.innerHTML = "";
-  if (!models || models.length === 0) { list.hidden = true; return; }
+  list.hidden = true;
+  const picker = $("magpie-model");
+  const input = $("config-model");
+  if (!models?.length) {
+    if (picker) picker.replaceChildren();
+    showModelInput();
+    return;
+  }
+  if (servicePreset === "magpie" && picker) {
+    const focused = document.activeElement === input || document.activeElement === picker;
+    const choose = new Option(t("service.magpieChoose"), "");
+    choose.dataset.i18n = "service.magpieChoose";
+    choose.disabled = true;
+    const manual = new Option(t("service.magpieManual"), "");
+    manual.dataset.i18n = "service.magpieManual";
+    // Keep any ID the player entered before the gateway responded.
+    if (document.activeElement === input && input.value && !models.includes(input.value)) return;
+    const choices = input.value && !models.includes(input.value) ? [input.value, ...models] : models;
+    picker.replaceChildren(choose, ...choices.map(id => new Option(id, id)), manual);
+    picker.selectedIndex = choices.indexOf(input.value) + 1;
+    input.hidden = true;
+    picker.hidden = false;
+    if (focused) picker.focus();
+    return;
+  }
+  showModelInput();
   for (const model of models) {
     const button = document.createElement("button");
     button.type = "button";
@@ -1258,7 +1314,7 @@ function renderModelList(models) {
       resetProbe();
       for (const child of list.children) if (child.classList) child.classList.remove("is-selected");
       button.classList.add("is-selected");
-      setText("config-model-status", t("service.modelSelected", { model }));
+      setModelStatus("service.modelSelected", { model });
     });
     list.appendChild(button);
   }
@@ -1269,19 +1325,27 @@ async function queryModels() {
   const values = readConfigForm();
   if (!values.provider) { showToast({ title: t("toast.models"), detail: t("service.chooseProvider"), kind: "warning", timeout: 6000 }); return; }
   if (values.provider === "compatible" && !values.baseUrl) { showToast({ title: t("toast.models"), detail: t("service.setBaseUrl"), kind: "warning", timeout: 6000 }); return; }
+  const request = ++modelRequest;
+  const magpie = servicePreset === "magpie";
   setModelStatus("service.fetching");
   if (typeof window.yakusha.listModels !== "function") { setModelStatus("service.fetchUnavailable"); return; }
   try {
     const result = await window.yakusha.listModels({ provider: values.provider, baseUrl: values.baseUrl, useStoredKey: $("key-use").checked });
+    if (request !== modelRequest) return;
     if (!result || result.ok === false) {
+      if (magpie) { clearModelChoices(); setModelStatus("service.magpieFailed"); return; }
       const error = result && result.error;
       modelStatusState = null; setText("config-model-status", error ? error.code + " · " + brief(error.message) : t("service.fetchFailed"));
       return;
     }
     const models = Array.isArray(result.models) ? result.models : [];
     renderModelList(models);
+    if (magpie) { setModelStatus(models.length ? "service.magpieCount" : "service.magpieEmpty", {count:models.length}); return; }
     setModelStatus("service.modelsAvailable", { count: models.length, noun: models.length === 1 ? "model" : "models" });
   } catch (error) {
+    if (request !== modelRequest) return;
+    if (magpie) { clearModelChoices(); setModelStatus("service.magpieFailed"); return; }
+    modelStatusState = null;
     setText("config-model-status", brief(error && error.message ? error.message : error));
   }
 }

@@ -904,6 +904,41 @@ test("fetch models lists clickable models and fills the model field", async () =
   assert.equal(dom.elements.get("config-model-status").textContent, "Selected model-b");
 });
 
+test("Magpie leaves manual entry available on gateway failure and empty lists", async () => {
+  const dom = makeDom();
+  const el = id => dom.elements.get(id);
+  vm.runInContext('servicePreset = "magpie"', dom.context);
+  el("config-provider").value = "compatible";
+  el("config-base-url").value = "http://127.0.0.1:3425/v1";
+  el("config-model").value = "group/test";
+  dom.window.yakusha.listModels = async () => ({ok:false, error:{code:"E_PROVIDER"}});
+  await el("config-query-models").click();
+  assert.match(el("config-model-status").textContent, /Magpie is running/);
+  dom.window.yakusha.listModels = async () => ({ok:true, models:[]});
+  await el("config-query-models").click();
+  assert.match(el("config-model-status").textContent, /no models/);
+  assert.equal(el("config-model").value, "group/test");
+  assert.equal(el("config-model").hidden, false);
+});
+
+test("a late Magpie response cannot replace another service's models", async () => {
+  const dom = makeDom();
+  const el = id => dom.elements.get(id);
+  vm.runInContext('servicePreset = "magpie"', dom.context);
+  el("config-provider").value = "compatible";
+  el("config-base-url").value = "http://127.0.0.1:3425/v1";
+  let finish;
+  dom.window.yakusha.listModels = () => new Promise(resolve => { finish = resolve; });
+  const pending = el("config-query-models").click();
+  vm.runInContext('servicePreset = "cloud"; clearModelChoices()', dom.context);
+  dom.window.yakusha.listModels = async () => ({ok:true, models:["current"]});
+  await el("config-query-models").click();
+  finish({ok:true, models:["stale"]});
+  await pending;
+  assert.equal(el("config-model-list").children[0].textContent, "current");
+  assert.match(el("config-model-status").textContent, /1 model available/);
+});
+
 test("mock model listing works without a base URL", async () => {
   const dom = makeDom();
   dom.elements.get("config-provider").value = "mock";

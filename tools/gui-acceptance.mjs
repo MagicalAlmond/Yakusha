@@ -58,6 +58,7 @@ function parseArgs(argv) {
     if (arg === "--only") options.only = argv[++index];
     else if (arg === "--playthrough") options.playthrough = true;
     else if (arg === "--deepseek-test") options.deepseek = true;
+    else if (arg === "--magpie-test") options.magpie = true;
     else if (arg === "--navigation") options.navigation = true;
     else if (arg === "--player-only") options.playerOnly = true;
     else if (arg === "--quality-only") options.qualityOnly = true;
@@ -864,6 +865,42 @@ async function checkPlaythrough(cdp, root, shots, timeout) {
   } finally { server.close(); }
 }
 
+// Explicit opt-in. Only list models on the local gateway, never send a completion.
+async function checkMagpie(cdp, root, shots, timeout) {
+  const wait = (expression, name) => waitFor(cdp, expression, timeout, name);
+  await setLanguage(cdp, "zh", timeout);
+  await cdp.evaluate('run("scan", [' + JSON.stringify(root) + '])');
+  await wait('ui.extracted && !playerView.busy()', "Magpie sample extraction");
+  await clickJs(cdp, "#play-action");
+  await wait('$("setup-choice").open', "Magpie service wizard");
+  await cdp.evaluate('$("key-use").checked = true');
+  await clickJs(cdp, '#setup-choice button[value=magpie]');
+  await wait('!$("key-use").checked && $("settings-status-provider").textContent === "Magpie" && $("config-base-url").value === "http://127.0.0.1:3425/v1" && $("config-provider").value === "compatible" && $("config-api-format").value === "chat-completions"', "Magpie defaults");
+  await wait('["provider","base-url","api-format"].every(id => $("config-"+id).classList.contains("is-prefilled"))', "editable gray defaults");
+  await wait('!$("magpie-model").hidden && $("magpie-model").options.length > 2 && !$("config-model").value', "Magpie models");
+  const count = await cdp.evaluate('$("magpie-model").options.length - 2');
+  await clickJs(cdp, "#magpie-preset");
+  await wait('!$("magpie-model").hidden && $("magpie-model").options.length > 2', "Magpie settings preset");
+  const shot = await capture(cdp, path.join(shots, "magpie.png"));
+  await cdp.evaluate('$("magpie-model").selectedIndex = 1; $("magpie-model").dispatchEvent(new Event("change"))');
+  await wait('$("config-model").value && $("config-model").value === $("magpie-model").value', "Magpie selection");
+  await clickJs(cdp, "#config-save");
+  await wait('configStateKey === "service.state.saved" && configValues.model.value === $("config-model").value', "Magpie saved");
+  await cdp.evaluate('$("config-api-format").value = "responses"; $("config-api-format").dispatchEvent(new Event("input"))');
+  await wait('!$("config-api-format").classList.contains("is-prefilled") && $("config-base-url").classList.contains("is-prefilled")', "edited format");
+  await cdp.evaluate('$("magpie-model").selectedIndex = $("magpie-model").options.length - 1; $("magpie-model").dispatchEvent(new Event("change"))');
+  await wait('!$("config-model").hidden && $("magpie-model").hidden', "manual model entry");
+  await clickJs(cdp, "#cloud-preset");
+  await clickJs(cdp, "#config-load");
+  await wait('$("settings-status-provider").textContent === "Magpie" && $("config-model").value && $("config-api-format").value === "chat-completions"', "restored Magpie settings");
+  await clickJs(cdp, "#nav-overview");
+  await clickJs(cdp, "#play-action");
+  await wait('$("player-confirm").open && $("confirm-info").textContent.includes($("config-model").value) && $("confirm-info").textContent.includes("http://127.0.0.1:3425/v1") && !$("confirm-key").checked', "Magpie destination and selected model");
+  await clickJs(cdp, '#player-confirm button[value=no]');
+  await wait('!playerView.busy() && !$("player-confirm").open', "Magpie cancellation");
+  return { count, saved:true, restored:true, manual:true, cancelledBeforeTranslation:true, shot };
+}
+
 async function checkPlayer(cdp, root, shots, timeout) {
   let exhausted = true;
   let calls = 0, wrongKey = false, failNext = false, retryBatch = 0;
@@ -914,6 +951,7 @@ async function checkPlayer(cdp, root, shots, timeout) {
     await click("#play-action");
     await wait('$("setup-choice").open', "service setup");
     await click('#setup-choice button[value=local]');
+    await wait('document.body.dataset.page === "settings" && $("config-base-url").value === "http://127.0.0.1:11434/v1"', "local preset applied");
     await cdp.evaluate('$("config-base-url").value = "http://127.0.0.1:' + server.address().port + '/v1"; $("config-model").value = "acceptance"');
     await click("#config-test");
     await wait('$("probe-feedback").textContent.includes("余额不足")', "insufficient balance on service test");
@@ -1059,7 +1097,7 @@ function killTree(child) {
 async function main() {
   const options = parseArgs(process.argv.slice(2));
   if (options.help) {
-    console.log("Usage: node tools/gui-acceptance.mjs [--playthrough] [--deepseek-test (billable)] [--only mz,mv,renpy,rgss,krkr] [--quality-only] [--player-only] [--navigation] [--timeout ms] [--port n] [--exe path/to/Yakusha.exe]");
+    console.log("Usage: node tools/gui-acceptance.mjs [--playthrough] [--deepseek-test (billable)] [--magpie-test] [--only mz,mv,renpy,rgss,krkr] [--quality-only] [--player-only] [--navigation] [--timeout ms] [--port n] [--exe path/to/Yakusha.exe]");
     return;
   }
   const executable = options.exe ? path.resolve(options.exe) : ELECTRON;
@@ -1067,7 +1105,7 @@ async function main() {
     throw new Error(options.exe ? "portable executable is missing: " + executable : "Electron is not installed; run pnpm install first");
   }
   if (!options.exe && !fs.existsSync(path.join(NATIVE_ASSETS, "manifest.json"))) throw new Error("native/prebuilt/manifest.json is missing");
-  const chains = selectChains((options.playthrough || options.deepseek || options.playerOnly || options.qualityOnly) ? "mz" : options.only);
+  const chains = selectChains((options.playthrough || options.deepseek || options.magpie || options.playerOnly || options.qualityOnly) ? "mz" : options.only);
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
   const artifactDir = path.join(ROOT, ".dsh-scratch", "gui-acceptance-" + stamp + "-" + process.pid);
   const profile = path.join(artifactDir, "profile");
@@ -1081,9 +1119,12 @@ async function main() {
   const env = { ...process.env, YAKUSHA_GUI_PROFILE: profile, YAKUSHA_CONFIG_DIR: config };
   if (!options.exe) env.YAKUSHA_NATIVE_ASSETS = NATIVE_ASSETS;
   delete env.ELECTRON_RUN_AS_NODE;
-  const launchArgs = options.exe
-    ? ["--remote-debugging-port=" + port, "--user-data-dir=" + profile, "--disable-gpu", "--no-sandbox"]
-    : ["gui/main.js", "--remote-debugging-port=" + port, "--user-data-dir=" + profile, "--disable-gpu", "--no-sandbox"];
+  // A covered test window still needs animation frames for dialog close events.
+  const launchArgs = [
+    ...(options.exe ? [] : ["gui/main.js"]),
+    "--remote-debugging-port=" + port, "--user-data-dir=" + profile, "--disable-gpu", "--no-sandbox",
+    "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding", "--disable-features=CalculateNativeWinOcclusion",
+  ];
   const child = spawn(executable, launchArgs, {
     cwd: options.exe ? path.dirname(executable) : ROOT,
     env,
@@ -1103,6 +1144,11 @@ async function main() {
     const logFile = path.join(config, "logs", "gui.log");
     if (options.playthrough) {
       summary.playthrough = await checkPlaythrough(cdp, prepared[0].dir, shots, options.timeout);
+      summary.ok = true;
+      return;
+    }
+    if (options.magpie) {
+      summary.magpie = await checkMagpie(cdp, prepared[0].dir, shots, options.timeout);
       summary.ok = true;
       return;
     }

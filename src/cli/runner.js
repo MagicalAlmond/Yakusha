@@ -433,7 +433,7 @@ function projectGlossary(project, flags) {
       throw new CliError("E_IO", "cannot read glossary: " + file + " (" + (error && error.code ? error.code : error) + ")");
     }
     try {
-      const parsed = JSON.parse(text);
+      const parsed = JSON.parse(text.replace(/^\uFEFF/, ""));
       const map = parsed?.entries && typeof parsed.entries === "object" ? parsed.entries : parsed;
       if (!map || typeof map !== "object" || Array.isArray(map) || Object.values(map).some(value => typeof value !== "string")) {
         throw new Error("expected a glossary of source and target strings");

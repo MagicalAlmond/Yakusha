@@ -42,6 +42,8 @@ import { termTools } from "./term-tools.js";
 import { readGlossary, saveGlossary } from "./glossary.js";
 import { translateDictionary } from "../src/pipeline/translate.js";
 import { getAdapter } from "../src/engines/registry.js";
+import { dictionaryPath, loadDictionary } from "../src/core/dict.js";
+import { databaseGlossary } from "../src/pipeline/lexicon.js";
 import { projectState } from "./project-state.js";
 import { resolveProfileDir } from "./profile.js";
 import { readWindowState, WINDOW_STATE_FILE, writeWindowState } from "./window-state.js";
@@ -461,7 +463,14 @@ function registerIpc() {
         if (!adapter || typeof source !== "string" || !source) throw new Error("invalid selection");
         const entry = { text:"", contexts:[] };
         const dictionary = { entries:{ [source]: entry } };
+        const root = input.entry.root;
+        const terms = root ? readGlossary(root).entries : [];
+        const file = root && dictionaryPath(root);
+        const existing = file && fs.existsSync(file) ? loadDictionary(file).entries : {};
+        // Don't use the discarded translation itself as an inferred exact match.
+        delete existing[source];
         const result = await translateDictionary(dictionary, {
+          glossary:databaseGlossary(existing, Object.fromEntries(terms.filter(t => t.target.trim()).map(t => [t.source, t.target]))),
           provider:instance, profile:adapter.profile, sourceLanguage:input.lang === "en" ? "en" : "ja",
         });
         if (result.stopReason) return { ok:false, error:{ code:result.stopReason, message:"Insufficient provider balance (HTTP 402)" } };

@@ -42,6 +42,16 @@ test("role cards keep canonical names, aliases, counts and first locations", () 
   });
 });
 
+test("role cards include speaker-only locations and count a line only once", () => {
+  const cards = roleCards({
+    "こんにちは": {text:"你好", contexts:["opening.ks:2"], speakers:["ミナ"]},
+    "ミナです": {text:"我是米娜", contexts:["opening.ks:3"], speakers:["ミナ"]},
+  }, [{source:"ミナ", category:"person"}]);
+  assert.equal(cards[0].count, 2);
+  assert.equal(cards[0].first, "こんにちは");
+  assert.deepEqual(cards[0].locations, ["opening.ks:2","opening.ks:3"]);
+});
+
 test("scan source with no translations, deduplicate fields and count distinct lines", () => {
   const entries = {
     "リーナ":entry("", "Actors.rvdata:name", "Map001.json:101"),

@@ -639,3 +639,22 @@ test("gui-main: a single translation draft uses the selected engine without a pr
   });
   assert.equal(result.reply, "译:村人");
 });
+
+test("single draft honors a manual term without reusing the discarded database translation", async () => {
+  const root = fs.mkdtempSync(path.join(TEST_CONFIG, "draft-"));
+  const dir = path.join(root, "yakusha");
+  fs.mkdirSync(dir);
+  const file = path.join(dir, "dictionary.json");
+  const original = JSON.stringify({format:"yakusha/1", entries:{
+    "古都":{text:"旧都", contexts:["MapInfos.json:name"]},
+    "港町":{text:"港口", contexts:["MapInfos.json:name"]},
+  }});
+  fs.writeFileSync(file, original);
+  fs.writeFileSync(path.join(dir, "glossary.json"), JSON.stringify({entries:{"港町":"港城"}, locked:["港町"]}));
+  const suggest = key => stub.ipcMain.__invoke("gui:test-provider", null, {
+    provider:"mock", entry:{key, root}, engine:"mz", lang:"ja",
+  });
+  assert.equal((await suggest("港町")).reply, "港城");
+  assert.equal((await suggest("古都")).reply, "译:古都");
+  assert.equal(fs.readFileSync(file, "utf8"), original);
+});

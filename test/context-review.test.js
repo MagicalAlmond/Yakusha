@@ -10,3 +10,13 @@ test("context review groups untranslated and glossary drift offline", () => {
   assert.ok(result.counts.untranslated >= 1);
   assert.ok(result.counts.glossaryMissing >= 1);
 });
+
+test("context review agrees with verify on punctuation, compounds and pending lines", () => {
+  const { groups } = reviewContext({
+    "青い森": { text:"苍翠之林・北ー南", contexts:[] },
+    "森へ": { text:"", contexts:[] },
+    "森です": { text:"林子です", contexts:["Map001:3"] },
+  }, [{source:"森", target:"森林"}, {source:"青い森", target:"苍翠之林"}]);
+  assert.deepEqual(groups.untranslated, [{key:"森です", text:"林子です", contexts:["Map001:3"]}]);
+  assert.deepEqual(groups.glossaryMissing, [{key:"森です", source:"森", expected:"森林", text:"林子です"}]);
+});

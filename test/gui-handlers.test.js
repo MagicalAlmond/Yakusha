@@ -8,6 +8,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
@@ -55,6 +56,53 @@ function tempDictGame(entries) {
   fs.writeFileSync(path.join(game, "yakusha", "dictionary.json"), JSON.stringify(dict, null, 2) + "\n");
   return game;
 }
+
+test("simple translation seeds exact terms, then sends only relevant names and verifies drift", async t => {
+  const game = tempDictGame(0);
+  const file = path.join(game, "yakusha", "dictionary.json");
+  const line = "\\C[2]ミナと港町へ\\C[0]\n出発！";
+  const target = "\\C[2]和米娜去港城\\C[0]\n出发！";
+  const entries = {
+    [line]: { text:"", contexts:["Map001.json:401"] },
+    "港町": { text:"", contexts:["MapInfos.json:name"] },
+    "ミナ": { text:"", contexts:["Actors.json:name"] },
+  };
+  fs.writeFileSync(file, JSON.stringify({format:"yakusha/1", entries}));
+  fs.writeFileSync(path.join(game, "yakusha", "glossary.json"), "\uFEFF" + JSON.stringify({
+    entries: { "港町":"港城", "古都":"故都" }, locked:["港町"],
+  }));
+  const requests = [];
+  const server = http.createServer(async (req, res) => {
+    let body = "";
+    req.setEncoding("utf8");
+    for await (const chunk of req) body += chunk;
+    const {messages} = JSON.parse(body);
+    const {items} = JSON.parse(messages.at(-1).content);
+    requests.push({keys:items.map(item => item.text), prompt:messages[0].content});
+    const translations = items.map(({i,text}) => ({ i, text:text === "ミナ" ? "米娜" : target }));
+    res.end(JSON.stringify({ choices:[{ message:{ content:JSON.stringify({translations}) } }] }));
+  });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  const result = await runGuiCommand("translate", [game], { flags:{
+    provider:"compatible", model:"test", "base-url":"http://127.0.0.1:" + server.address().port + "/v1",
+    "api-key":"mock-only", "api-format":"chat-completions", "translation-mode":"simple",
+  } });
+  assert.equal(result.ok, true, result.error?.message);
+  assert.deepEqual(requests.map(r => r.keys), [["ミナ"], [line]]);
+  assert.match(requests[1].prompt, /"ミナ" -> "米娜"/);
+  assert.match(requests[1].prompt, /"港町" -> "港城"/);
+  assert.doesNotMatch(requests[1].prompt, /古都|故都/);
+  const saved = JSON.parse(fs.readFileSync(file, "utf8"));
+  assert.equal(saved.entries["港町"].text, "港城");
+  assert.equal(saved.entries[line].text, target);
+  const verify = () => runGuiCommand("verify", [game], {flags:{"require-complete":true}});
+  assert.deepEqual((await verify()).counts, {});
+  saved.entries[line].text = target.replace("港城", "港口");
+  fs.writeFileSync(file, JSON.stringify(saved));
+  assert.deepEqual((await verify()).counts, {term:1});
+  assert.equal(fs.existsSync(path.join(game, "yakusha", "ocr-results.json")), false);
+});
 
 /**
  * Run the CLI as a child process and parse its single --json envelope.

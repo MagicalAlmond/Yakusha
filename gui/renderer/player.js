@@ -29,6 +29,17 @@ window.playerView = (() => {
   const configured = () => service.model && ["openai", "compatible"].includes(service.provider);
   const serviceName = () => service.provider === "mock" ? label("demo") : configured() ? service.model : label("need");
   const details = $("service-details");
+  const presets = {
+    deepseek: { provider:"compatible", baseUrl:"https://api.deepseek.com", model:"deepseek-flash" },
+    cloud: { provider:"openai", baseUrl:"https://api.openai.com/v1" },
+    magpie: { provider:"compatible", baseUrl:"http://127.0.0.1:3425/v1" },
+    local: { provider:"compatible", baseUrl:"http://127.0.0.1:11434/v1" },
+    custom: { provider:"compatible", baseUrl:"" },
+  };
+  function presetFor(values) {
+    if (values.provider === "compatible" && values.baseUrl && values.baseUrl === read("yakusha.magpieEndpoint", "")) return "magpie";
+    return Object.keys(presets).find(id => presets[id].provider === values.provider && presets[id].baseUrl === values.baseUrl) || "";
+  }
   function expandService(expanded) {
     $("service-technical").hidden = !expanded;
     details.setAttribute("aria-expanded", String(expanded));
@@ -38,15 +49,25 @@ window.playerView = (() => {
     const deepseek = /^https:\/\/api\.deepseek\.com(?:\/v1)?\/?$/i.test($("config-base-url").value.trim());
     const simple = deepseek && $("config-provider").value === "compatible" &&
       $("config-api-format").value === "chat-completions";
-    $("deepseek-preset").setAttribute("aria-pressed", String(simple));
+    const defaults = presets[servicePreset];
+    for (const id of Object.keys(presets)) {
+      $(id + "-preset").setAttribute("aria-pressed", String(simple ? id === "deepseek" : id === servicePreset));
+    }
+    for (const [id, value] of [["provider", defaults?.provider], ["api-format", "chat-completions"],
+      ["base-url", defaults?.baseUrl], ["model", defaults?.model]]) {
+      const field = $("config-" + id);
+      field.classList.toggle("is-prefilled", Boolean(defaults && value && field.value === value));
+    }
     details.hidden = !simple;
     if (reset || !simple) expandService(!simple);
-    setText("setup-tip", label(deepseek ? "deepseek" : "setup"));
+    setText("setup-tip", label(deepseek ? "deepseek" : servicePreset === "magpie" ? "magpie" : "setup"));
   }
-  function setService(envelope, reset = true) {
-    serviceTip(reset);
+  function setService(envelope, reset = true, savedPreset) {
     const values = envelope.values || {};
     service = Object.fromEntries(["provider", "baseUrl", "model", "apiFormat"].map(k => [k, configEntry(values[k])]));
+    if (savedPreset === "magpie" && service.provider === "compatible") write("yakusha.magpieEndpoint", service.baseUrl);
+    if (reset) servicePreset = presetFor(service);
+    serviceTip(reset);
     render();
   }
 
@@ -343,7 +364,7 @@ window.playerView = (() => {
     const pick = $("setup-choice").returnValue;
     $("setup-choice").returnValue = "";
     if (pick === "import") { $("import-run").click(); return; }
-    if (!["cloud", "local", "custom", "deepseek", "settings"].includes(pick)) return;
+    if (pick !== "settings" && !Object.hasOwn(presets, pick)) return;
     showPage("settings");
     showSettingsTab("service");
     if (pick !== "settings") $(pick + "-preset").click();
@@ -594,7 +615,7 @@ window.playerView = (() => {
     $("suggest").disabled = true;
     try {
       const reply = await window.yakusha.testProvider({
-        ...service, useStoredKey:$("key-use").checked, engine:ui.engine, lang:sourceLang(), entry:{key:source},
+        ...service, useStoredKey:$("key-use").checked, engine:ui.engine, lang:sourceLang(), entry:{key:source, root},
       });
       if (source !== dictSelectedKey || currentDir !== root || draft !== $("dict-text").value) return;
       if (!reply.ok) throw new Error(reply.error?.code === "E_BALANCE" ? label("balance") : reply.error?.message || label("failed"));
@@ -646,22 +667,19 @@ window.playerView = (() => {
   $("nav-dictionary").addEventListener("click", () => {
     if (currentDir && !dictState && !busy()) loadDictionary();
   });
-  for (const [id, provider, url] of [
-    ["deepseek", "compatible", "https://api.deepseek.com"],
-    ["cloud", "openai", "https://api.openai.com/v1"],
-    ["local", "compatible", "http://127.0.0.1:11434/v1"],
-    ["custom", "compatible", ""],
-  ]) {
+  for (const [id, {provider, baseUrl:url, model}] of Object.entries(presets)) {
     $(id + "-preset").onclick = () => {
+      servicePreset = id;
       $("config-provider").value = provider;
       $("config-api-format").value = "chat-completions";
       $("config-base-url").value = url;
-      $("config-model").value = id === "deepseek" ? "deepseek-flash" : "";
+      $("config-model").value = model || "";
       $("key-use").checked = false;
       serviceTip(true);
       resetProbe();
-      renderModelList([]);
+      clearModelChoices();
       $(url ? "config-model" : "config-base-url").focus();
+      if (id === "magpie") queryModels();
     };
   }
   function edited() {
@@ -672,10 +690,16 @@ window.playerView = (() => {
   for (const id of ["config-base-url", "config-provider", "config-api-format"]) {
     $(id).addEventListener("input", () => {
       $("key-use").checked = false;
+      if (id !== "config-api-format") {
+        clearModelChoices();
+        const detected = presetFor(readConfigForm());
+        if (id === "config-provider" || servicePreset !== "magpie" || detected === "deepseek") servicePreset = detected;
+      }
       serviceTip();
       resetProbe();
     });
   }
+  $("config-model").addEventListener("input", () => serviceTip());
   render();
   const ready = window.yakusha.run("config", ["list"], {}, 0, false).then(result => {
     if (!result?.ok || !result.values) return;

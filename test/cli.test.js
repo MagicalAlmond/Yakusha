@@ -559,6 +559,28 @@ test("cli: verify --fail-on warning writes a failed markdown report", () => {
   assert.doesNotMatch(markdown, /nothing blocks a release/);
 });
 
+test("cli: verify --glossary flags only translations missing the expected term", () => {
+  const game = tempGame();
+  assert.equal(run(["extract", game]).code, 0);
+  const file = path.join(game, "yakusha", "dictionary.json");
+  const dict = JSON.parse(fs.readFileSync(file, "utf8"));
+  const glossary = path.join(game, "custom.json");
+  fs.writeFileSync(glossary, JSON.stringify({ entries: { "ポーション": "药水" } }));
+  const args = ["verify", game, "--glossary", glossary, "--kind", "term", "--fail-on", "warning", "--json"];
+
+  dict.entries["ポーション"].text = "药水";
+  fs.writeFileSync(file, JSON.stringify(dict));
+  const match = run(args);
+  assert.equal(match.code, 0, match.stdout);
+  assert.deepEqual(JSON.parse(match.stdout).counts, {});
+
+  dict.entries["ポーション"].text = "药剂";
+  fs.writeFileSync(file, JSON.stringify(dict));
+  const mismatch = run(args);
+  assert.equal(mismatch.code, 1, mismatch.stdout);
+  assert.deepEqual(JSON.parse(mismatch.stdout).counts, { term: 1 });
+});
+
 test("cli: verify --kind limits the report to one kind", () => {
   const game = tempGame();
   assert.equal(run(["extract", game]).code, 0);

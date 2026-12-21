@@ -153,7 +153,11 @@ body[data-theme=dark] input::placeholder, body[data-theme=dark] textarea::placeh
 
 #service-details::after { content:" ＋"; }
 #service-details[aria-expanded=true]::after { content:" −"; }
-#deepseek-preset[aria-pressed=true], #probe-feedback { background:var(--teal-soft); color:var(--teal); }
+.service-presets button[aria-pressed=true], #probe-feedback { background:var(--teal-soft); color:var(--teal); }
+.service-presets button[aria-pressed=true] { border-color:var(--teal); }
+#settings-service .form-field .is-prefilled, #magpie-model:has(option:checked:disabled) { color:var(--muted); font-weight:400; }
+#settings-service select option { color:var(--ink); background:var(--surface); }
+#magpie-model { flex:1; min-width:0; }
 #probe-feedback { padding:12px 16px; border-radius:10px; overflow-wrap:anywhere; font-size:14px; }
 #probe-feedback[data-kind=error] { background:var(--surface-2); color:var(--ink); border-left:3px solid #d85b32; }
 #live-example { display:grid; grid-template-columns:auto minmax(0,1fr); gap:6px 16px; }
