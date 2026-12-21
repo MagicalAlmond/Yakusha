@@ -136,3 +136,14 @@ test("DeepSeek environment credentials only reach the official HTTPS endpoint", 
     await createProvider("compatible", options).complete({systemPrompt:"test", userPrompt:"test"});
   }
 });
+
+test("explicit output limits take precedence over missing or plausible content", async () => {
+  for (const [apiFormat, body] of [
+    ["chat-completions", { choices: [{ finish_reason: "length", message: { content: "[]" } }] }],
+    ["responses", { status: "incomplete", incomplete_details: { reason: "max_output_tokens" } }],
+  ]) {
+    const provider = createProvider("openai", { apiKey: "test", model: "demo", apiFormat,
+      fetchImpl: async () => reply(body) });
+    await assert.rejects(provider.complete({ systemPrompt: "", userPrompt: "" }), { code: "E_TRUNCATED" });
+  }
+});

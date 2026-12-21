@@ -241,6 +241,10 @@ export function openaiProvider(options = {}) {
             body?.incomplete_details?.reason === "content_filter") {
           throw providerError("provider filtered this batch", "E_CONTENT_FILTER");
         }
+        if (body?.choices?.[0]?.finish_reason === "length" ||
+            body?.incomplete_details?.reason === "max_output_tokens") {
+          throw providerError("provider reached its output limit", "E_TRUNCATED");
+        }
         const content = extractProviderText(body, apiFormat);
         if (content === null) throw providerError("provider returned no message content");
         return content;

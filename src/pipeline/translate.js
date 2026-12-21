@@ -54,6 +54,7 @@ function wrapOptions(options) {
  * @property {import("./provider.js").Provider} provider
  * @property {string} [targetLang]
  * @property {boolean} [prioritizeTerms]
+ * @property {boolean} [recoverTruncated] Split unfinished batches after explicit output limits.
  * @property {boolean} [skipFiltered] Leave previously filtered rows for review on a guided resume.
  * @property {Record<string,string>} [glossary]
  * @property {number} [batchSize]
@@ -447,7 +448,7 @@ export function validateTranslation(source, target, options = {}) {
  * @param {TranslateOptions} options
  * @param {import("./glossary.js").GlossaryIndex} glossaryIndex
  * @param {{ exhausted: boolean }} billing
- * @returns {Promise<{ accepted: Map<string,string>, rejected: Rejection[] }>}
+ * @returns {Promise<{ accepted: Map<string,string>, rejected: Rejection[], failures: Rejection[], recoveryRequests: number, recovered: number }>}
  */
 async function runBatch(batch, options, glossaryIndex, billing) {
   const provider = options.provider;
@@ -456,12 +457,14 @@ async function runBatch(batch, options, glossaryIndex, billing) {
   const rejections = new Map();
   const maxAttempts = options.attempts || 2;
 
-  /** @type {PendingItem[]} */
-  let pending = batch;
-
-  for (let attempt = 0; attempt < maxAttempts && pending.length > 0; attempt += 1) {
-    // Keep accepted entries even if credit runs out on a validation retry.
-    if (billing.exhausted) break;
+  const failures = [];
+  let recoveryRequests = 0, recovered = 0;
+  // Breadth first so both halves get a turn before deeper splits. Validation
+  // retries inside a split also spend the same per-original-batch budget.
+  const queue = [{ pending: batch, attempt: 1, recovery: false }];
+  while (queue.length && !billing.exhausted && !options.signal?.aborted) {
+    const { pending, attempt, recovery } = queue.shift();
+    if (recovery && recoveryRequests >= 8) break;
     const request = {
       systemPrompt: systemPrompt({
         targetLang: options.targetLang,
@@ -474,19 +477,41 @@ async function runBatch(batch, options, glossaryIndex, billing) {
     };
     let reply;
     try {
+      if (recovery) recoveryRequests += 1;
       reply = await provider.complete(request);
     } catch (error) {
-      if (error?.code === "E_CONTENT_FILTER") {
-        // A validation retry may contain only part of the original batch.
-        // Retain the rows accepted before the service declined the rest.
-        for (const { key } of pending) rejections.set(key, { key, reason:"E_CONTENT_FILTER" });
+      if (error?.code === "E_BALANCE") {
+        billing.exhausted = true;
         break;
       }
-      if (error?.code !== "E_BALANCE") throw error;
-      billing.exhausted = true;
-      break;
+      const code = error?.code;
+      if (code === "E_TRUNCATED" || code === "E_CONTENT_FILTER") {
+        for (const { key } of pending) rejections.set(key, { key, reason: code });
+        if (code === "E_TRUNCATED" && options.recoverTruncated === true && pending.length > 1) {
+          const mid = Math.ceil(pending.length / 2);
+          queue.push({ pending: pending.slice(0, mid), attempt: 1, recovery: true },
+                     { pending: pending.slice(mid), attempt: 1, recovery: true });
+        }
+        continue;
+      }
+      if (options.signal?.aborted) break;
+      const message = error?.message || String(error);
+      for (const { key } of pending) {
+        rejections.delete(key);
+        failures.push({ key, reason: "request failed: " + message });
+      }
+      options.log?.("batch failed: " + message);
+      continue;
     }
-    const parsed = parseReply(reply);
+    let parsed;
+    try {
+      parsed = parseReply(reply);
+    } catch {
+      // Parsing exceptions may contain snippets of game text. Persist only
+      // the classification. Do not treat malformed JSON as proof of truncation.
+      for (const { key } of pending) rejections.set(key, {key, reason:"E_RESPONSE_FORMAT"});
+      continue;
+    }
     const stillPending = [];
     for (let index = 0; index < pending.length; index += 1) {
       const item = pending[index];
@@ -501,16 +526,19 @@ async function runBatch(batch, options, glossaryIndex, billing) {
         // Wrapping happens only once the text is known to be faithful, so the
         // validator keeps comparing model output against the source verbatim.
         accepted.set(item.key, wrapText(candidate, options.maxColumns, wrapOptions(options)));
+        if (recovery) recovered += 1;
         rejections.delete(item.key);
       } else {
         rejections.set(item.key, { key: item.key, target: candidate, reason: verdict.reason });
         stillPending.push(item);
       }
     }
-    pending = stillPending;
+    if (stillPending.length && attempt < maxAttempts) {
+      queue.push({ pending: stillPending, attempt: attempt + 1, recovery });
+    }
   }
 
-  return { accepted, rejected: [...rejections.values()] };
+  return { accepted, failures, recoveryRequests, recovered, rejected: [...rejections.values()] };
 }
 
 /**
@@ -518,7 +546,7 @@ async function runBatch(batch, options, glossaryIndex, billing) {
  *
  * @param {import("../core/dict.js").Dictionary} dict
  * @param {TranslateOptions} options
- * @returns {Promise<{ total: number, translated: number, rejected: Rejection[], failed: number, rewrapped: number, cancelled: boolean, stopReason?: string }>}
+ * @returns {Promise<{ total: number, translated: number, rejected: Rejection[], failed: number, truncated: number, recoveryRequests: number, recovered: number, rewrapped: number, cancelled: boolean, stopReason?: string }>}
  */
 export async function translateDictionary(dict, options) {
   const provider = options.provider;
@@ -607,7 +635,7 @@ export async function translateDictionary(dict, options) {
       added,
       overwritten,
       rejected: missed,
-      failed: 0,
+      failed: 0, truncated: 0, recoveryRequests: 0, recovered: 0,
       rewrapped,
       cancelled: false,
     };
@@ -648,7 +676,9 @@ export async function translateDictionary(dict, options) {
   let glossaryIndex, batches;
   const rejected = [];
   let failed = 0;
-  let done = 0;
+  let recoveryRequests = 0, recovered = 0;
+  // Layout and exact glossary hits are already complete before dispatch.
+  let done = translated;
   const concurrency = Math.max(1, options.concurrency || 2);
   let cursor = 0;
 
@@ -668,6 +698,10 @@ export async function translateDictionary(dict, options) {
       const batch = batches[index];
       try {
         const result = await runBatch(batch, options, glossaryIndex, billing);
+        failed += result.failures.length;
+        rejected.push(...result.failures);
+        recoveryRequests += result.recoveryRequests;
+        recovered += result.recovered;
         for (const [key, value] of result.accepted) {
           const entry = dict.entries[key];
           if (entry) {
@@ -709,6 +743,9 @@ export async function translateDictionary(dict, options) {
     translated,
     rejected,
     failed,
+    truncated: rejected.filter(row => row.reason === "E_TRUNCATED").length,
+    recoveryRequests,
+    recovered,
     rewrapped,
     ...(billing.exhausted ? { stopReason:"E_BALANCE" } : {}),
     cancelled: options.signal?.aborted === true,

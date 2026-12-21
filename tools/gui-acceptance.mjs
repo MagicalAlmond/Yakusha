@@ -904,6 +904,8 @@ async function checkMagpie(cdp, root, shots, timeout) {
 async function checkPlayer(cdp, root, shots, timeout) {
   let exhausted = true;
   let calls = 0, wrongKey = false, failNext = false, retryBatch = 0, filterNext = false;
+  const recoveryFixture = new Map([["遊びを始める", "開始遊戲"], ["まちに戻る", "返回城鎮"]]);
+  const recoverySizes = [];
   const server = http.createServer(async (req, res) => {
     if (req.headers.authorization !== "Bearer local") wrongKey = true;
     let body = "";
@@ -918,6 +920,12 @@ async function checkPlayer(cdp, root, shots, timeout) {
     if (prompt.startsWith("{")) {
       calls++;
       const { items } = JSON.parse(prompt);
+      if (items.every(item => recoveryFixture.has(item.text))) {
+        recoverySizes.push(items.length);
+        const content = JSON.stringify({translations:items.map(({i,text}) => ({i,t:recoveryFixture.get(text)}))});
+        res.end(JSON.stringify({choices:[{finish_reason:items.length > 1 ? "length" : "stop", message:{content}}]}));
+        return;
+      }
       if (filterNext) {
         filterNext = false;
         res.end(JSON.stringify({choices:[{finish_reason:"content_filter", message:{content:""}}]}));
@@ -1008,6 +1016,7 @@ async function checkPlayer(cdp, root, shots, timeout) {
     await cdp.evaluate('$("entry-limit").value = "30"; $("entry-limit").dispatchEvent(new Event("input"))');
     await click("#confirm-yes");
     await wait('!playerView.busy() && $("play-action").dataset.action === "retry"', "retry after service interruption");
+    await wait('$("player-hint").textContent.includes("服务请求失败")', "request failure is distinct from invalid output");
     retryBatch = -1;
     await click("#play-action");
     await wait('$("player-confirm").open', "confirmation dialog");
@@ -1094,13 +1103,33 @@ async function checkPlayer(cdp, root, shots, timeout) {
     await wait('!ui.pending && !ui.filtered && !dictionaryEntries().some(row => row.error === "E_CONTENT_FILTER")', "manual review clears rejection");
     if (calls !== beforeFilter + 1) throw new Error("filtered batch was submitted again");
     await click("#nav-overview");
+    const recovery = JSON.parse(fs.readFileSync(file, "utf8"));
+    for (const key of recoveryFixture.keys()) recovery.entries[key] = {text:"",contexts:[]};
+    fs.writeFileSync(file, JSON.stringify(recovery));
+    await click("#play-check");
+    await wait('!playerView.busy() && ui.pending === 2', "two pending for recovery");
+    await click("#play-action");
+    await wait('$("player-confirm").open && $("confirm-info").textContent.includes("追加")', "retry cost details");
+    await click("#confirm-yes");
+    await wait('!playerView.busy() && !ui.pending && !$("terms-undo").hidden && $("terms-undo").textContent.includes("自动校正")', "automatic correction ready");
+    if (recoverySizes.join(",") !== "2,1,1") throw new Error("unexpected truncation recovery requests");
+    const corrected = JSON.parse(fs.readFileSync(file, "utf8")).entries;
+    if (corrected["遊びを始める"].text !== "开始游戏" || corrected["まちに戻る"].text !== "返回城镇") throw new Error("automatic correction missing");
+    await click("#nav-settings");
+    await click("#tab-glossary");
+    await wait('glossaryState.loadedFor === currentDir', "loaded glossary before undo");
+    await click("#terms-undo");
+    await wait('$("terms-undo").hidden && $("glossary-state").textContent.includes("校正前")', "undo automatic corrections");
+    const undone = JSON.parse(fs.readFileSync(file, "utf8")).entries;
+    for (const [key, value] of recoveryFixture) if (undone[key].text !== value) throw new Error("lost provider results during undo");
+    await click("#nav-overview");
     fs.writeFileSync(file, "{invalid");
     await click(".game-open");
     await wait('!playerView.busy() && ui.readable === false', "damaged dictionary warning");
     if (fs.readFileSync(file,"utf8") !== "{invalid") throw new Error("damaged dictionary overwritten");
     fs.writeFileSync(file, original);
     if (retryBatch !== 16) throw new Error("retry did not reduce the batch size");
-    return { calls, pausedAt, retryBatch, total, restored:true };
+    return { calls, pausedAt, retryBatch, total, restored:true, recoverySizes, corrected:2, correctionUndo:true };
   } finally {
     server.close();
   }

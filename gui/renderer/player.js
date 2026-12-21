@@ -575,7 +575,14 @@ window.playerView = (() => {
           const retrySize = retry ? (record().retrySize ? 6 : 16) : 0;
           patch({ retry: Boolean(retry), retrySize });
           if (ui.installed && (result.translated || result.seeded || result.overwritten)) patch({ dirty:true });
-          if (retry && !ui.filtered) note = label("failedCount", { count:result.rejected || ui.pending });
+          if (retry) {
+            note = [
+              ui.filtered && label("contentFiltered", {count:ui.filtered, pending:ui.pending}),
+              result.truncated && label("truncated", {count:result.truncated}),
+              result.formatRejected && label("formatRejected", {count:result.formatRejected}),
+              result.failedBatches && label("requestFailed", {count:result.failedBatches}),
+            ].filter(Boolean).join(" ") || label("failedCount", {count:result.rejected || ui.pending});
+          }
           if (result.stopReason === "E_BALANCE") note = label("balanceSaved");
           else if (result.cancelled) note = label("paused");
         }

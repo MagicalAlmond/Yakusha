@@ -22,6 +22,7 @@
 import { Worker } from "node:worker_threads";
 
 import { buildErrorEnvelope } from "../src/cli/envelope.js";
+import { rememberCorrections } from "./term-tools.js";
 
 const WORKER_URL = new URL("./worker.js", import.meta.url);
 
@@ -75,6 +76,11 @@ export function runGuiCommandInWorker(command, args, opts = {}) {
 
     worker.on("message", (message) => {
       if (!message || typeof message !== "object") return;
+      if (message.type === "corrections") {
+        // The compressed undo snapshot never enters the renderer or the log.
+        rememberCorrections(message.record);
+        return;
+      }
       if (message.type === "progress") {
         if (opts.onProgress) opts.onProgress(message.progress);
         return;

@@ -224,6 +224,8 @@
 所有命令都有 `schema` / `command` / `ok` / `outcome` / `error`，下表只列载荷字段。
 “稳定”指 0.10 起冻结；新增字段仍可能出现，脚本应忽略不认识的键。
 
+`translate` 的 `rejected` 按条目计数。兼容字段 `failedBatches` 统计请求失败的条目数。可选的 `filtered`、`truncated` 和 `formatRejected` 分别统计服务过滤、仍被截断、格式或文本校验未通过的条目。模型回复无法解析时只记录 `E_RESPONSE_FORMAT`，明确截断记录 `E_TRUNCATED`。桌面端的 `recoveryRequests` 是补发请求次数，`recovered` 是补回的条目数。可选的 `corrections` 包含本轮离线校正条数 `count` 和候选范围内剩余的 `remainingTerms`、`remainingTraditional`，校正无法完成时返回 `failed: true`。完整性以 `progress.pending` 和 `verify --require-complete` 为准。
+
 | 命令 | 默认 outcome | 载荷（稳定字段） | 备注 |
 | --- | --- | --- | --- |
 | `scan` | ok / findings | `root, engine, engineVersion, gameTitle, dataFiles, uniqueStrings, totalStrings, stringsWithControlCodes, encodings, undecodable, perFile, capabilities` | 原 `version` 改名 `engineVersion`，避免与工具版本混淆；Ren'Py 与 RGSS 下的取值差异见 §7.1。0.16 新增 `capabilities`（该引擎的能力位对象：`extract` / `export` / `runtime`（`"plugin"` / `"translation"` / `"inject"` / `"patch"`）/ `launch` / `debuggable` / `attach` / `liveReload`），GUI 据此禁用不支持的操作，脚本按 §7 开头的约定可忽略；0.76 起 `uniqueStrings === 0` 且 `undecodable` 非空时 → findings / 1，文本模式的逐行 `UNDECODED` 与 `WARNING` 见 §5 |

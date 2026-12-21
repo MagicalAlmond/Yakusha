@@ -88,6 +88,47 @@ test("guided resume keeps filtered batches visible and sends only the remaining 
   assert.equal(entries.key000.text, "");
 });
 
+test("GUI counts mixed failures separately, preserves old translations and respects target language", async t => {
+  const game = tempDictGame(6);
+  const file = path.join(game, "yakusha", "dictionary.json");
+  const data = JSON.parse(fs.readFileSync(file, "utf8"));
+  data.entries.key005.text = "舊譯";
+  fs.writeFileSync(file, JSON.stringify(data));
+  let calls = 0;
+  const server = http.createServer(async (req, res) => {
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    const {items} = JSON.parse(JSON.parse(body).messages.at(-1).content);
+    calls++;
+    const key = items[0].text;
+    if (key === "key000") return res.writeHead(503).end();
+    const finish_reason = key === "key001" ? "content_filter" : key === "key002" ? "length" : "stop";
+    const content = key === "key003" ? "malformed" : JSON.stringify({translations:[{i:0,t:"開始遊戲"}]});
+    res.end(JSON.stringify({choices:[{finish_reason, message:{content}}]}));
+  });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  const translate = flags => runGuiCommand("translate", [game], {flags:{
+    provider:"compatible", model:"test", "base-url":"http://127.0.0.1:" + server.address().port + "/v1",
+    "api-key":"mock-only", "api-format":"chat-completions", "translation-mode":"simple", "batch-size":1, ...flags,
+  }});
+  const result = await translate({"target-lang":"Traditional Chinese"});
+  assert.equal(calls, 5);
+  assert.equal(result.rejected, 4);
+  assert.deepEqual([result.failedBatches, result.filtered, result.truncated, result.formatRejected], [1,1,1,1]);
+  assert.equal(result.corrections, undefined);
+  const saved = JSON.parse(fs.readFileSync(file, "utf8"));
+  assert.equal(saved.entries.key004.text, "開始遊戲");
+  saved.entries.key004.text = "";
+  fs.writeFileSync(file, JSON.stringify(saved));
+  const retry = await translate({skipFiltered:true});
+  assert.equal(calls, 9);
+  assert.equal(retry.corrections.count, 1);
+  const {entries} = JSON.parse(fs.readFileSync(file, "utf8"));
+  assert.equal(entries.key004.text, "开始游戏");
+  assert.equal(entries.key005.text, "舊譯");
+});
+
 test("simple translation seeds exact terms, then sends only relevant names and verifies drift", async t => {
   const game = tempDictGame(0);
   const file = path.join(game, "yakusha", "dictionary.json");

@@ -21,7 +21,7 @@
 
 import { buildGlossaryIndex, mentionedKeys } from "./glossary.js";
 import { controlCodes, plainText, tokenize, visibleText } from "../core/textkey.js";
-import { TRADITIONAL_JOINED } from "../data/traditional.js";
+import { TRADITIONAL } from "../languages/traditional.js";
 import { sourceProfile } from "../engines/language-pair.js";
 import { buildSpeakerIndex, houseOf, speakerTags } from "./speaker.js";
 import { displayColumns } from "./wrap.js";
@@ -39,20 +39,6 @@ const KANA = /[\u3041-\u3096\u30a1-\u30fa]/;
 
 /** Han characters, present in both the source and a Chinese translation. */
 const HAN = /[\u4e00-\u9fff]/;
-
-/**
- * Traditional-only characters, built once from the flat pair table.
- *
- * A Chinese translation that switches into traditional forms is not a hard
- * failure — the text is still readable — but it is a visible regression, so the
- * check reports it as a warning. See data/traditional.js for why characters with
- * several accepted simplifications are left out.
- */
-const TRADITIONAL = (() => {
-  const set = new Set();
-  for (let i = 0; i + 1 < TRADITIONAL_JOINED.length; i += 2) set.add(TRADITIONAL_JOINED[i]);
-  return set;
-})();
 
 /**
  * Every problem kind verify can report, in the order they are defined below.

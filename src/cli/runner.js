@@ -912,6 +912,11 @@ async function commandTranslate(dir, flags, sink, onProgress, opts = {}) {
   const glossary = projectGlossary(project, flags);
 
   const contextFilter = normalizeContexts(flags.context);
+  // An optional desktop pass may edit newly translated rows only. Do not
+  // include exact glossary fills, historical translations or other languages.
+  const correct = opts.afterTranslation && !dryRun && !glossaryOnly && !flags.glossary &&
+    (!flags["target-lang"] || flags["target-lang"] === "Simplified Chinese");
+  const pendingKeys = correct ? Object.keys(data.entries).filter(key => !data.entries[key].text) : [];
   const started = Date.now();
   let lastPercent = -1;
   const maxLength = numberFlag(flags, "max-length", 0);
@@ -925,6 +930,7 @@ async function commandTranslate(dir, flags, sink, onProgress, opts = {}) {
   const flush = () => dict.saveDictionary(file, data);
   const result = await translateDictionary(data, {
     prioritizeTerms: flags.prioritizeTerms === true,
+    recoverTruncated: flags.recoverTruncated === true,
     skipFiltered: flags.skipFiltered === true,
     provider,
     profile: adapter.profile,
@@ -1071,7 +1077,14 @@ async function commandTranslate(dir, flags, sink, onProgress, opts = {}) {
 
   dict.saveDictionary(file, data);
   const s = dictStats(data);
+  let corrections;
+  if (correct && result.translated && !result.cancelled && !result.stopReason) {
+    const keys = pendingKeys.filter(key => data.entries[key].text);
+    corrections = opts.afterTranslation({root:project.root, data, keys, glossary, profile:adapter.profile});
+  }
+  if (result.truncated) sink.warn("Output limit reached. " + result.truncated + " entries remain untranslated.");
   const filtered = result.rejected.filter(item => item.reason === "E_CONTENT_FILTER").length;
+  const formatRejected = result.rejected.length - result.failed - filtered - result.truncated;
   if (filtered) sink.warn("Service filtered batches containing " + filtered + " entries. They remain untranslated.");
   if (result.stopReason) sink.warn("Insufficient provider balance (HTTP 402). Progress saved. Top up and resume translation.");
   sink.out("provider  : " + provider.name);
@@ -1102,6 +1115,11 @@ async function commandTranslate(dir, flags, sink, onProgress, opts = {}) {
       translationMode,
       ocr,
       failedBatches: result.failed,
+      ...(formatRejected > 0 ? {formatRejected} : {}),
+      ...(result.recoveryRequests || result.truncated ? {
+        recoveryRequests:result.recoveryRequests, recovered:result.recovered, truncated:result.truncated,
+      } : {}),
+      ...(corrections ? {corrections} : {}),
       ...(filtered ? { filtered } : {}),
       rewrapped: result.rewrapped,
       progress: s,
@@ -1699,7 +1717,7 @@ export async function runCommand(command, args, opts = {}) {
     const result = await commands.config(args, flags, sink);
     return finalize(command, result);
   }
-  const result = await commands[command](args[0], flags, sink, onProgress, { signal });
+  const result = await commands[command](args[0], flags, sink, onProgress, { signal, afterTranslation:opts.afterTranslation });
   return finalize(command, result);
 }
 

@@ -27,6 +27,7 @@ try {
     flags: flags && typeof flags === "object" ? flags : {},
     onProgress: (progress) => parentPort.postMessage({ type: "progress", progress }),
     onWarning: (line) => parentPort.postMessage({ type: "warning", line: String(line) }),
+    onCorrections: record => parentPort.postMessage({ type:"corrections", record }),
     signal: controller.signal,
   });
 } catch (error) {

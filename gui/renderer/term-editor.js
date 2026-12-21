@@ -132,6 +132,7 @@ window.termEditor = (() => {
     cards = result.cards || [];
     findings = result.findings || [];
     $("terms-undo").hidden = !result.undo;
+    setText("terms-undo", label(result.automatic ? "undoAuto" : "undo"));
     const bySource = new Map(result.terms.map(e => [e.source, e]));
     for (const term of glossaryEntries()) {
       bySource.set(term.source, {category:"saved",count:0,...bySource.get(term.source),...term,saved:true});
@@ -190,7 +191,9 @@ window.termEditor = (() => {
       if (dictState) await loadDictionary(dictSelectedKey);
     }
     $("terms-undo").hidden = undo;
-    const text = label(undo ? "undone" : "done", result) + (result.count && ui.installed ? " " + label("reapply") : "");
+    setText("terms-undo", label("undo"));
+    const action = undo ? (result.automatic ? "restoredAuto" : "undone") : "done";
+    const text = label(action, result) + (result.count && ui.installed ? " " + label("reapply") : "");
     setText("glossary-state", text);
     announce(text, "success");
     if (document.body.dataset.page === "overview") {

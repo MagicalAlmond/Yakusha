@@ -14,6 +14,7 @@
 import { runCommand } from "../src/cli/runner.js";
 import { buildErrorEnvelope, buildEnvelope, failureFor } from "../src/cli/envelope.js";
 import { GUI_COMMANDS } from "./commands.js";
+import { correctNewTranslations, rememberCorrections } from "./term-tools.js";
 
 /**
  * Commands the renderer may invoke. The list doubles as the IPC allowlist:
@@ -48,8 +49,10 @@ export async function runGuiCommand(command, args, opts = {}) {
       flags.prioritizeTerms = true;
     }
     if (command === "extract") flags.countTerms = true;
+    if (command === "translate") flags.recoverTruncated = true;
     const result = await runCommand(command, args, {
       flags,
+      afterTranslation: input => correctNewTranslations(input, opts.onCorrections || rememberCorrections),
       sink: {
         out: () => {},
         warn: (text) => {

@@ -593,7 +593,17 @@ function summaryFor(command, envelope) {
       ? t("summary.translatedRatio", { translated: e.translated, total: e.total })
       : t("summary.translationUpdated");
     const tail = e.pending !== undefined ? t("summary.pending", { pending: e.pending }) : "";
-    return head + tail;
+    const details = [];
+    if (e.recoveryRequests) details.push(t("player.recovered", {count:e.recovered, requests:e.recoveryRequests}));
+    if (e.truncated) details.push(t("player.truncated", {count:e.truncated}));
+    if (e.formatRejected) details.push(t("player.formatRejected", {count:e.formatRejected}));
+    if (e.failedBatches) details.push(t("player.requestFailed", {count:e.failedBatches}));
+    if (e.corrections?.failed) details.push(t("terms.autoFailed"));
+    if (e.corrections?.count) details.push(t("terms.auto", e.corrections));
+    if (e.corrections?.remainingTerms || e.corrections?.remainingTraditional) {
+      details.push(t("terms.autoReview", {terms:e.corrections.remainingTerms, trad:e.corrections.remainingTraditional}));
+    }
+    return [head + tail, ...details].join(" · ");
   }
   if (command === "verify") {
     return (e.translated !== undefined ? t("summary.translatedRatio", { translated: e.translated, total: e.total }) : t("summary.verificationComplete")) +
@@ -1451,6 +1461,11 @@ async function executeCommand(command, args, flags) {
     if (dictState) await loadDictionary(dictSelectedKey);
   }
   if (command === "extract" && envelope.ok) { ui.extracted = true; if (envelope.total !== undefined) ui.total = envelope.total; updateTask(); updateHealth(); }
+  if (command === "translate" && envelope.corrections?.count) {
+    setText("terms-undo", t("terms.undoAuto"));
+    setHidden("terms-undo", false);
+    setText("glossary-state", t("terms.auto", envelope.corrections));
+  }
   if ((command === "status" || command === "translate") && saved) {
     if (command === "translate") ui.translated = envelope.stopReason ? envelope.progress.translated > 0 : !envelope.cancelled;
     if (envelope.progress) {

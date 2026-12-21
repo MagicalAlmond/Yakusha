@@ -6,6 +6,7 @@ import { writeFileAtomic } from "../src/core/atomic.js";
 import { characterHints } from "../src/pipeline/characters.js";
 import { plainName, sourceTerms } from "../src/pipeline/lexicon.js";
 import { reviewContext } from "../src/pipeline/context-review.js";
+import { planCorrections } from "../src/pipeline/corrections.js";
 import { getAdapter } from "../src/engines/registry.js";
 import { buildGlossaryIndex, mentionedKeys } from "../src/pipeline/glossary.js";
 import { readGlossary, saveGlossary, glossaryPath } from "./glossary.js";
@@ -100,6 +101,31 @@ function restoreGlossary(state) {
 // One undo per project for this application session. Never trust edits or
 // backup filenames supplied by a renderer or a game directory.
 const history = new Map();
+export function rememberCorrections(record) {
+  history.set(record.file, record);
+}
+
+// Keep the same one-level, version-checked undo as a manual rename. The
+// snapshot is taken *after* translation, so undo never discards paid work.
+export function correctNewTranslations({root, data, keys, glossary, profile}, remember = rememberCorrections) {
+  try {
+    const {changes, ...review} = planCorrections(data.entries, keys, glossary, profile);
+    if (!changes.length) return review.remainingTerms || review.remainingTraditional ? {count:0, ...review} : null;
+    const state = snapshot(root);
+    if (state.original !== JSON.stringify(data, null, 2) + "\n") throw new Error("stale");
+    const manual = readGlossary(root).entries.filter(t => t.target.trim());
+    if (manual.length !== Object.keys(glossary).length || manual.some(t => glossary[t.source] !== t.target)) throw new Error("stale");
+    const original = gzipSync(state.original, {level:1});
+    for (const {key, after} of changes) data.entries[key].text = after;
+    saveDictionary(state.file, data);
+    remember({file:state.file, original, version:snapshot(root).version, count:changes.length, automatic:true});
+    return {count:changes.length, ...review};
+  } catch {
+    // The unmodified model output has already been saved by the runner.
+    return {count:0, failed:true};
+  }
+}
+
 export function termTools(root, request) {
   const { action } = request;
   const file = dictionaryPath(root);
@@ -110,12 +136,18 @@ export function termTools(root, request) {
     const engine = Object.values(data.entries).find(entry => entry.engine)?.engine;
     const review = reviewContext(data.entries, glossary, { terms, hints, profile:getAdapter(engine)?.profile });
     const findings = Object.entries(review.groups).flatMap(([kind, rows]) => rows.map(row => ({kind, ...row})));
-    return { terms, hints, cards:roleCards(data.entries, terms, hints), findings, review, undo:history.has(file) };
+    return { terms, hints, cards:roleCards(data.entries, terms, hints), findings, review, undo:history.has(file),
+      automatic:history.get(file)?.automatic || false };
   }
   const state = snapshot(root);
   if (action === "undo") {
     const last = history.get(file);
     if (!last || state.version !== last.version) throw new Error("stale");
+    if (last.automatic) {
+      writeFileAtomic(file, gunzipSync(last.original).toString("utf8"));
+      history.delete(file);
+      return {count:last.count, automatic:true};
+    }
     restoreGlossary({ ...state, saved:last.saved });
     try { writeFileAtomic(file, gunzipSync(last.original).toString("utf8")); }
     catch (error) { restoreGlossary(state); throw error; }

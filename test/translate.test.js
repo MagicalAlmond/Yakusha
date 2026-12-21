@@ -462,3 +462,73 @@ test("402 during retry preserves accepted items from the same batch", async () =
   assert.equal(result.translated, 1);
   assert.equal(selectPending(d).length, 1);
 });
+
+function failWith(code) {
+  throw Object.assign(new Error(code), { code });
+}
+
+test("malformed output preserves earlier successes without extra requests or stored response text", async () => {
+  const dict = dictOf({a:"", b:"", "　":""});
+  let calls = 0, last;
+  const provider = {async complete() {
+    if (++calls === 1) return '[{"i":0,"t":"ok"}]';
+    return '{"translations":[private-response]}';
+  }};
+  const result = await translateDictionary(dict, {provider, recoverTruncated:true, onProgress:p=>{last=p;}});
+  assert.equal(calls, 2);
+  assert.equal(last.done, last.total);
+  assert.equal(result.recoveryRequests, 0);
+  assert.equal(result.failed, 0);
+  assert.equal(dict.entries.a.text, "ok");
+  assert.equal(dict.entries.b.error, "E_RESPONSE_FORMAT");
+});
+
+test("split only unfinished selected items after a truncated validation retry", async () => {
+  const dict = dictOf({ a:"", b:"", c:"", d:"" });
+  const calls = [];
+  const provider = { async complete(request) {
+    calls.push(JSON.parse(request.userPrompt).items.map(item => item.text));
+    if (calls.length === 2) failWith("E_TRUNCATED");
+    if (calls.length === 4) failWith("E_CONTENT_FILTER");
+    return '[{"i":0,"t":"ok"}]';
+  }};
+  const result = await translateDictionary(dict, { provider, limit: 3, recoverTruncated: true });
+  assert.deepEqual(calls, [["a","b","c"], ["b","c"], ["b"], ["c"]]);
+  assert.equal(result.translated, 2);
+  assert.equal(result.recovered, 1);
+  assert.equal(result.recoveryRequests, 2);
+  assert.equal(result.truncated, 0);
+  assert.equal(dict.entries.c.error, "E_CONTENT_FILTER");
+});
+
+test("persistent truncation has a fixed cost and recovery requires opt-in", async () => {
+  for (const recoverTruncated of [false, true]) {
+    const dict = dictOf(Object.fromEntries(Array.from({length: 20}, (_, i) => [i, ""])));
+    let calls = 0;
+    const provider = { async complete() { calls++; failWith("E_TRUNCATED"); }};
+    const result = await translateDictionary(dict, {provider, recoverTruncated});
+    assert.equal(calls, recoverTruncated ? 9 : 1);
+    assert.equal(result.recoveryRequests, calls - 1);
+    assert.equal(result.truncated, 20);
+  }
+});
+
+test("stop queued splits on cancellation or balance exhaustion and retain accepted rows", async () => {
+  for (const cancel of [true, false]) {
+    const controller = new AbortController();
+    let calls = 0;
+    const provider = { async complete() {
+      if (++calls === 1) return '[{"i":0,"t":"ok"}]';
+      if (calls === 2) failWith("E_TRUNCATED");
+      if (cancel) controller.abort();
+      failWith(cancel ? "ABORT" : "E_BALANCE");
+    }};
+    const dict = dictOf({a:"", b:"", c:""});
+    const result = await translateDictionary(dict, {provider, signal: controller.signal, recoverTruncated: true});
+    assert.equal(calls, 3);
+    assert.equal(result.cancelled, cancel);
+    assert.equal(result.stopReason, cancel ? undefined : "E_BALANCE");
+    assert.equal(dict.entries.a.text, "ok");
+    assert.equal(result.truncated, 2);
+  }
+});
