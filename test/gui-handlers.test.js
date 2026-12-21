@@ -88,6 +88,58 @@ test("guided resume keeps filtered batches visible and sends only the remaining 
   assert.equal(entries.key000.text, "");
 });
 
+test("fallback sends only selected pending text and refuses changed profiles or stale selections", async t => {
+  const game = tempDictGame(5);
+  const file = path.join(game, "yakusha", "dictionary.json");
+  const read = () => JSON.parse(fs.readFileSync(file, "utf8"));
+  const data = read();
+  data.entries.key000.text = "原有译文保持不变";
+  data.entries.key001.error = "E_CONTENT_FILTER";
+  data.entries.key002.error = "E_TRUNCATED";
+  data.entries.key003.error = "E_REQUEST_FAILED";
+  fs.writeFileSync(file, JSON.stringify(data));
+  const requests = [];
+  const server = http.createServer(async (req,res) => {
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    const {items} = JSON.parse(JSON.parse(body).input);
+    requests.push(items.map(row => row.text));
+    const translations = items.map(({i}) => ({i,t:"补译"}));
+    res.end(JSON.stringify({output_text:requests.length === 1 ? "bad" : JSON.stringify({translations})}));
+  });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  const profile = {baseUrl:"http://127.0.0.1:" + server.address().port + "/v1", model:"other", apiFormat:"responses"};
+  const config = await runGuiCommand("config", ["set","fallbackService",JSON.stringify(profile)]);
+  assert.equal(config.ok, true);
+  t.after(async () => { await runGuiCommand("config", ["unset","fallbackService"]); });
+  const retry = (retryKeys, flags = {}) => runGuiCommand("translate", [game], {flags:{
+    provider:"compatible", model:profile.model, "base-url":profile.baseUrl, "api-format":profile.apiFormat,
+    "api-key":"mock-only", "translation-mode":"ocr", "max-length":4, useFallback:true, retryKeys, ...flags,
+  }});
+  for (const keys of [[], undefined, ["key001","key000"], ["unknown"]]) {
+    assert.equal((await retry(keys)).error.code, "E_DICTIONARY");
+  }
+  for (const flags of [{model:"another"}, {"api-key":""}, {"api-format":"chat-completions"}]) {
+    assert.equal((await retry(["key001"],flags)).error.code, "E_CONFIG");
+  }
+  assert.equal(requests.length, 0);
+  assert.equal((await retry(["key001"])).formatRejected, 1);
+  assert.equal(read().entries.key001.error, "E_CONTENT_FILTER");
+  const result = await retry(["key001","key003"]);
+  assert.equal(result.translationMode, "simple");
+  assert.equal(result.translated, 2);
+  assert.equal(result.progress.pending, 2);
+  assert.equal((await retry(["key001"])).error.code, "E_DICTIONARY");
+  assert.deepEqual(requests, [["key001"],["key001","key003"]]);
+  const {entries} = read();
+  for (const k of ["key000","key002","key004"]) assert.deepEqual(entries[k], data.entries[k]);
+  for (const k of ["key001","key003"]) {
+    assert.equal(entries[k].text, "补译");
+    assert.equal(entries[k].error, undefined);
+  }
+});
+
 test("GUI counts mixed failures separately, preserves old translations and respects target language", async t => {
   const game = tempDictGame(6);
   const file = path.join(game, "yakusha", "dictionary.json");
@@ -119,6 +171,7 @@ test("GUI counts mixed failures separately, preserves old translations and respe
   assert.equal(result.corrections, undefined);
   const saved = JSON.parse(fs.readFileSync(file, "utf8"));
   assert.equal(saved.entries.key004.text, "開始遊戲");
+  assert.equal(saved.entries.key000.error, "E_REQUEST_FAILED");
   saved.entries.key004.text = "";
   fs.writeFileSync(file, JSON.stringify(saved));
   const retry = await translate({skipFiltered:true});

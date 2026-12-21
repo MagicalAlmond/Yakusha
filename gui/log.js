@@ -44,7 +44,8 @@ export function guiLogPath(env = process.env) {
 export function sanitizeFlags(flags = {}) {
   const out = {};
   for (const [key, value] of Object.entries(flags || {})) {
-    if (/api[-_]?key|token|secret|authorization/i.test(key)) out[key] = "[redacted]";
+    if (key === "retryKeys") out[key] = Array.isArray(value) ? value.length : 0;
+    else if (/api[-_]?key|token|secret|authorization/i.test(key)) out[key] = "[redacted]";
     else out[key] = value;
   }
   return out;
@@ -63,7 +64,7 @@ export function appendGuiLog(file, entry) {
   try {
     if (entry.command === "config") {
       const {args, envelope} = entry;
-      if (args?.[1] === "translationPrompt") entry = {...entry, args:args.slice(0, 2)};
+      if (["translationPrompt","fallbackService"].includes(args?.[1])) entry = {...entry, args:args.slice(0, 2)};
       if (envelope?.key === "translationPrompt" && "value" in envelope) {
         entry = {...entry, envelope:{...envelope, value:"[redacted]"}};
       } else if (envelope?.values?.translationPrompt) {

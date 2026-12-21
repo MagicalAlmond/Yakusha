@@ -48,8 +48,9 @@ import { projectState } from "./project-state.js";
 import { resolveProfileDir } from "./profile.js";
 import { readWindowState, WINDOW_STATE_FILE, writeWindowState } from "./window-state.js";
 import { listExecutables, launchDirectory, localeEmulatorPath } from "../src/engines/launch.js";
-import { configFilePath, DEFAULT_TRANSLATION_PROMPT, loadConfig } from "../src/cli/config.js";
+import { configFilePath, DEFAULT_TRANSLATION_PROMPT, loadConfig, validateConfigValue } from "../src/cli/config.js";
 import { createProvider, listModels, isDeepSeekEndpoint } from "../src/pipeline/provider.js";
+import { buildErrorEnvelope } from "../src/cli/envelope.js";
 import { readOcrReview, writeOcrReview, writeImageOverride, writeReviewedImageOverride, writeGeneratedImageOverride, readOcrImage } from "./image-tools.js";
 import { resolveOcrExecutable, testRemoteOcr } from "../src/engines/krkr/ocr.js";
 
@@ -181,7 +182,11 @@ function registerIpc() {
       });
     }
     if (command === "translate") {
-      if (command === "translate" && !request.useStoredKey && localEndpoint(flags.provider, flags["base-url"])) {
+      if (flags.useFallback) {
+        const key = fallbackKey(flags["base-url"], flags["api-key"]);
+        if (!key || request.useStoredKey) return Promise.resolve(buildErrorEnvelope("translate", "E_CONFIG", "A separate fallback credential is required."));
+        flags = {...flags, "api-key":key};
+      } else if (!request.useStoredKey && localEndpoint(flags.provider, flags["base-url"])) {
         flags = { ...flags, "api-key": "local" };
       }
       // Opt-in secret reuse: the renderer asks for the stored key with a
@@ -236,11 +241,19 @@ function registerIpc() {
       return ["127.0.0.1", "localhost", "[::1]"].includes(new URL(url).hostname);
     } catch { return false; }
   }
+  function fallbackKey(url, value) {
+    if (!validateConfigValue("baseUrl", url).ok) return "";
+    const key = typeof value === "string" ? value.trim() : "";
+    return key || (localEndpoint("compatible", url) ? "local" : "");
+  }
   ipcMain.handle("gui:list-models", async (_event, request) => {
     const provider = request && typeof request.provider === "string" ? request.provider.trim().toLowerCase() : "openai";
     const baseUrl = request && typeof request.baseUrl === "string" && request.baseUrl.trim() ? request.baseUrl.trim() : undefined;
     let apiKey;
-    if (localEndpoint(provider, baseUrl) && !request.useStoredKey) apiKey = "local";
+    if (request?.useFallback) {
+      apiKey = fallbackKey(baseUrl, request.apiKey);
+      if (!apiKey || request.useStoredKey || provider !== "compatible") return {ok:false, error:{code:"E_CONFIG", message:"Check the fallback URL and credential."}};
+    } else if (localEndpoint(provider, baseUrl) && !request.useStoredKey) apiKey = "local";
     else if (provider !== "mock" && request?.useStoredKey === true) {
       const file = credentialsPath();
       if (file && hasApiKey(file)) {
@@ -438,7 +451,12 @@ function registerIpc() {
       const baseUrl = typeof input.baseUrl === "string" ? input.baseUrl.trim() : "";
       const apiFormat = input.apiFormat === "responses" ? "responses" : "chat-completions";
       let apiKey = "";
-      if (localEndpoint(provider, baseUrl) && !input.useStoredKey) apiKey = "local";
+      if (input.useFallback) {
+        apiKey = fallbackKey(baseUrl, input.apiKey);
+        if (!apiKey || input.useStoredKey || provider !== "compatible" || !model || input.entry) {
+          return {ok:false, error:{code:"E_CONFIG", message:"Check the fallback URL, model and credential."}};
+        }
+      } else if (localEndpoint(provider, baseUrl) && !input.useStoredKey) apiKey = "local";
       else if (provider !== "mock" && (!isDeepSeekEndpoint(baseUrl) || input.useStoredKey)) {
         if (!input.useStoredKey) return { ok: false, error: { code: "E_CONFIG", message: "Enable the stored key under Credentials to test this service." } };
         if (!model) return { ok: false, error: { code: "E_CONFIG", message: "no model configured" } };

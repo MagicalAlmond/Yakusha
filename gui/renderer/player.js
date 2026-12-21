@@ -159,6 +159,34 @@ window.playerView = (() => {
         });
         return await ask(label("apply"), currentTitle + "\n" + preview + "\n" + info, label("apply"));
       }
+      if (flags.retryKeys) {
+        if (!flags.useFallback && !configured()) { setup(); return false; }
+        const destination = flags.useFallback ? window.retryView.destination() : service;
+        if (!destination) return false;
+        const keys = new Set(flags.retryKeys);
+        const root = currentDir;
+        const dict = await window.yakusha.loadDictionary(root);
+        if (root !== currentDir) return false;
+        const pending = dict?.entries?.filter(e => keys.has(e.key) && e.pending) || [];
+        if (!pending.length || pending.length !== keys.size) {
+          showToast({title:t("retry.title"), detail:t("retry.stale"), kind:"warning"});
+          return false;
+        }
+        Object.assign(flags, {
+          provider:destination.provider, model:destination.model, "api-format":destination.apiFormat,
+          "base-url":destination.baseUrl, "source-lang":sourceLang(), "save-every":1,
+          ...(flags.useFallback ? {"api-key":destination.apiKey} : {}),
+        });
+        const filtered = pending.filter(e => e.error === "E_CONTENT_FILTER").length;
+        const detail = [
+          t(flags.useFallback ? "retry.backup" : "retry.primary") + " · " +
+            t(dictSelection.size ? "retry.selected" : "retry.matches", {count:keys.size}),
+          label("send", {count:keys.size, endpoint:destination.baseUrl, model:destination.model}),
+          filtered && t("retry.filteredNotice", {count:filtered}),
+          !flags.useFallback && $("key-use").checked && label("credential"),
+        ].filter(Boolean).join("\n");
+        return await ask(t("retry.title"), detail, label("start"));
+      }
       if (!configured()) {
         if (service.provider === "mock" && document.body.dataset.page === "workflow") {
           return await ask(label("demo"), label("demoHelp"), t("service.provider.mock"));
@@ -721,6 +749,7 @@ window.playerView = (() => {
     if (!result?.ok || !result.values) return;
     if (configStateKey === "settings.status.draft") {
       loadPrompt(result.values.translationPrompt);
+      window.retryView?.load(result.values.fallbackService);
       setService(result, false);
     }
     else applyConfig(result);

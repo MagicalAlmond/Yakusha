@@ -410,6 +410,36 @@ test("gui-main: the log file keeps the redacted request and the full result", as
   assert.ok(Number.isInteger(result.durationMs));
 });
 
+test("gui-main: fallback never borrows primary credentials or logs selected text", async t => {
+  t.after(() => handlersStub.__setImpl(null));
+  const seen = [];
+  handlersStub.__setImpl((command, args, opts) => {
+    seen.push(opts.flags["api-key"]);
+    return Promise.resolve(okEnvelope(command));
+  });
+  const phrase = "not-for-the-log";
+  const local = "http://127.0.0.1:3425/v1";
+  const remote = "https://other.example/v1";
+  const retry = (url, useStoredKey, key) => stub.ipcMain.__invoke("gui:run", null, {
+    command:"translate", args:["G"], runId:38, useStoredKey,
+    flags:{useFallback:true, provider:"compatible", retryKeys:[phrase], "base-url":url, "api-key":key},
+  });
+  assert.equal((await retry(local,true)).error.code, "E_CONFIG");
+  assert.equal((await retry(remote,false)).error.code, "E_CONFIG");
+  for (const channel of ["gui:test-provider","gui:list-models"]) {
+    const denied = await stub.ipcMain.__invoke(channel, null, {
+      useFallback:true, provider:"compatible", useStoredKey:true, baseUrl:local, model:"m",
+    });
+    assert.equal(denied.error.code, "E_CONFIG");
+  }
+  assert.equal((await retry(local,false)).ok, true);
+  assert.equal((await retry(remote,false,"separate-mock-value")).ok, true);
+  assert.deepEqual(seen, ["local","separate-mock-value"]);
+  const log = fs.readFileSync(LOG_FILE,"utf8");
+  assert.equal(log.includes(phrase) || log.includes("separate-mock-value"), false);
+  assert.match(log, /"retryKeys":1/);
+});
+
 test("gui-main: custom prompt stays out of logs for set, get and list", async t => {
   const value = "private text for translator";
   const key = "translationPrompt";

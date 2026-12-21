@@ -289,6 +289,12 @@ body.rail-collapsed .rail-footer { justify-content: center; }
 .dict-summary { color: var(--muted); font-size: 11.5px; margin: 0 0 11px; }
 .dict-body { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 14px; align-items: start; }
 .dict-main { min-width: 0; }
+#pending-tools { padding:10px 12px; margin-bottom:10px; background:var(--teal-soft-2); border-radius:10px; }
+.retry-bar { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.retry-bar select { max-width:100%; padding:0 7px; height:32px; border:1px solid var(--line); border-radius:7px; background:var(--surface); font-size:12px; }
+#retry-info, #settings-fallback .form-grid + p { margin:10px 0 0; line-height:1.6; overflow-wrap:anywhere; }
+#retry-info:empty { display:none; }
+#fallback-status { white-space:nowrap; }
 .dict-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 9px; }
 .search-field { display: flex; align-items: center; gap: 7px; min-width: 240px; padding: 0 11px; height: 36px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); color: var(--faint); }
 .search-field input { border: 0; background: transparent; outline: none; width: 100%; font-size: 11.5px; }

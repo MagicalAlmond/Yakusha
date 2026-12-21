@@ -35,7 +35,7 @@ export const API_FORMATS = ["chat-completions", "responses"];
 
 /** Keys a user may read or write with the config command. */
 export const CONFIG_KEYS = [
-  "provider", "model", "baseUrl", "apiFormat",
+  "provider", "model", "baseUrl", "apiFormat", "fallbackService",
   "translationMode", "translationPrompt", "ocrProvider", "ocrUrl", "ocrPath", "ocrLanguage", "ocrPsm", "tessdataDir",
 ];
 
@@ -90,6 +90,22 @@ export function configFilePath(env = process.env) {
  * @returns {Validation}
  */
 export function validateConfigValue(key, value) {
+  if (key === "fallbackService") {
+    // Save one atomic profile. Credentials belong to the current session only.
+    let profile;
+    try { profile = JSON.parse(value); } catch { /* invalid profile */ }
+    const fields = ["baseUrl", "model", "apiFormat"];
+    if (!profile || typeof profile !== "object" || Object.keys(profile).some(k => !fields.includes(k))) {
+      return {ok:false, message:"fallbackService expects only baseUrl, model and apiFormat"};
+    }
+    const normalized = {};
+    for (const field of fields) {
+      const result = validateConfigValue(field, profile[field]);
+      if (!result.ok) return result;
+      normalized[field] = result.value;
+    }
+    return {ok:true, value:JSON.stringify(normalized)};
+  }
   if (key === "provider") {
     if (typeof value !== "string") return { ok: false, message: "provider must be a string" };
     const normalised = value.trim().toLowerCase();
@@ -387,6 +403,7 @@ export function resolveEffective(loaded, options = {}) {
     provider, model, baseUrl, apiFormat, apiKey,
     translationMode: fileValue("translationMode", "simple"),
     translationPrompt: fileValue("translationPrompt", DEFAULT_TRANSLATION_PROMPT),
+    fallbackService: fileValue("fallbackService", null),
     ocrProvider: ocrValue("ocrProvider", "YAKUSHA_OCR_PROVIDER", "local"),
     ocrUrl: ocrValue("ocrUrl", "YAKUSHA_OCR_URL", null),
     ocrPath: fileValue("ocrPath", null),

@@ -54,6 +54,7 @@ function wrapOptions(options) {
  * @property {import("./provider.js").Provider} provider
  * @property {string} [targetLang]
  * @property {string} [translationPrompt] User guidance, separate from the required response format.
+ * @property {Set<string>} [selectedKeys] Only retry these explicitly selected untranslated rows.
  * @property {boolean} [prioritizeTerms]
  * @property {boolean} [recoverTruncated] Split unfinished batches after explicit output limits.
  * @property {boolean} [skipFiltered] Leave previously filtered rows for review on a guided resume.
@@ -85,7 +86,7 @@ function wrapOptions(options) {
  * balanced, which keeps the model from rushing the tail of a request.
  *
  * @param {import("../core/dict.js").Dictionary} dict
- * @param {{ limit?: number, onlyContext?: string|string[], minLength?: number, skipFiltered?: boolean }} [options]
+ * @param {{ limit?: number, onlyContext?: string|string[], minLength?: number, skipFiltered?: boolean, selectedKeys?: Set<string> }} [options]
  * @returns {PendingItem[]}
  */
 export function selectPending(dict, options = {}) {
@@ -99,6 +100,7 @@ export function selectPending(dict, options = {}) {
   for (const key of Object.keys(dict.entries)) {
     const entry = dict.entries[key];
     if (entry.text) continue;
+    if (options.selectedKeys && !options.selectedKeys.has(key)) continue;
     if (options.skipFiltered && entry.error === "E_CONTENT_FILTER") continue;
     if (key.length < minLength) continue;
     if (only.length > 0 && !entry.contexts.some((c) => only.some((part) => c.includes(part)))) continue;
@@ -582,6 +584,7 @@ export async function translateDictionary(dict, options) {
   }
 
   const items = selectPending(dict, {
+    selectedKeys: options.selectedKeys,
     skipFiltered: options.skipFiltered,
     limit: options.limit,
     onlyContext: options.onlyContext,
@@ -702,6 +705,12 @@ export async function translateDictionary(dict, options) {
       try {
         const result = await runBatch(batch, options, glossaryIndex, billing);
         failed += result.failures.length;
+        for (const {key} of result.failures) {
+          // Never persist the provider's message. Keep earlier filter markers
+          // so guided resume cannot resend them after a network failure.
+          const entry = dict.entries[key];
+          if (entry.error !== "E_CONTENT_FILTER") entry.error = "E_REQUEST_FAILED";
+        }
         rejected.push(...result.failures);
         recoveryRequests += result.recoveryRequests;
         recovered += result.recovered;
@@ -717,12 +726,18 @@ export async function translateDictionary(dict, options) {
         for (const rejection of result.rejected) {
           rejected.push(rejection);
           const entry = dict.entries[rejection.key];
-          if (entry) entry.error = rejection.reason;
+          // An unsuccessful manual retry must not opt a previously filtered
+          // entry back into guided resume, even if the new failure differs.
+          if (entry && entry.error !== "E_CONTENT_FILTER") entry.error = rejection.reason;
         }
       } catch (error) {
         failed += batch.length;
         const message = error && error.message ? error.message : String(error);
-        for (const item of batch) rejected.push({ key: item.key, reason: "request failed: " + message });
+        for (const item of batch) {
+          rejected.push({ key: item.key, reason: "request failed: " + message });
+          const entry = dict.entries[item.key];
+          if (!entry.text && entry.error !== "E_CONTENT_FILTER") entry.error = "E_REQUEST_FAILED";
+        }
         if (typeof options.log === "function") options.log("batch failed: " + message);
       }
       done += batch.length;

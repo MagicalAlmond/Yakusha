@@ -837,6 +837,15 @@ async function commandTranslate(dir, flags, sink, onProgress, opts = {}) {
 
   const glossaryOnly = flags["glossary-only"] === true;
   const dryRun = flags["dry-run"] === true;
+  let selectedKeys;
+  if (Object.hasOwn(flags, "retryKeys") || flags.useFallback) {
+    const keys = flags.retryKeys;
+    if (!Array.isArray(keys) || !keys.length || glossaryOnly || dryRun ||
+        keys.some(key => typeof key !== "string" || !Object.hasOwn(data.entries,key) || data.entries[key].text)) {
+      throw new CliError("E_DICTIONARY", "Selection changed. Reload the dictionary and select untranslated entries.");
+    }
+    selectedKeys = new Set(keys);
+  }
   const requestedProvider = typeof flags.provider === "string" ? flags.provider : null;
   // --dry-run is documented as the mock provider: it must never spend money,
   // even if the user also passed a real --provider.
@@ -863,7 +872,15 @@ async function commandTranslate(dir, flags, sink, onProgress, opts = {}) {
         ocrPsm: { value: "6", source: "default" },
         tessdataDir: { value: null, source: "default" },
       };
-  const translationMode = String(flags["translation-mode"] || effective.translationMode?.value || "simple").trim().toLowerCase();
+  if (flags.useFallback) {
+    const saved = JSON.parse(effective.fallbackService?.value || "null");
+    if (!saved || flags.provider !== "compatible" || saved.baseUrl !== flags["base-url"] ||
+        saved.model !== flags.model || saved.apiFormat !== flags["api-format"] ||
+        typeof flags["api-key"] !== "string" || !flags["api-key"].trim()) {
+      throw new CliError("E_CONFIG", "Check the saved fallback service and its separate credential.");
+    }
+  }
+  const translationMode = selectedKeys ? "simple" : String(flags["translation-mode"] || effective.translationMode?.value || "simple").trim().toLowerCase();
   if (!["simple", "ocr"].includes(translationMode)) {
     throw new CliError("E_USAGE", "--translation-mode must be simple or ocr");
   }
@@ -931,6 +948,7 @@ async function commandTranslate(dir, flags, sink, onProgress, opts = {}) {
   let lastSaved = 0;
   const flush = () => dict.saveDictionary(file, data);
   const result = await translateDictionary(data, {
+    selectedKeys,
     prioritizeTerms: flags.prioritizeTerms === true,
     recoverTruncated: flags.recoverTruncated === true,
     skipFiltered: flags.skipFiltered === true,
@@ -955,7 +973,7 @@ async function commandTranslate(dir, flags, sink, onProgress, opts = {}) {
     maxColumns: maxLength,
     // Existing translations are re-fitted too, so adding the flag later repairs
     // a dictionary instead of only affecting new entries.
-    rewrapExisting: maxLength > 0 && !flags["no-rewrap"] && !dryRun,
+    rewrapExisting: !selectedKeys && maxLength > 0 && !flags["no-rewrap"] && !dryRun,
     onProgress: (progress) => {
       // Persist periodically so an interrupted run resumes instead of restarting.
       if (saveEvery > 0 && !dryRun) {
@@ -1600,6 +1618,7 @@ async function commandConfig(args, sink) {
     sink.out("apiFormat: " + configEntryText(resolved.apiFormat));
     sink.out("translationMode: " + configEntryText(resolved.translationMode));
     sink.out("translationPrompt: " + resolved.translationPrompt.source);
+    sink.out("fallbackService: " + configEntryText(resolved.fallbackService));
     sink.out("ocrProvider: " + configEntryText(resolved.ocrProvider));
     sink.out("ocrUrl: " + configEntryText(resolved.ocrUrl));
     sink.out("ocrPath: " + configEntryText(resolved.ocrPath));
@@ -1620,6 +1639,7 @@ async function commandConfig(args, sink) {
           apiFormat: resolved.apiFormat,
           translationMode: resolved.translationMode,
           translationPrompt: { ...resolved.translationPrompt, defaultValue:DEFAULT_TRANSLATION_PROMPT },
+          fallbackService: resolved.fallbackService,
           ocrProvider: resolved.ocrProvider,
           ocrUrl: resolved.ocrUrl,
           ocrPath: resolved.ocrPath,

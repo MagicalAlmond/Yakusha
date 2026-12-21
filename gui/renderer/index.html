@@ -71,6 +71,7 @@
           <div class="route-label" data-i18n="settings.sections">Sections</div>
           <nav class="settings-nav" aria-label="Settings sections">
             <button class="settings-nav-row is-active" id="tab-service" type="button" aria-selected="true"><svg class="line-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 4h18v6H3zM3 14h18v6H3zM6 7h1m-1 10h1"/></svg><span data-i18n="tab.service">Service</span></button>
+            <button class="settings-nav-row" id="tab-fallback" type="button" aria-selected="false"><svg class="line-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 5h13l-3-3m3 3-3 3M20 19H7l3-3m-3 3 3 3M3 12h18"/></svg><span data-i18n="retry.backup">Fallback service</span></button>
             <button class="settings-nav-row" id="tab-credentials" type="button" aria-selected="false"><svg class="line-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M10 15a5 5 0 1 1 3-3L22 3m-5 5 3 3m-6 0 2 2"/></svg><span data-i18n="tab.credentials">Credentials</span></button>
             <button class="settings-nav-row" id="tab-translation" type="button" aria-selected="false"><svg class="line-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M2 6h12M8 3v3m4 0Q10 14 3 17M5 9q1 3 5 6m2 6 5-12 5 12m-8-4h6"/></svg><span data-i18n="tab.translation">Translation</span></button>
             <button class="settings-nav-row" id="tab-prompt" type="button" aria-selected="false"><svg class="line-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 4h16v13H9l-5 4zM8 9h8m-8 4h5"/></svg><span data-i18n="tab.prompt">Translation prompt</span></button>
@@ -267,10 +268,22 @@
                 <button class="btn small ghost" id="import-run" type="button"><span data-i18n="dictionary.import">Import</span></button>
                 <button class="btn small ghost" data-cmd="export" type="button"><span data-i18n="dictionary.export">Export</span></button>
               </div>
+              <div id="pending-tools" hidden>
+                <div class="retry-bar">
+                  <select class="native-select" id="pending-reason" data-i18n-aria-label="retry.reason"></select>
+                  <select class="native-select" id="retry-service" data-i18n-aria-label="retry.service">
+                    <option value="primary" data-i18n="retry.primary">Primary service</option>
+                    <option value="fallback" data-i18n="retry.backup">Fallback service</option>
+                  </select>
+                  <button class="btn small primary" id="retry-run" type="button"></button>
+                  <button class="btn small ghost" id="retry-settings" type="button" data-i18n="retry.setup"></button>
+                </div>
+                <p class="small" id="retry-info" role="status"></p>
+              </div>
               <div class="table-card">
                 <div class="table-head"><input id="dict-select-all" type="checkbox" data-i18n-aria-label="quality.select" data-i18n-title="quality.select" aria-label="Select current page"><span data-i18n="dictionary.table.source">Source</span><span data-i18n="dictionary.table.target">Target</span><span data-i18n="dictionary.table.context">Context</span><span data-i18n="dictionary.table.status">Status</span></div>
                 <div class="table-body" id="dict-table-body"></div>
-                <div class="dict-empty" id="dict-empty" hidden><div class="empty-mark">◇</div><b data-i18n="dictionary.empty.title">No terms to show</b><p data-i18n="dictionary.empty.copy">Load the dictionary or run Extract first. Imported tables appear here too.</p></div>
+                <div class="dict-empty" id="dict-empty" hidden><div class="empty-mark">◇</div><b data-i18n="dictionary.empty.title">No terms to show</b><p id="dict-empty-copy" data-i18n="dictionary.empty.copy">Load the dictionary or run Extract first. Imported tables appear here too.</p></div>
                 <div class="table-foot"><span id="dict-count">—</span><div class="quality-pager" id="dict-pager" hidden>
                   <button type="button" class="btn small ghost" id="dict-prev"><span data-i18n="quality.prev">Previous</span></button>
                   <input type="number" min="1" id="dict-page" data-i18n-aria-label="quality.page" aria-label="Page">
@@ -381,6 +394,32 @@
                 <div class="form-actions"><button class="btn ghost" id="locale-path-test" type="button"><span data-i18n="locale.test">Check launcher</span></button><button class="btn ghost" id="locale-path-clear" type="button"><span data-i18n="locale.clear">Clear custom path</span></button></div>
               </section>
 
+              <section class="card settings-card" id="settings-fallback" hidden>
+                <div class="card-head"><div><div class="card-kicker" data-i18n="retry.title"></div>
+                  <h2 data-i18n="retry.backup">Fallback service</h2><p class="small" data-i18n="retry.hint"></p>
+                </div><span class="chip teal" id="fallback-status"></span></div>
+                <div class="form-grid">
+                  <label class="form-field"><span data-i18n="service.apiFormat"></span>
+                    <select id="fallback-format"><option value="chat-completions">Chat Completions</option><option value="responses">Responses</option></select>
+                  </label>
+                  <label class="form-field"><span data-i18n="retry.key"></span><input type="password" id="fallback-key" autocomplete="off"></label>
+                  <label class="form-field full"><span data-i18n="service.baseUrl"></span>
+                    <span class="input-with-action"><input type="url" id="fallback-url" placeholder="https://api.openai.com/v1"><button class="inline-action" id="fallback-magpie" type="button">Magpie</button></span>
+                  </label>
+                  <label class="form-field full"><span data-i18n="service.model"></span>
+                    <span class="input-with-action"><input type="text" id="fallback-model" list="fallback-models" autocomplete="off" placeholder="group/workbuddy"><button class="inline-action" id="fallback-list" data-i18n="service.fetchModels" type="button"></button></span>
+                    <datalist id="fallback-models"></datalist>
+                  </label>
+                </div>
+                <p class="small" data-i18n="retry.keyHint"></p>
+                <div class="form-actions">
+                  <button class="btn primary" id="fallback-save" type="button" data-i18n="retry.save"></button>
+                  <button class="btn" id="fallback-test" type="button" data-i18n="retry.test"></button>
+                  <button class="btn ghost" id="fallback-clear" type="button" data-i18n="retry.clear"></button>
+                  <button class="btn ghost" id="fallback-back" type="button" data-i18n="retry.back"></button>
+                </div>
+                <p class="state-line" role="status" id="fallback-state"></p>
+              </section>
               <section class="card settings-card" id="settings-prompt" hidden>
                 <div class="card-head">
                   <div><div class="card-kicker" data-i18n="prompt.scope">All games</div>
@@ -552,6 +591,7 @@
     <p class="small" id="quality-review-info"></p>
     <div id="quality-review-list"></div>
   </dialog>
+  <script src="retry.js"></script>
   <script src="player.js"></script>
   <script src="term-editor.js"></script>
 </body>

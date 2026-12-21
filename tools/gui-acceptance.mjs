@@ -901,6 +901,95 @@ async function checkMagpie(cdp, root, shots, timeout) {
   return { count, saved:true, restored:true, manual:true, cancelledBeforeTranslation:true, shot };
 }
 
+async function checkFallback(cdp, file, shots, timeout) {
+  const click = selector => clickJs(cdp, selector);
+  const wait = (expression, detail) => waitFor(cdp, expression, timeout, detail);
+  const incoming = [], credential = "mock-fallback-" + process.pid;
+  let wrongCredential = false;
+  const server = http.createServer(async (request, response) => {
+    if (request.headers.authorization !== "Bearer " + credential) wrongCredential = true;
+    if (request.url === "/v1/models") return response.end(JSON.stringify({data:[{id:"second-model"}]}));
+    let raw = "";
+    for await (const chunk of request) raw += chunk;
+    const body = JSON.parse(raw);
+    if (request.url !== "/v1/responses" || body.model !== "second-model") return response.writeHead(400).end();
+    if (!body.input.startsWith("{")) return response.end(JSON.stringify({output_text:"试译成功"}));
+    const {items} = JSON.parse(body.input);
+    incoming.push(items.map(row => row.text));
+    response.end(JSON.stringify({output_text:JSON.stringify({translations:items.map(({i})=>({i,t:"来自备用模型"}))})}));
+  });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  const url = "http://127.0.0.1:" + server.address().port + "/v1";
+  try {
+    const data = JSON.parse(fs.readFileSync(file, "utf8"));
+    const errors = ["E_CONTENT_FILTER","E_CONTENT_FILTER","E_TRUNCATED","E_REQUEST_FAILED","E_RESPONSE_FORMAT",null];
+    for (const [i,error] of errors.entries()) data.entries["保留テスト" + i] = {text:"",contexts:[],error};
+    fs.writeFileSync(file, JSON.stringify(data));
+    await click("#nav-dictionary");
+    await cdp.evaluate('loadDictionary().then(() => true)');
+    await click("#dict-filter-pending-2");
+    await wait('!$("pending-tools").hidden && $("pending-reason").options.length === 6 && ui.pending === 6', "untranslated reasons");
+    await cdp.evaluate('$("pending-reason").value="filtered"; $("pending-reason").dispatchEvent(new Event("change"))');
+    await wait('dictRows.length === 2 && $("retry-run").textContent.includes("2")', "filtered scope");
+    await cdp.evaluate('$("dict-search").value="保留テスト1"; $("dict-search").dispatchEvent(new Event("input"))');
+    await wait('dictRows.length === 1 && $("retry-run").textContent.includes("1")', "search narrows retry scope");
+    await cdp.evaluate('$("dict-search").value=""; $("dict-search").dispatchEvent(new Event("input"))');
+    await wait('dictRows.length === 2', "reset retry search");
+    await click("#dict-table-body .row-check");
+    await click("#retry-run");
+    await wait('$("player-confirm").open && $("confirm-info").textContent.includes("acceptance") && $("confirm-info").textContent.includes("勾选")', "primary confirmation");
+    await click('#player-confirm button[value=no]');
+    await wait('!playerView.busy() && !$("retry-run").disabled', "cancel primary");
+    await click("#retry-settings");
+    await click("#fallback-magpie");
+    await wait('$("fallback-url").value.includes("3425")', "fallback local preset");
+    await cdp.evaluate('$("fallback-url").value=' + JSON.stringify(url) + '; $("fallback-url").dispatchEvent(new Event("input")); $("fallback-key").value=' + JSON.stringify(credential) + '; $("fallback-format").value="responses"');
+    await click("#fallback-list");
+    await wait('$("fallback-models").options[0]?.value === "second-model"', "fallback models");
+    await cdp.evaluate('$("fallback-model").value="second-model"; $("fallback-model").dispatchEvent(new Event("input"))');
+    await click("#fallback-test");
+    await wait('$("fallback-state").textContent.includes("已连接")', "fallback connection");
+    await click("#fallback-save");
+    await wait('$("fallback-state").textContent.includes("已保存")', "fallback saved");
+    await capture(cdp, path.join(shots, "fallback-service.png"));
+    await click("#fallback-back");
+    await wait('dictSelection.size === 1 && $("retry-run").textContent.includes("1")', "keep checked rows");
+    await capture(cdp, path.join(shots, "untranslated.png"));
+    await click("#retry-run");
+    await wait('$("player-confirm").open && $("confirm-info").textContent.includes("second-model") && $("confirm-info").textContent.includes("过滤")', "fallback confirmation");
+    await click('#player-confirm button[value=no]');
+    await wait('!playerView.busy() && !$("retry-run").disabled', "cancel fallback");
+    if (incoming.length) throw new Error("sent before confirmation");
+    await click("#retry-run");
+    await wait('$("player-confirm").open', "retry one row");
+    await click("#confirm-yes");
+    await wait('!playerView.busy() && ui.pending === 5 && dictRows.length === 1 && $("retry-info").textContent.includes("1/1")', "fallback translated one row");
+    await click("#retry-run");
+    await wait('$("player-confirm").open && $("confirm-info").textContent.includes("全部筛选结果")', "retry filtered scope");
+    await click("#confirm-yes");
+    await wait('!playerView.busy() && ui.pending === 4 && dictRows.length === 0', "retry remaining match");
+    if (wrongCredential || incoming.length !== 2 || incoming.flat().sort().join() !== "保留テスト0,保留テスト1") throw new Error("fallback credential or scope mismatch");
+    const config = await cdp.evaluate('window.yakusha.run("config", ["list"], {}, 0, false)');
+    if (config.values.model.value !== "acceptance" || JSON.stringify(config).includes(credential)) throw new Error("changed primary or stored credential");
+    const updated = JSON.parse(fs.readFileSync(file, "utf8"));
+    for (const [key,entry] of Object.entries(data.entries)) {
+      if (key === "保留テスト0" || key === "保留テスト1") {
+        if (!updated.entries[key].text || updated.entries[key].error) throw new Error("fallback did not clear rejection");
+      } else if (entry.text !== updated.entries[key].text || (entry.error || null) !== (updated.entries[key].error || null)) {
+        throw new Error("fallback changed an unrelated row");
+      }
+    }
+    await click("#retry-settings");
+    await cdp.evaluate('$("fallback-url").value += "/edit"; $("fallback-url").dispatchEvent(new Event("input"))');
+    await wait('!$("fallback-key").value && !$("fallback-models").options.length', "editing URL clears credentials and model list");
+    await click("#fallback-clear");
+    await wait('!$("fallback-key").value && !$("fallback-url").value', "clear fallback");
+    const cleared = await cdp.evaluate('window.yakusha.run("config", ["list"], {}, 0, false)');
+    if (cleared.values.fallbackService.value || cleared.values.model.value !== "acceptance") throw new Error("fallback reset damaged service configuration");
+    return {confirmed:incoming.length, cancelled:true, isolated:true};
+  } finally { server.close(); }
+}
+
 async function checkPlayer(cdp, root, shots, timeout) {
   let exhausted = true;
   let calls = 0, wrongKey = false, failNext = false, retryBatch = 0, filterNext = false;
@@ -1142,6 +1231,9 @@ async function checkPlayer(cdp, root, shots, timeout) {
     await wait('$("prompt-status").textContent === "默认" && $("prompt-save").disabled', "restored prompt");
     const reset = await cdp.evaluate('window.yakusha.run("config", ["get","translationPrompt"], {}, 0, false)');
     if (reset.source !== "default") throw new Error("default prompt did not reset");
+    const beforeFallback = calls;
+    const fallback = await checkFallback(cdp, file, shots, timeout);
+    if (beforeFallback !== calls) throw new Error("fallback contacted primary service");
     await click("#nav-overview");
     fs.writeFileSync(file, "{invalid");
     await click(".game-open");
@@ -1149,7 +1241,7 @@ async function checkPlayer(cdp, root, shots, timeout) {
     if (fs.readFileSync(file,"utf8") !== "{invalid") throw new Error("damaged dictionary overwritten");
     fs.writeFileSync(file, original);
     if (retryBatch !== 16) throw new Error("retry did not reduce the batch size");
-    return { calls, guidedBatches, promptReset:true, pausedAt, retryBatch, total, restored:true, recoverySizes, corrected:2, correctionUndo:true };
+    return { calls, guidedBatches, fallback, promptReset:true, pausedAt, retryBatch, total, restored:true, recoverySizes, corrected:2, correctionUndo:true };
   } finally {
     server.close();
   }

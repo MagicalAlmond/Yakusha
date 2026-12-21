@@ -131,6 +131,25 @@ test("config: set writes a schema first LF file with no key", () => {
   assert.equal(JSON.parse(text).provider, "openai");
 });
 
+test("fallback config persists only a validated endpoint, model and API format independently", () => {
+  const {dir, file} = configDir();
+  const config = (...args) => run(["config", ...args, "--json"], {env:{YAKUSHA_CONFIG_DIR:dir}});
+  const key = "fallbackService";
+  const profile = {baseUrl:"https://backup.example/v1", model:"alternate", apiFormat:"responses"};
+  assert.equal(config("set","model","main-model").code, 0);
+  assert.equal(config("set",key,JSON.stringify({...profile, baseUrl:profile.baseUrl + "/"})).code, 0);
+  for (const bad of [{apiKey:"should-never-persist"}, {baseUrl:"https://example.org/?token=value"},
+    {baseUrl:"https://name@example.org"}, {apiFormat:"unknown"}, {model:""}]) {
+    assert.notEqual(config("set",key,JSON.stringify({...profile,...bad})).code, 0);
+  }
+  assert.deepEqual(JSON.parse(json(config("get",key)).value), profile);
+  assert.equal(fs.readFileSync(file,"utf8").includes("should-never-persist"), false);
+  assert.equal(config("unset",key).code, 0);
+  const {values} = json(config("list"));
+  assert.equal(values[key].value, null);
+  assert.equal(values.model.value, "main-model");
+});
+
 test("translation prompt supports multiline guidance, validation and reset", () => {
   const {dir} = configDir();
   const env = {YAKUSHA_CONFIG_DIR:dir};

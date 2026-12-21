@@ -41,7 +41,7 @@ const ui = {
 };
 
 const PAGES = ["overview", "workflow", "dictionary", "settings"];
-const SETTINGS_TABS = ["service", "credentials", "translation", "prompt", "glossary"];
+const SETTINGS_TABS = ["service", "fallback", "credentials", "translation", "prompt", "glossary"];
 let savedPrompt = "", defaultPrompt = "", savingPrompt = false;
 const UI_LANG_KEY = "yakusha.lang";
 const LOCALE_PATH_KEY = ["yakusha", "locale-emulator-path"].join(".");
@@ -223,10 +223,20 @@ function dictionaryFlagged(entry) {
   return Boolean(entry && (entry.error || dictProblemKeys.has(entry.key)));
 }
 
-function visibleDictionaryEntries() {
+function pendingReason(entry) {
+  if (!entry.error) return "untouched";
+  if (entry.error === "E_CONTENT_FILTER") return "filtered";
+  if (entry.error === "E_TRUNCATED") return "truncated";
+  if (entry.error === "E_REQUEST_FAILED") return "request";
+  return "invalid";
+}
+
+function visibleDictionaryEntries(ignoreReason = false) {
   const query = dictQuery.trim().toLowerCase();
+  const reason = !ignoreReason && dictFilter === "pending" && $("pending-reason")?.value;
   return dictionaryEntries().filter((entry) => {
     if (dictFilter === "pending" && !entry.pending) return false;
+    if (reason && pendingReason(entry) !== reason) return false;
     if (dictFilter === "translated" && entry.pending) return false;
     if (dictFilter === "flagged" && !dictionaryFlagged(entry)) return false;
     if (["marked", "approved"].includes(dictFilter) && entry.review !== dictFilter) return false;
@@ -256,6 +266,7 @@ function refreshDictionaryStats() {
 }
 
 function refreshDictionarySelection() {
+  window.retryView?.refresh();
   setHidden("dict-confirm", true);
   const count = selectedTranslations().length;
   setText("dict-bulk-state", dictSelection.size ? t("quality.selected", { count: dictSelection.size }) : t("dictionary.bulk.none"));
@@ -272,7 +283,7 @@ function refreshDictionarySelection() {
 
 function refreshReview(entry) {
   const status = entry ? (dictionaryFlagged(entry) ? "flagged" : entry.pending ? "pending" : "translated") : "";
-  const label = status ? t("dictionary.status." + status) : "";
+  const label = entry?.pending ? t("retry." + pendingReason(entry)) : status ? t("dictionary.status." + status) : "";
   setText("dict-selected-meta", entry?.review ? label + " · " + t("quality." + entry.review) : label);
   for (const [id, value, action] of [["dict-mark", "marked", "mark"], ["dict-approve", "approved", "approve"]]) {
     const button = $(id);
@@ -385,6 +396,7 @@ function refreshDictionaryTable(entries = visibleDictionaryEntries(), rows = pag
     const kind = dictionaryFlagged(entry) ? "review" : entry.pending ? "pending" : "done";
     status.className = "cell-status status-pill " + kind;
     status.textContent = dictionaryFlagged(entry) ? t("dictionary.status.flagged") : entry.pending ? t("dictionary.status.pending") : t("dictionary.status.translated");
+    if (entry.pending) status.textContent = t("retry." + pendingReason(entry));
     if (entry.review) {
       const review = t("quality." + entry.review);
       status.title = status.textContent + " · " + review;
@@ -413,6 +425,7 @@ function refreshDictionaryTable(entries = visibleDictionaryEntries(), rows = pag
 }
 
 function setDictionaryFilter(filter, page = 1) {
+  if ($("pending-reason")) $("pending-reason").value = "";
   dictPager.page = page;
   dictFilter = dictFilters.includes(filter) ? filter : "all";
   for (const name of dictFilters) {
@@ -769,6 +782,7 @@ function setProjectInput(input, kind, target) {
 
 /** Show the canonical root the scan resolved, which commands then operate on. */
 function showProjectRoot(root, title) {
+  if (currentDir !== root) window.retryView?.reset();
   currentDir = root || null;
   currentTitle = title || "";
   const label = currentTitle || (root ? baseName(root) : "");
@@ -1127,6 +1141,7 @@ function applyConfig(envelope, savedPreset) {
   const values = envelope && envelope.values ? envelope.values : null;
   if (!values) return;
   loadPrompt(values.translationPrompt);
+  window.retryView?.load(values.fallbackService);
   const provider = configEntry(values.provider);
   const model = configEntry(values.model);
   const baseUrl = configEntry(values.baseUrl);
@@ -1438,7 +1453,7 @@ async function executeCommand(command, args, flags) {
     }
   }
   const cancel = $("cancel"); if (cancel) cancel.disabled = false;
-  const useStoredKey = command === "translate" && !flags?.["glossary-only"] && $("key-use") && $("key-use").checked;
+  const useStoredKey = command === "translate" && !flags?.useFallback && !flags?.["glossary-only"] && $("key-use") && $("key-use").checked;
   const target = requestArgs[0] ? baseName(requestArgs[0]) : "";
   setLastRunBusy(command, target);
   const pending = showToast({ title: commandLabel(command), detail: target ? t("toast.workingOn", { target }) : t("toast.working"), kind: "busy", timeout: 0 });
