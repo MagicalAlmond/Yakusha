@@ -149,8 +149,32 @@ function resetProbe() {
   setSettingsStatus("draft", { checked:"", roundTrip:"", reply:"" });
 }
 
+function outputOptions(prefix) {
+  const limit = $(prefix + "-max-tokens");
+  const effort = $(prefix + "-reasoning");
+  if (!limit || !effort) return {};
+  return {maxTokens:limit.value.trim() || "4096", reasoningEffort:effort.value || "default"};
+}
+
+function validOutputOptions(prefix) {
+  const input = $(prefix + "-max-tokens");
+  if (!input || (!input.validity?.badInput && (!input.value ||
+      (/^[1-9]\d*$/.test(input.value) && Number.isSafeInteger(Number(input.value)))))) return true;
+  $(prefix + "-options").open = true;
+  input.focus();
+  showToast({title:t("service.maxTokens"), detail:t("service.invalidLimit"), kind:"warning"});
+  return false;
+}
+
+function providerFailure(error) {
+  const key = {E_BALANCE:"player.balance", E_REASONING_BUDGET:"service.budgetHint",
+    E_NETWORK:"service.networkHint", E_CONTENT_FILTER:"retry.filtered", E_TRUNCATED:"retry.truncated"}[error?.code];
+  return key ? t(key) : brief(error?.message || t("settings.status.failed"));
+}
+
 async function testConnection() {
   if ($("config-test")?.disabled) return;
+  if (!validOutputOptions("config")) return;
   const values = readConfigForm();
   if (!values.provider) {
     setSettingsStatus("notConfigured");
@@ -173,7 +197,7 @@ async function testConnection() {
     const ms = result && result.latencyMs !== undefined ? result.latencyMs : Date.now() - started;
     if (!result || result.ok === false) {
       const error = result && result.error;
-      const detail = error?.code === "E_BALANCE" ? t("player.balance") : brief(error?.message || t("settings.status.failed"));
+      const detail = providerFailure(error);
       setSettingsStatus("error", { roundTrip: ms + " ms", reply: "", error:detail });
       showToast({ title: t("toast.settings"), detail, kind: "error", timeout: 8000 });
       return;
@@ -227,6 +251,8 @@ function pendingReason(entry) {
   if (!entry.error) return "untouched";
   if (entry.error === "E_CONTENT_FILTER") return "filtered";
   if (entry.error === "E_TRUNCATED") return "truncated";
+  if (entry.error === "E_REASONING_BUDGET") return "budget";
+  if (entry.error === "E_NETWORK") return "network";
   if (entry.error === "E_REQUEST_FAILED") return "request";
   return "invalid";
 }
@@ -613,8 +639,13 @@ function summaryFor(command, envelope) {
     if (e.recoveryRequests) details.push(t("player.recovered", {count:e.recovered, requests:e.recoveryRequests}));
     if (e.filtered) details.push(t("retry.filtered") + " " + e.filtered);
     if (e.truncated) details.push(t("player.truncated", {count:e.truncated}));
+    if (e.budgetHits) details.push(t(e.reasoningBudget ? "player.budget" : "player.budgetRecovered", {hits:e.budgetHits, count:e.reasoningBudget}));
+    if (e.ocr?.budgetHits) details.push("OCR · " + t(e.ocr.reasoningBudget ? "player.budget" : "player.budgetRecovered",
+      {hits:e.ocr.budgetHits, count:e.ocr.reasoningBudget}));
+    if (e.networkFailed) details.push(t("player.network", {count:e.networkFailed}));
     if (e.formatRejected) details.push(t("player.formatRejected", {count:e.formatRejected}));
-    if (e.failedBatches) details.push(t("player.requestFailed", {count:e.failedBatches}));
+    const otherFailures = e.failedBatches - (e.networkFailed || 0);
+    if (otherFailures > 0) details.push(t("player.requestFailed", {count:otherFailures}));
     if (e.corrections?.failed) details.push(t("terms.autoFailed"));
     if (e.corrections?.count) details.push(t("terms.auto", e.corrections));
     if (e.corrections?.remainingTerms || e.corrections?.remainingTraditional) {
@@ -1157,6 +1188,8 @@ function applyConfig(envelope, savedPreset) {
   const select = $("config-provider");
   if (select) select.value = provider;
   setValue("config-api-format", apiFormat);
+  setValue("config-max-tokens", values.maxTokens?.source === "default" ? "" : configEntry(values.maxTokens));
+  setValue("config-reasoning", configEntry(values.reasoningEffort) || "default");
   setValue("config-model", model);
   setValue("config-base-url", baseUrl);
   setValue("translation-mode", configEntry(values.translationMode) || "simple");
@@ -1181,10 +1214,11 @@ function readConfigForm() {
   const apiFormat = $("config-api-format") ? $("config-api-format").value.trim() : "chat-completions";
   const model = $("config-model") ? $("config-model").value.trim() : "";
   const baseUrl = $("config-base-url") ? $("config-base-url").value.trim() : "";
-  return { provider, apiFormat, model, baseUrl };
+  return { provider, apiFormat, model, baseUrl, ...outputOptions("config") };
 }
 
 async function saveConfigForm() {
+  if (!validOutputOptions("config")) return;
   if (window.playerView?.ready) await window.playerView.ready;
   const values = readConfigForm();
   const preset = servicePreset;
@@ -1199,6 +1233,7 @@ async function saveConfigForm() {
   if (values.baseUrl) jobs.push(["baseUrl", values.baseUrl]);
   else if (values.provider === "openai") jobs.push(["baseUrl", "https://api.openai.com/v1"]);
   if (values.model) jobs.push(["model", values.model]);
+  if (values.maxTokens) jobs.push(["maxTokens", values.maxTokens], ["reasoningEffort", values.reasoningEffort]);
   try {
     for (const [key, value] of jobs) {
       const envelope = await window.yakusha.run("config", ["set", key, value], {}, 0, false);
@@ -1226,6 +1261,7 @@ async function clearConfigForm() {
   if (window.playerView?.ready) await window.playerView.ready;
   try {
     const clearKeys = ["provider", "model", "baseUrl", "apiFormat"];
+    if ($("config-max-tokens")) clearKeys.push("maxTokens", "reasoningEffort");
     for (const key of ["translationMode", "ocrProvider", "ocrUrl", "ocrPath", "ocrLanguage", "ocrPsm", "tessdataDir"]) {
       if (configValues && Object.hasOwn(configValues, key)) clearKeys.push(key);
     }
@@ -1238,6 +1274,8 @@ async function clearConfigForm() {
     }
     const select = $("config-provider"); if (select) select.value = "";
     setValue("config-api-format", "chat-completions");
+    setValue("config-max-tokens", "");
+    setValue("config-reasoning", "default");
     setValue("config-model", "");
     setValue("config-base-url", "");
     setValue("translation-mode", "simple"); setValue("ocr-provider", "local"); setValue("ocr-url", ""); setValue("ocr-path", ""); setValue("ocr-language", "jpn"); setValue("ocr-psm", "6"); setValue("ocr-tessdata", "");
@@ -1470,7 +1508,7 @@ async function executeCommand(command, args, flags) {
   }
   if (cancel) cancel.disabled = true;
   setHidden("progress", true);
-  const incomplete = command === "translate" && envelope.rejected > 0;
+  const incomplete = command === "translate" && (envelope.rejected > 0 || envelope.ocr?.translationRejected > 0);
   const toastKind = envelope.cancelled || incomplete ? "warning" : envelope.ok ? "success" : envelope.outcome === "findings" ? "warning" : "error";
   updateToast(pending, { title: commandLabel(command), detail: envelope.cancelled ? t("player.paused") : summaryFor(command, envelope), kind: toastKind, timeout: envelope.ok ? 4200 : 8000 });
   setLastRunResult(command, envelope);
@@ -1701,6 +1739,8 @@ if (window.yakusha.hasApiKey) window.yakusha.hasApiKey().then((has) => {
   setKeyState(has ? "credentials.stored" : "credentials.none");
 });
 $("config-model")?.addEventListener("input", resetProbe);
+$("config-max-tokens")?.addEventListener("input", resetProbe);
+$("config-reasoning")?.addEventListener("change", resetProbe);
 const keyUse = $("key-use");
 if (keyUse) keyUse.addEventListener("change", () => {
   setSettingsStatus(configStateKey === "settings.status.draft" ? "draft" : "notConfigured", {checked:"", roundTrip:"", reply:""});

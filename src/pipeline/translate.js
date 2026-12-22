@@ -54,6 +54,7 @@ function wrapOptions(options) {
  * @property {string} key
  * @property {string} reason
  * @property {boolean} [requestFailed] The provider request failed before a usable response.
+ * @property {boolean} [network] Connection or timeout failure.
  * @property {string} [target]
  */
 
@@ -462,7 +463,7 @@ export function validateTranslation(source, target, options = {}, entry) {
  * @param {TranslateOptions} options
  * @param {import("./glossary.js").GlossaryIndex} glossaryIndex
  * @param {{ exhausted: boolean }} billing
- * @returns {Promise<{ accepted: Map<string,string>, rejected: Rejection[], failures: Rejection[], recoveryRequests: number, recovered: number }>}
+ * @returns {Promise<{ accepted: Map<string,string>, rejected: Rejection[], failures: Rejection[], recoveryRequests: number, recovered: number, budgetHits:number }>}
  */
 async function runBatch(batch, options, glossaryIndex, billing) {
   const provider = options.provider;
@@ -472,7 +473,7 @@ async function runBatch(batch, options, glossaryIndex, billing) {
   const maxAttempts = options.attempts || 2;
 
   const failures = [];
-  let recoveryRequests = 0, recovered = 0;
+  let recoveryRequests = 0, recovered = 0, budgetHits = 0;
   // Breadth first so both halves get a turn before deeper splits. Validation
   // retries inside a split also spend the same per-original-batch budget.
   const queue = [{ pending: batch, attempt: 1, recovery: false }];
@@ -503,9 +504,11 @@ async function runBatch(batch, options, glossaryIndex, billing) {
         break;
       }
       const code = error?.code;
-      if (code === "E_TRUNCATED" || code === "E_CONTENT_FILTER") {
+      const outputLimit = code === "E_TRUNCATED" || code === "E_REASONING_BUDGET";
+      if (code === "E_REASONING_BUDGET") budgetHits++;
+      if (outputLimit || code === "E_CONTENT_FILTER") {
         for (const { key } of pending) rejections.set(key, { key, reason: code });
-        if (code === "E_TRUNCATED" && options.recoverTruncated === true && pending.length > 1) {
+        if (outputLimit && options.recoverTruncated === true && pending.length > 1) {
           const mid = Math.ceil(pending.length / 2);
           queue.push({ pending: pending.slice(0, mid), attempt: 1, recovery: true },
                      { pending: pending.slice(mid), attempt: 1, recovery: true });
@@ -516,7 +519,7 @@ async function runBatch(batch, options, glossaryIndex, billing) {
       const message = error?.message || String(error);
       for (const { key } of pending) {
         rejections.delete(key);
-        failures.push({ key, reason: "request failed: " + message, requestFailed:true });
+        failures.push({ key, reason: "request failed: " + message, requestFailed:true, network:code === "E_NETWORK" });
       }
       options.log?.("batch failed: " + message);
       continue;
@@ -556,7 +559,7 @@ async function runBatch(batch, options, glossaryIndex, billing) {
     }
   }
 
-  return { accepted, failures, recoveryRequests, recovered, rejected: [...rejections.values()] };
+  return { accepted, failures, recoveryRequests, recovered, budgetHits, rejected: [...rejections.values()] };
 }
 
 /**
@@ -564,7 +567,7 @@ async function runBatch(batch, options, glossaryIndex, billing) {
  *
  * @param {import("../core/dict.js").Dictionary} dict
  * @param {TranslateOptions} options
- * @returns {Promise<{ total: number, translated: number, rejected: Rejection[], failed: number, truncated: number, recoveryRequests: number, recovered: number, rewrapped: number, cancelled: boolean, stopReason?: string }>}
+ * @returns {Promise<{ total: number, translated: number, rejected: Rejection[], failed: number, truncated: number, budgetHits:number, reasoningBudget:number, networkFailed:number, recoveryRequests: number, recovered: number, rewrapped: number, cancelled: boolean, stopReason?: string }>}
  */
 export async function translateDictionary(dict, options) {
   const provider = options.provider;
@@ -654,7 +657,7 @@ export async function translateDictionary(dict, options) {
       added,
       overwritten,
       rejected: missed,
-      failed: 0, truncated: 0, recoveryRequests: 0, recovered: 0,
+      failed: 0, truncated: 0, budgetHits:0, reasoningBudget:0, networkFailed:0, recoveryRequests: 0, recovered: 0,
       rewrapped,
       cancelled: false,
     };
@@ -695,7 +698,7 @@ export async function translateDictionary(dict, options) {
   let glossaryIndex, batches;
   const rejected = [];
   let failed = 0;
-  let recoveryRequests = 0, recovered = 0;
+  let recoveryRequests = 0, recovered = 0, budgetHits = 0;
   // Layout and exact glossary hits are already complete before dispatch.
   let done = translated;
   const concurrency = Math.max(1, options.concurrency || 2);
@@ -718,11 +721,12 @@ export async function translateDictionary(dict, options) {
       try {
         const result = await runBatch(batch, options, glossaryIndex, billing);
         failed += result.failures.length;
-        for (const {key} of result.failures) {
+        budgetHits += result.budgetHits;
+        for (const {key, network} of result.failures) {
           // Never persist the provider's message. Keep earlier filter markers
           // so guided resume cannot resend them after a network failure.
           const entry = dict.entries[key];
-          if (entry.error !== "E_CONTENT_FILTER") entry.error = "E_REQUEST_FAILED";
+          if (entry.error !== "E_CONTENT_FILTER") entry.error = network ? "E_NETWORK" : "E_REQUEST_FAILED";
         }
         rejected.push(...result.failures);
         recoveryRequests += result.recoveryRequests;
@@ -775,6 +779,9 @@ export async function translateDictionary(dict, options) {
     rejected,
     failed,
     truncated: rejected.filter(row => row.reason === "E_TRUNCATED").length,
+    budgetHits,
+    reasoningBudget: rejected.filter(row => row.reason === "E_REASONING_BUDGET").length,
+    networkFailed: rejected.filter(row => row.network).length,
     recoveryRequests,
     recovered,
     rewrapped,

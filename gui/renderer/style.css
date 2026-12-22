@@ -505,3 +505,6 @@ body.dragging .drop-overlay { display: flex; }
 #glossary-recent[hidden] { display: none; }
 #glossary-project { max-width: 220px; }
 #verify-stale { color: var(--amber); }
+.output-options { margin: 12px 0; font-size: 13px; }
+.output-options summary { cursor: pointer; color: var(--teal); font-weight: 600; padding: 5px 0; }
+.output-options[open] .form-grid { margin-top: 8px; }

@@ -913,6 +913,7 @@ async function checkFallback(cdp, file, shots, timeout) {
     for await (const chunk of request) raw += chunk;
     const body = JSON.parse(raw);
     if (request.url !== "/v1/responses" || body.model !== "second-model") return response.writeHead(400).end();
+    if (body.max_output_tokens !== 8192 || body.reasoning?.effort !== "low") return response.writeHead(400).end();
     if (!body.input.startsWith("{")) return response.end(JSON.stringify({output_text:"试译成功"}));
     const {items} = JSON.parse(body.input);
     incoming.push(items.map(row => row.text));
@@ -929,7 +930,7 @@ async function checkFallback(cdp, file, shots, timeout) {
     await click("#nav-dictionary");
     await cdp.evaluate('loadDictionary().then(() => true)');
     await click("#dict-filter-pending-2");
-    await wait('!$("pending-tools").hidden && $("pending-reason").options.length === 6 && ui.pending === 6', "untranslated reasons");
+    await wait('!$("pending-tools").hidden && $("pending-reason").options.length === 8 && ui.pending === 6', "untranslated reasons");
     await cdp.evaluate('$("pending-reason").value="filtered"; $("pending-reason").dispatchEvent(new Event("change"))');
     await wait('dictRows.length === 2 && $("retry-run").textContent.includes("2")', "filtered scope");
     await cdp.evaluate('$("dict-search").value="保留テスト1"; $("dict-search").dispatchEvent(new Event("input"))');
@@ -947,6 +948,8 @@ async function checkFallback(cdp, file, shots, timeout) {
     await cdp.evaluate('$("fallback-url").value=' + JSON.stringify(url) + '; $("fallback-url").dispatchEvent(new Event("input")); $("fallback-key").value=' + JSON.stringify(credential) + '; $("fallback-format").value="responses"');
     await click("#fallback-list");
     await wait('$("fallback-models").options[0]?.value === "second-model"', "fallback models");
+    await click("#fallback-options summary");
+    await cdp.evaluate('$("fallback-max-tokens").value="8192"; $("fallback-reasoning").value="low"; $("fallback-reasoning").dispatchEvent(new Event("change"))');
     await cdp.evaluate('$("fallback-model").value="second-model"; $("fallback-model").dispatchEvent(new Event("input"))');
     await click("#fallback-test");
     await wait('$("fallback-state").textContent.includes("已连接")', "fallback connection");
@@ -1016,7 +1019,9 @@ async function checkPlayer(cdp, root, shots, timeout) {
     if (req.headers.authorization !== "Bearer local") wrongKey = true;
     let body = "";
     for await (const chunk of req) body += chunk;
-    const prompt = JSON.parse(body).messages.at(-1).content;
+    const params = JSON.parse(body);
+    const prompt = params.messages.at(-1).content;
+    if (params.max_tokens !== 6144 || params.reasoning_effort !== "medium") return res.writeHead(400).end();
     if (exhausted) {
       res.writeHead(402);
       res.end(JSON.stringify({ error:{ message:"Insufficient Balance" } }));
@@ -1025,14 +1030,16 @@ async function checkPlayer(cdp, root, shots, timeout) {
     let content = "今天天气真好。";
     if (prompt.startsWith("{")) {
       calls++;
-      const system = JSON.parse(body).messages[0].content;
+      const system = params.messages[0].content;
       if (system.includes(guidance) && system.includes("Output shape:") && system.includes("%1") &&
           !system.includes("NSFW")) guidedBatches++;
       const { items } = JSON.parse(prompt);
       if (items.every(item => recoveryFixture.has(item.text))) {
         recoverySizes.push(items.length);
         const content = JSON.stringify({translations:items.map(({i,text}) => ({i,t:recoveryFixture.get(text)}))});
-        res.end(JSON.stringify({choices:[{finish_reason:items.length > 1 ? "length" : "stop", message:{content}}]}));
+        if (items.length > 1) return res.writeHead(502).end(JSON.stringify({error:{message:
+          "WorkBuddy: empty reply, cut at its length, the whole output spent on reasoning"}}));
+        res.end(JSON.stringify({choices:[{finish_reason:"stop", message:{content}}]}));
         return;
       }
       if (filterNext) {
@@ -1075,6 +1082,10 @@ async function checkPlayer(cdp, root, shots, timeout) {
     await click('#setup-choice button[value=local]');
     await wait('document.body.dataset.page === "settings" && $("config-base-url").value === "http://127.0.0.1:11434/v1"', "local preset applied");
     await cdp.evaluate('$("config-base-url").value = "http://127.0.0.1:' + server.address().port + '/v1"; $("config-model").value = "acceptance"');
+    await click("#config-options summary");
+    await cdp.evaluate('$("config-max-tokens").value="6144"; $("config-reasoning").value="medium"; $("config-reasoning").dispatchEvent(new Event("change"))');
+    await cdp.evaluate('$("config-options").scrollIntoView({block:"center"})');
+    await capturePage("output-options");
     await click("#config-test");
     await wait('$("probe-feedback").textContent.includes("余额不足")', "insufficient balance on service test");
     exhausted = false;
@@ -1228,7 +1239,7 @@ async function checkPlayer(cdp, root, shots, timeout) {
     await wait('$("player-confirm").open && $("confirm-info").textContent.includes("追加")', "retry cost details");
     await click("#confirm-yes");
     await wait('!playerView.busy() && !ui.pending && !$("terms-undo").hidden && $("terms-undo").textContent.includes("自动校正")', "automatic correction ready");
-    if (recoverySizes.join(",") !== "2,1,1") throw new Error("unexpected truncation recovery requests");
+    if (recoverySizes.join(",") !== "2,1,1") throw new Error("unexpected budget recovery requests");
     const corrected = JSON.parse(fs.readFileSync(file, "utf8")).entries;
     if (corrected["遊びを始める"].text !== "开始游戏" || corrected["まちに戻る"].text !== "返回城镇") throw new Error("automatic correction missing");
     await click("#nav-settings");

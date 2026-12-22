@@ -11,7 +11,8 @@ import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
+import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 
 import { GUI_COMMANDS, launchInvocation, runGuiCommand } from "../gui/handlers.js";
@@ -144,6 +145,76 @@ test("fallback sends only selected pending text and refuses changed profiles or 
     assert.equal(entries[k].text, "补译");
     assert.equal(entries[k].error, undefined);
   }
+});
+
+test("CLI recovery is opt-in and request options override saved budget and effort", async t => {
+  const game = tempDictGame(2);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(),"yakusha-cli-budget-"));
+  const env = {...cleanEnv(),YAKUSHA_CONFIG_DIR:dir};
+  const run = async (...args) => JSON.parse((await promisify(execFile)(process.execPath,[BIN,...args,"--json"],{env})).stdout);
+  const calls = [];
+  const server = http.createServer(async (req,res) => {
+    let raw = "";
+    for await (const part of req) raw += part;
+    const body = JSON.parse(raw);
+    const {items} = JSON.parse(body.input);
+    calls.push([items.length,body.max_output_tokens,body.reasoning.effort]);
+    if (items.length > 1) return res.end(JSON.stringify({status:"incomplete",incomplete_details:{reason:"max_output_tokens"},
+      usage:{output_tokens:body.max_output_tokens,output_tokens_details:{reasoning_tokens:body.max_output_tokens}}}));
+    res.end(JSON.stringify({output_text:JSON.stringify({translations:[{i:0,t:"补译"}]})}));
+  });
+  await new Promise(resolve => server.listen(0,"127.0.0.1",resolve));
+  t.after(() => server.close());
+  await run("config","set","maxTokens","6144");
+  await run("config","set","reasoningEffort","medium");
+  const args = ["translate",game,"--provider","compatible","--model","demo","--api-format","responses",
+    "--base-url","http://127.0.0.1:"+server.address().port+"/v1","--api-key","test"];
+  const paused = await run(...args);
+  assert.equal(paused.reasoningBudget,2);
+  assert.deepEqual(calls,[[2,6144,"medium"]]);
+  const recovered = await run(...args,"--max-tokens","8192","--reasoning-effort","low","--recover-truncated");
+  assert.deepEqual(calls.slice(1),[[2,8192,"low"],[1,8192,"low"],[1,8192,"low"]]);
+  assert.deepEqual([recovered.budgetHits,recovered.reasoningBudget,recovered.recovered,recovered.progress.pending],[1,0,2,0]);
+});
+
+test("reasoning-only 502 splits unfinished rows, preserves filter/transport distinctions and bounds costs", async t => {
+  const game = tempDictGame(5);
+  const file = path.join(game, "yakusha", "dictionary.json");
+  const requests = [];
+  const server = http.createServer(async (req,res) => {
+    let raw = "";
+    for await (const piece of req) raw += piece;
+    const body = JSON.parse(raw);
+    const {items} = JSON.parse(body.messages.at(-1).content);
+    requests.push([items.length,body.max_tokens,body.reasoning_effort]);
+    const key = items[0].text;
+    if (items.length > 1 || key === "key000") {
+      return res.writeHead(502).end(JSON.stringify({error:{message:
+        "WorkBuddy: an empty reply, cut at its length, the whole output spent on reasoning (sensitive)"}}));
+    }
+    if (key === "key001") return res.writeHead(502).end("generic gateway error");
+    if (key === "key002") return res.end(JSON.stringify({choices:[{finish_reason:"content_filter"}]}));
+    if (key === "key003") return req.socket.destroy();
+    res.end(JSON.stringify({choices:[{message:{content:JSON.stringify({translations:[{i:0,t:"已翻译"}]})}}]}));
+  });
+  await new Promise(resolve => server.listen(0,"127.0.0.1",resolve));
+  t.after(() => server.close());
+  const retryKeys = ["key004","key003","key002","key001","key000"];
+  const result = await runGuiCommand("translate",[game],{flags:{
+    provider:"compatible",model:"demo","base-url":"http://127.0.0.1:"+server.address().port+"/v1",
+    "api-key":"test","max-tokens":8192,"reasoning-effort":"low",retryKeys,
+  }});
+  assert.deepEqual(requests.map(x=>x[0]),[5,3,2,2,1,1,1,1,1]);
+  assert.ok(requests.every(([,limit,effort])=>limit===8192 && effort==="low"));
+  assert.deepEqual([result.budgetHits,result.reasoningBudget,result.filtered,result.failedBatches,result.networkFailed],[5,1,1,2,1]);
+  assert.deepEqual([result.recoveryRequests,result.recovered,result.translated],[8,1,1]);
+  assert.deepEqual(result.retryRequestIndices,[1,3]);
+  assert.equal(result.formatRejected,undefined);
+  const saved = fs.readFileSync(file,"utf8");
+  assert.doesNotMatch(saved+JSON.stringify(result),/sensitive|gateway error/);
+  const entries = JSON.parse(saved).entries;
+  assert.deepEqual(Object.values(entries).map(e=>e.error),["E_REASONING_BUDGET","E_REQUEST_FAILED","E_CONTENT_FILTER","E_NETWORK",undefined]);
+  assert.equal(entries.key004.text,"已翻译");
 });
 
 test("GUI counts mixed failures separately, preserves old translations and respects target language", async t => {

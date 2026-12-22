@@ -370,6 +370,24 @@
                     <div class="model-list" id="config-model-list" hidden></div>
                   </div>
                 </div>
+                <details class="output-options" id="config-options">
+                  <summary data-i18n="service.outputOptions">Output and reasoning</summary>
+                  <div class="form-grid">
+                    <label class="form-field"><span data-i18n="service.maxTokens"></span>
+                      <input id="config-max-tokens" type="number" min="1" step="1" placeholder="4096">
+                    </label>
+                    <label class="form-field"><span data-i18n="service.reasoning"></span>
+                      <select id="config-reasoning">
+                        <option value="default" data-i18n="service.effort.default"></option>
+                        <option value="none" data-i18n="service.effort.none"></option>
+                        <option value="low" data-i18n="service.effort.low"></option>
+                        <option value="medium" data-i18n="service.effort.medium"></option>
+                        <option value="high" data-i18n="service.effort.high"></option>
+                      </select>
+                    </label>
+                  </div>
+                  <p class="small" data-i18n="service.outputHint"></p>
+                </details>
                 <div class="form-actions"><button class="btn primary" id="config-save" type="button"><span data-i18n="service.save">Save service</span></button><button class="btn" id="config-test" type="button"><span data-i18n="settings.test">Test connection</span></button><button class="btn ghost" id="config-clear" type="button"><span data-i18n="service.clear">Clear service</span></button></div>
                 <p id="probe-feedback" role="status" hidden></p>
                 <p class="state-line" id="config-state"></p><button class="btn" id="setup-back" type="button" hidden data-i18n="player.back"></button>
@@ -411,6 +429,24 @@
                     <datalist id="fallback-models"></datalist>
                   </label>
                 </div>
+                <details class="output-options" id="fallback-options">
+                  <summary data-i18n="service.outputOptions">Output and reasoning</summary>
+                  <div class="form-grid">
+                    <label class="form-field"><span data-i18n="service.maxTokens"></span>
+                      <input id="fallback-max-tokens" type="number" min="1" step="1" placeholder="4096">
+                    </label>
+                    <label class="form-field"><span data-i18n="service.reasoning"></span>
+                      <select id="fallback-reasoning">
+                        <option value="default" data-i18n="service.effort.default"></option>
+                        <option value="none" data-i18n="service.effort.none"></option>
+                        <option value="low" data-i18n="service.effort.low"></option>
+                        <option value="medium" data-i18n="service.effort.medium"></option>
+                        <option value="high" data-i18n="service.effort.high"></option>
+                      </select>
+                    </label>
+                  </div>
+                  <p class="small" data-i18n="service.outputHint"></p>
+                </details>
                 <p class="small" data-i18n="retry.keyHint"></p>
                 <div class="form-actions">
                   <button class="btn primary" id="fallback-save" type="button" data-i18n="retry.save"></button>

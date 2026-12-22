@@ -41,6 +41,7 @@ import {
   loadConfig,
   requireUsableConfig,
   resolveEffective,
+  validateConfigValue,
   setConfigValue,
   unsetConfigValue,
 } from "./config.js";
@@ -832,6 +833,10 @@ async function commandTranslate(dir, flags, sink, onProgress, opts = {}) {
   requirePositiveIntFlag(flags, "concurrency", "parallel requests");
   requirePositiveIntFlag(flags, "timeout", "milliseconds");
   requirePositiveIntFlag(flags, "max-tokens", "tokens");
+  if (flags["reasoning-effort"] !== undefined) {
+    const checked = validateConfigValue("reasoningEffort", flags["reasoning-effort"]);
+    if (!checked.ok) throw new CliError("E_USAGE", checked.message);
+  }
   const { project, adapter } = requireProject(dir);
   const { file, data } = requireDictionary(project);
 
@@ -864,6 +869,8 @@ async function commandTranslate(dir, flags, sink, onProgress, opts = {}) {
         model: { value: null, source: "none" },
         baseUrl: { value: null, source: "none" },
         apiFormat: { value: "chat-completions", source: "default" },
+        maxTokens: { value:"4096", source:"default" },
+        reasoningEffort: { value:"default", source:"default" },
         apiKey: { set: false, source: null },
         ocrProvider: { value: "local", source: "default" },
         ocrUrl: { value: null, source: "default" },
@@ -872,8 +879,8 @@ async function commandTranslate(dir, flags, sink, onProgress, opts = {}) {
         ocrPsm: { value: "6", source: "default" },
         tessdataDir: { value: null, source: "default" },
       };
+  const saved = flags.useFallback ? JSON.parse(effective.fallbackService?.value || "null") : null;
   if (flags.useFallback) {
-    const saved = JSON.parse(effective.fallbackService?.value || "null");
     if (!saved || flags.provider !== "compatible" || saved.baseUrl !== flags["base-url"] ||
         saved.model !== flags.model || saved.apiFormat !== flags["api-format"] ||
         typeof flags["api-key"] !== "string" || !flags["api-key"].trim()) {
@@ -919,7 +926,9 @@ async function commandTranslate(dir, flags, sink, onProgress, opts = {}) {
           apiKey: typeof flags["api-key"] === "string" ? flags["api-key"] : undefined,
           temperature: numberFlag(flags, "temperature", undefined),
           timeoutMs: numberFlag(flags, "timeout", undefined),
-          maxTokens: numberFlag(flags, "max-tokens", undefined),
+          maxTokens: saved ? (saved.maxTokens ? Number(saved.maxTokens) : undefined)
+            : numberFlag(flags, "max-tokens", Number(effective.maxTokens.value)),
+          reasoningEffort: saved ? saved.reasoningEffort : flags["reasoning-effort"] ?? effective.reasoningEffort.value,
         });
   } catch (error) {
     // Missing configuration stays E_CONFIG so the user is told to configure the
@@ -947,10 +956,11 @@ async function commandTranslate(dir, flags, sink, onProgress, opts = {}) {
   // mark has to start at 0 — not at the entries the dictionary already had.
   let lastSaved = 0;
   const flush = () => dict.saveDictionary(file, data);
+  const recoverTruncated = flags.recoverTruncated === true || flags["recover-truncated"] === true;
   const result = await translateDictionary(data, {
     selectedKeys,
     prioritizeTerms: flags.prioritizeTerms === true,
-    recoverTruncated: flags.recoverTruncated === true,
+    recoverTruncated,
     skipFiltered: flags.skipFiltered === true,
     provider,
     profile: adapter.profile,
@@ -992,7 +1002,7 @@ async function commandTranslate(dir, flags, sink, onProgress, opts = {}) {
   });
 
   let ocr = { mode: translationMode, scanned: 0, recognized: 0, failed: 0, records: [] };
-  if (translationMode === "ocr" && !dryRun && !glossaryOnly) {
+  if (translationMode === "ocr" && !dryRun && !glossaryOnly && !result.stopReason && !result.cancelled) {
     if (project.engine !== "krkr") {
       sink.warn("warning: OCR mode is currently available for Kirikiri only; text translation was kept");
     } else {
@@ -1043,6 +1053,7 @@ async function commandTranslate(dir, flags, sink, onProgress, opts = {}) {
         for (const source of imageSources.keys()) imageDict.entries[source] = { text: "", contexts: [] };
         const imageResult = await translateDictionary(imageDict, {
           provider,
+          recoverTruncated,
           profile: adapter.profile,
           sourceLanguage: sourceLangFlag(flags),
           targetLang: typeof flags["target-lang"] === "string" ? flags["target-lang"] : undefined,
@@ -1060,6 +1071,12 @@ async function commandTranslate(dir, flags, sink, onProgress, opts = {}) {
         }
         ocr.translated = imageResult.translated;
         ocr.translationRejected = imageResult.rejected.length;
+        if (imageResult.stopReason) result.stopReason = imageResult.stopReason;
+        if (imageResult.cancelled) result.cancelled = true;
+        if (imageResult.budgetHits) {
+          ocr.budgetHits = imageResult.budgetHits;
+          ocr.reasoningBudget = imageResult.reasoningBudget;
+        }
       }
       fs.mkdirSync(path.dirname(resultsFile), { recursive: true });
       fs.writeFileSync(resultsFile, JSON.stringify(ocr.records, null, 2) + "\n", "utf8");
@@ -1106,7 +1123,10 @@ async function commandTranslate(dir, flags, sink, onProgress, opts = {}) {
   }
   if (result.truncated) sink.warn("Output limit reached. " + result.truncated + " entries remain untranslated.");
   const filtered = result.rejected.filter(item => item.reason === "E_CONTENT_FILTER").length;
-  const formatRejected = result.rejected.length - result.failed - filtered - result.truncated;
+  const formatRejected = result.rejected.length - result.failed - filtered - result.truncated - result.reasoningBudget;
+  if (result.budgetHits) sink.warn("Reasoning exhausted the output budget on " + result.budgetHits +
+    " requests. Still pending: " + result.reasoningBudget + ". Increase --max-tokens or lower --reasoning-effort.");
+  if (result.networkFailed) sink.warn("Connection or timeout failures: " + result.networkFailed + " entries.");
   // A previous content filter must remain sticky for home-screen resume.
   // Identify transport failures for this selection by index, never by raw text
   // or provider messages (the result envelope is written to the desktop log).
@@ -1145,6 +1165,8 @@ async function commandTranslate(dir, flags, sink, onProgress, opts = {}) {
       translationMode,
       ocr,
       failedBatches: result.failed,
+      ...(result.budgetHits ? {budgetHits:result.budgetHits, reasoningBudget:result.reasoningBudget} : {}),
+      ...(result.networkFailed ? {networkFailed:result.networkFailed} : {}),
       ...(retryRequestIndices ? {retryRequestIndices} : {}),
       ...(formatRejected > 0 ? {formatRejected} : {}),
       ...(result.recoveryRequests || result.truncated ? {
@@ -1625,6 +1647,8 @@ async function commandConfig(args, sink) {
     sink.out("model   : " + configEntryText(resolved.model));
     sink.out("baseUrl : " + configEntryText(resolved.baseUrl));
     sink.out("apiFormat: " + configEntryText(resolved.apiFormat));
+    sink.out("maxTokens: " + configEntryText(resolved.maxTokens));
+    sink.out("reasoningEffort: " + configEntryText(resolved.reasoningEffort));
     sink.out("translationMode: " + configEntryText(resolved.translationMode));
     sink.out("translationPrompt: " + resolved.translationPrompt.source);
     sink.out("fallbackService: " + configEntryText(resolved.fallbackService));
@@ -1646,6 +1670,8 @@ async function commandConfig(args, sink) {
           model: resolved.model,
           baseUrl: resolved.baseUrl,
           apiFormat: resolved.apiFormat,
+          maxTokens: resolved.maxTokens,
+          reasoningEffort: resolved.reasoningEffort,
           translationMode: resolved.translationMode,
           translationPrompt: { ...resolved.translationPrompt, defaultValue:DEFAULT_TRANSLATION_PROMPT },
           fallbackService: resolved.fallbackService,

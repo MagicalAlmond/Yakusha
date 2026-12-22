@@ -43,11 +43,14 @@ import path from "node:path";
  * @property {number} [temperature]
  * @property {number} [timeoutMs]
  * @property {number} [maxTokens]
+ * @property {string} [reasoningEffort]
  * @property {Function} [fetchImpl] injectable fetch for tests and model listing
  */
 
 const DEFAULT_BASE_URL = "https://api.openai.com/v1";
 const API_FORMATS = new Set(["chat-completions", "responses"]);
+export const REASONING_EFFORTS = ["default", "none", "low", "medium", "high"];
+export const DEFAULT_MAX_TOKENS = 4096;
 
 /**
  * @param {string} message
@@ -82,35 +85,66 @@ export function mockProvider(options = {}) {
 
 /**
  * @param {string} baseUrl
- * @param {string} apiKey
  * @param {string} apiFormat
  * @param {string} model
  * @param {string} systemPrompt
  * @param {string} userPrompt
  * @param {number} temperature
  * @param {number} maxTokens
+ * @param {string} effort
  */
-function requestBody(apiFormat, model, systemPrompt, userPrompt, temperature, maxTokens) {
+function requestBody(baseUrl, apiFormat, model, systemPrompt, userPrompt, temperature, maxTokens, effort) {
+  const explicit = effort !== "default";
+  const deepSeek = isDeepSeekEndpoint(baseUrl);
+  const official = /^https:\/\/api\.openai\.com\/v1$/i.test(baseUrl);
+  const sampling = explicit ? {} : {temperature};
   if (apiFormat === "responses") {
     return {
       model,
       instructions: systemPrompt,
       input: userPrompt,
-      temperature,
+      ...sampling,
+      ...(explicit ? {reasoning:{effort}} : {}),
       max_output_tokens: maxTokens,
       text: { format: { type: "json_object" } },
     };
   }
   return {
     model,
-    temperature,
-    max_tokens: maxTokens,
+    ...sampling,
+    ...(official && explicit ? {max_completion_tokens:maxTokens} : {max_tokens:maxTokens}),
+    ...(deepSeek ? {thinking:{type:explicit && effort !== "none" ? "enabled" : "disabled"}} : {}),
+    ...(explicit && !(deepSeek && effort === "none") ? {reasoning_effort:effort} : {}),
     response_format: { type: "json_object" },
     messages: [
       { role: "system", content: systemPrompt },
       { role: "user", content: userPrompt },
     ],
   };
+}
+
+// Never return the server's explanation: it can quote game text or credentials.
+// Only a specific diagnostic or explicit usage evidence warrants extra requests.
+function checkProviderResult(body, status, maxTokens) {
+  const choice = body?.choices?.[0];
+  const reasons = [choice?.finish_reason, body?.incomplete_details?.reason];
+  const code = body?.error?.code;
+  if (reasons.includes("content_filter") || code === "content_filter") {
+    throw providerError("provider filtered this batch", "E_CONTENT_FILTER");
+  }
+  const limit = reasons.includes("length") || reasons.includes("max_output_tokens");
+  const usage = body?.usage;
+  const tokens = usage?.completion_tokens_details?.reasoning_tokens ?? usage?.output_tokens_details?.reasoning_tokens;
+  const output = usage?.completion_tokens ?? usage?.output_tokens;
+  const message = body?.error?.message ?? body?.message ?? body?.error;
+  const gatewayLimit = status === 502 && typeof message === "string" &&
+    /cut at its length, the whole output spent on reasoning/i.test(message);
+  if (gatewayLimit || code === "reasoning_budget_exhausted" ||
+      (Number.isInteger(tokens) && tokens > 0 && tokens === output && (limit || tokens >= maxTokens) &&
+       !extractProviderText(body, choice ? "chat-completions" : "responses")?.trim())) {
+    throw providerError("Reasoning exhausted the output budget. Increase max tokens or lower reasoning effort.", "E_REASONING_BUDGET");
+  }
+  if (limit) throw providerError("provider reached its output limit", "E_TRUNCATED");
 }
 
 /**
@@ -193,7 +227,11 @@ export function openaiProvider(options = {}) {
   }
   const temperature = options.temperature === undefined ? 0.3 : options.temperature;
   const timeoutMs = options.timeoutMs || 120000;
-  const maxTokens = options.maxTokens || 4096;
+  const maxTokens = options.maxTokens ?? DEFAULT_MAX_TOKENS;
+  const effort = options.reasoningEffort ?? "default";
+  if (!Number.isSafeInteger(maxTokens) || maxTokens < 1 || !REASONING_EFFORTS.includes(effort)) {
+    throw providerError("Invalid output limit or reasoning effort", "E_CONFIG");
+  }
   const fetchImpl = options.fetchImpl || fetch;
 
   return {
@@ -201,7 +239,9 @@ export function openaiProvider(options = {}) {
     async complete(context) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), timeoutMs);
-      if (context.signal) context.signal.addEventListener("abort", () => controller.abort(), { once: true });
+      const abort = () => controller.abort();
+      if (context.signal?.aborted) abort();
+      else context.signal?.addEventListener("abort", abort, { once: true });
       try {
         const endpoint = apiFormat === "responses" ? "/responses" : "/chat/completions";
         const response = await fetchImpl(baseUrl + endpoint, {
@@ -210,10 +250,7 @@ export function openaiProvider(options = {}) {
             "content-type": "application/json",
             ...(apiKey ? { authorization: "Bearer " + apiKey } : {}),
           },
-          body: JSON.stringify({
-            ...requestBody(apiFormat, model, context.systemPrompt, context.userPrompt, temperature, maxTokens),
-            ...(isDeepSeekEndpoint(baseUrl) ? { thinking: { type:"disabled" } } : {}),
-          }),
+          body: JSON.stringify(requestBody(baseUrl, apiFormat, model, context.systemPrompt, context.userPrompt, temperature, maxTokens, effort)),
           redirect:"error",
           signal: controller.signal,
         });
@@ -222,34 +259,24 @@ export function openaiProvider(options = {}) {
           throw providerError("Insufficient provider balance (HTTP 402)", "E_BALANCE");
         }
         const text = await response.text();
-        if (!response.ok) {
-          // The body can echo the whole request, Authorization header included,
-          // so it must never reach an error message or stderr: the status alone
-          // is what every caller acts on, and YAKUSHA_DEBUG only ever widens
-          // stack traces, never response bodies.
-          throw providerError("provider returned HTTP " + response.status);
-        }
         let body;
         try {
           body = JSON.parse(text);
         } catch {
-          throw providerError("provider returned invalid JSON");
+          if (response.ok) throw providerError("provider returned invalid JSON");
+          body = {message:text};
         }
-        // Some compatible gateways return HTTP 200 with a refusal in place
-        // of translations. Never parse that content as the requested JSON.
-        if (body?.choices?.[0]?.finish_reason === "content_filter" ||
-            body?.incomplete_details?.reason === "content_filter") {
-          throw providerError("provider filtered this batch", "E_CONTENT_FILTER");
-        }
-        if (body?.choices?.[0]?.finish_reason === "length" ||
-            body?.incomplete_details?.reason === "max_output_tokens") {
-          throw providerError("provider reached its output limit", "E_TRUNCATED");
-        }
+        checkProviderResult(body, response.status, maxTokens);
+        if (!response.ok) throw providerError("provider returned HTTP " + response.status);
         const content = extractProviderText(body, apiFormat);
         if (content === null) throw providerError("provider returned no message content");
         return content;
+      } catch (error) {
+        if (context.signal?.aborted || ["E_PROVIDER","E_REASONING_BUDGET","E_TRUNCATED","E_CONTENT_FILTER","E_BALANCE"].includes(error?.code)) throw error;
+        throw providerError(controller.signal.aborted ? "provider request timed out" : "provider connection failed", "E_NETWORK");
       } finally {
         clearTimeout(timer);
+        context.signal?.removeEventListener("abort", abort);
       }
     },
   };

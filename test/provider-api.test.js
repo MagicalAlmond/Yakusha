@@ -86,6 +86,54 @@ test("provider: an unknown api format is E_CONFIG before any request", () => {
   );
 });
 
+test("output budget and optional reasoning map to each service without conflicting defaults", async () => {
+  for (const [baseUrl,apiFormat,effort,limitKey,thinking] of [
+    ["https://api.openai.com/v1","chat-completions","medium","max_completion_tokens"],
+    ["https://api.deepseek.com","chat-completions","low","max_tokens","enabled"],
+    ["https://api.deepseek.com","chat-completions","none","max_tokens","disabled"],
+    ["http://localhost:3425/v1","chat-completions","high","max_tokens"],
+    ["http://localhost:3425/v1","responses","low","max_output_tokens"],
+  ]) {
+    let sent;
+    const provider = createProvider("compatible",{baseUrl,apiFormat,apiKey:"test",model:"demo",
+      maxTokens:8192, reasoningEffort:effort, fetchImpl:async (_,init) => {
+        sent = JSON.parse(init.body);
+        return reply({choices:[{message:{content:"ok"}}],output_text:"ok"});
+      }});
+    await provider.complete({systemPrompt:"s",userPrompt:"u"});
+    assert.equal(sent[limitKey],8192);
+    assert.equal(Object.keys(sent).filter(k=>k.startsWith("max_")).length,1);
+    assert.equal(sent.temperature,undefined);
+    assert.equal(sent.thinking?.type,thinking);
+    assert.equal(sent.reasoning_effort,apiFormat==="responses" || thinking==="disabled" ? undefined : effort);
+    assert.equal(sent.reasoning?.effort,apiFormat==="responses" ? effort : undefined);
+  }
+});
+
+test("budget diagnostics require evidence and never echo provider content", async () => {
+  const gateway = "WorkBuddy: empty reply, cut at its length, the whole output spent on reasoning";
+  for (const [status,body,expected] of [
+    [502,{error:{message:gateway}},"E_REASONING_BUDGET"],
+    [502,{error:{message:"empty reply"}},"E_PROVIDER"],
+    [502,{error:{message:"max_tokens not supported"}},"E_PROVIDER"],
+    [402,{error:{message:gateway}},"E_BALANCE"],
+    [400,{error:{code:"content_filter"}},"E_CONTENT_FILTER"],
+    [200,{choices:[{finish_reason:"length"}], usage:{completion_tokens:123,completion_tokens_details:{reasoning_tokens:123}}},"E_REASONING_BUDGET"],
+    [200,{choices:[{finish_reason:"length"}], usage:{completion_tokens:123,completion_tokens_details:{reasoning_tokens:120}}},"E_TRUNCATED"],
+    [200,{incomplete_details:{reason:"max_output_tokens"}, usage:{output_tokens:4096,output_tokens_details:{reasoning_tokens:4096}}},"E_REASONING_BUDGET"],
+    [200,{incomplete_details:{reason:"content_filter"}, usage:{output_tokens:4096,output_tokens_details:{reasoning_tokens:4096}}},"E_CONTENT_FILTER"],
+  ]) {
+    const provider = createProvider("openai",{apiKey:"test",model:"demo",
+      fetchImpl:async () => reply({...body,private:"sensitive"},{status,ok:status===200})});
+    await assert.rejects(provider.complete({systemPrompt:"s",userPrompt:"u"}),
+      error => error.code === expected && !/sensitive|WorkBuddy/.test(error.message));
+  }
+  const offline = createProvider("openai",{apiKey:"test",model:"demo",
+    fetchImpl:async () => {throw new TypeError("sensitive network details");}});
+  await assert.rejects(offline.complete({systemPrompt:"s",userPrompt:"u"}),
+    error => error.code === "E_NETWORK" && !error.message.includes("sensitive"));
+});
+
 test("provider: listModels sorts and de-duplicates ids", async () => {
   let request;
   const models = await listModels({

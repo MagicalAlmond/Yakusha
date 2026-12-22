@@ -64,7 +64,7 @@ window.playerView = (() => {
   }
   function setService(envelope, reset = true, savedPreset) {
     const values = envelope.values || {};
-    service = Object.fromEntries(["provider", "baseUrl", "model", "apiFormat"].map(k => [k, configEntry(values[k])]));
+    service = Object.fromEntries(["provider", "baseUrl", "model", "apiFormat", "maxTokens", "reasoningEffort"].map(k => [k, configEntry(values[k])]));
     if (savedPreset === "magpie" && service.provider === "compatible") write("yakusha.magpieEndpoint", service.baseUrl);
     if (reset) servicePreset = presetFor(service);
     serviceTip(reset);
@@ -608,8 +608,10 @@ window.playerView = (() => {
             note = [
               ui.filtered && label("contentFiltered", {count:ui.filtered, pending:ui.pending}),
               result.truncated && label("truncated", {count:result.truncated}),
+              result.reasoningBudget && label("budget", {hits:result.budgetHits, count:result.reasoningBudget}),
+              result.networkFailed && label("network", {count:result.networkFailed}),
               result.formatRejected && label("formatRejected", {count:result.formatRejected}),
-              result.failedBatches && label("requestFailed", {count:result.failedBatches}),
+              result.failedBatches > (result.networkFailed || 0) && label("requestFailed", {count:result.failedBatches - (result.networkFailed || 0)}),
             ].filter(Boolean).join(" ") || label("failedCount", {count:result.rejected || ui.pending});
           }
           if (result.stopReason === "E_BALANCE") note = label("balanceSaved");
@@ -663,7 +665,7 @@ window.playerView = (() => {
         ...service, useStoredKey:$("key-use").checked, engine:ui.engine, lang:sourceLang(), entry:{key:source, root},
       });
       if (source !== dictSelectedKey || currentDir !== root || draft !== $("dict-text").value) return;
-      if (!reply.ok) throw new Error(reply.error?.code === "E_BALANCE" ? label("balance") : reply.error?.message || label("failed"));
+      if (!reply.ok) throw new Error(providerFailure(reply.error));
       $("dict-text").value = reply.reply;
       $("dict-text").focus();
     } catch (error) {

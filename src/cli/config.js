@@ -15,7 +15,7 @@ import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 
-import { deepSeekKey, isDeepSeekEndpoint } from "../pipeline/provider.js";
+import { deepSeekKey, isDeepSeekEndpoint, DEFAULT_MAX_TOKENS, REASONING_EFFORTS } from "../pipeline/provider.js";
 import { CliError } from "./envelope.js";
 
 /** The endpoint used when provider is openai and no base URL is configured. */
@@ -35,7 +35,7 @@ export const API_FORMATS = ["chat-completions", "responses"];
 
 /** Keys a user may read or write with the config command. */
 export const CONFIG_KEYS = [
-  "provider", "model", "baseUrl", "apiFormat", "fallbackService",
+  "provider", "model", "baseUrl", "apiFormat", "fallbackService", "maxTokens", "reasoningEffort",
   "translationMode", "translationPrompt", "ocrProvider", "ocrUrl", "ocrPath", "ocrLanguage", "ocrPsm", "tessdataDir",
 ];
 
@@ -90,16 +90,27 @@ export function configFilePath(env = process.env) {
  * @returns {Validation}
  */
 export function validateConfigValue(key, value) {
+  if (key === "maxTokens") {
+    if (!["string","number"].includes(typeof value) || !/^[1-9]\d*$/.test(String(value)) || !Number.isSafeInteger(Number(value))) {
+      return {ok:false, message:"maxTokens must be a positive integer"};
+    }
+    return {ok:true, value:String(value)};
+  }
+  if (key === "reasoningEffort") {
+    return REASONING_EFFORTS.includes(value) ? {ok:true,value} :
+      {ok:false, message:"reasoningEffort must be " + REASONING_EFFORTS.join(", ")};
+  }
   if (key === "fallbackService") {
     // Save one atomic profile. Credentials belong to the current session only.
     let profile;
     try { profile = JSON.parse(value); } catch { /* invalid profile */ }
-    const fields = ["baseUrl", "model", "apiFormat"];
+    const fields = ["baseUrl", "model", "apiFormat", "maxTokens", "reasoningEffort"];
     if (!profile || typeof profile !== "object" || Object.keys(profile).some(k => !fields.includes(k))) {
-      return {ok:false, message:"fallbackService expects only baseUrl, model and apiFormat"};
+      return {ok:false, message:"fallbackService accepts only " + fields.join(", ")};
     }
     const normalized = {};
     for (const field of fields) {
+      if (["maxTokens","reasoningEffort"].includes(field) && !Object.hasOwn(profile,field)) continue;
       const result = validateConfigValue(field, profile[field]);
       if (!result.ok) return result;
       normalized[field] = result.value;
@@ -401,6 +412,8 @@ export function resolveEffective(loaded, options = {}) {
   };
   return {
     provider, model, baseUrl, apiFormat, apiKey,
+    maxTokens: fileValue("maxTokens", String(DEFAULT_MAX_TOKENS)),
+    reasoningEffort: fileValue("reasoningEffort", "default"),
     translationMode: fileValue("translationMode", "simple"),
     translationPrompt: fileValue("translationPrompt", DEFAULT_TRANSLATION_PROMPT),
     fallbackService: fileValue("fallbackService", null),

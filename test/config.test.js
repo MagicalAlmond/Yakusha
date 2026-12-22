@@ -131,7 +131,27 @@ test("config: set writes a schema first LF file with no key", () => {
   assert.equal(JSON.parse(text).provider, "openai");
 });
 
-test("fallback config persists only a validated endpoint, model and API format independently", () => {
+test("service budgets persist independently, with safe defaults and strict validation", () => {
+  const {dir} = configDir();
+  const config = (...args) => run(["config", ...args, "--json"], {env:{YAKUSHA_CONFIG_DIR:dir}});
+  const defaults = json(config("list")).values;
+  assert.equal(defaults.maxTokens.value,"4096");
+  assert.equal(defaults.reasoningEffort.value,"default");
+  for (const value of ["-1","0","1.1","1e4","9007199254740992"]) {
+    assert.notEqual(config("set","maxTokens",value).code,0);
+  }
+  assert.notEqual(config("set","reasoningEffort","experimental").code,0);
+  assert.equal(config("set","maxTokens","8192").code,0);
+  assert.equal(config("set","reasoningEffort","low").code,0);
+  const profile = {baseUrl:"https://backup.example/v1",model:"alt",apiFormat:"responses",maxTokens:"6144",reasoningEffort:"none"};
+  assert.equal(config("set","fallbackService",JSON.stringify(profile)).code,0);
+  const {values} = json(config("list"));
+  assert.equal(values.maxTokens.value,"8192");
+  assert.equal(values.reasoningEffort.value,"low");
+  assert.deepEqual(JSON.parse(values.fallbackService.value),profile);
+});
+
+test("older fallback config persists independently without new settings", () => {
   const {dir, file} = configDir();
   const config = (...args) => run(["config", ...args, "--json"], {env:{YAKUSHA_CONFIG_DIR:dir}});
   const key = "fallbackService";
@@ -139,7 +159,7 @@ test("fallback config persists only a validated endpoint, model and API format i
   assert.equal(config("set","model","main-model").code, 0);
   assert.equal(config("set",key,JSON.stringify({...profile, baseUrl:profile.baseUrl + "/"})).code, 0);
   for (const bad of [{apiKey:"should-never-persist"}, {baseUrl:"https://example.org/?token=value"},
-    {baseUrl:"https://name@example.org"}, {apiFormat:"unknown"}, {model:""}]) {
+    {baseUrl:"https://name@example.org"}, {apiFormat:"unknown"}, {model:""}, {maxTokens:0}, {reasoningEffort:"bad"}]) {
     assert.notEqual(config("set",key,JSON.stringify({...profile,...bad})).code, 0);
   }
   assert.deepEqual(JSON.parse(json(config("get",key)).value), profile);

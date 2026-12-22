@@ -4,7 +4,8 @@ window.retryView = (() => {
   const label = (key, params) => t("retry." + key, params);
   const url = $("fallback-url"), model = $("fallback-model"), format = $("fallback-format");
   const key = $("fallback-key"), reason = $("pending-reason"), service = $("retry-service");
-  const form = () => ({baseUrl:url.value.trim().replace(/\/+$/, ""), model:model.value.trim(), apiFormat:format.value});
+  const form = () => ({baseUrl:url.value.trim().replace(/\/+$/, ""), model:model.value.trim(), apiFormat:format.value, ...outputOptions("fallback")});
+  const inputs = [url, model, format, key, $("fallback-magpie"), $("fallback-max-tokens"), $("fallback-reasoning")];
   const local = address => {
     try { return ["127.0.0.1","localhost","[::1]"].includes(new URL(address).hostname); }
     catch { return false; }
@@ -30,7 +31,9 @@ window.retryView = (() => {
     if (dirty || saving) return;
     const saved = entry?.value ? JSON.parse(entry.value) : null;
     if (url.value !== (saved?.baseUrl || "")) key.value = "";
-    profile = saved;
+    profile = saved && {...saved, maxTokens:saved.maxTokens || "4096", reasoningEffort:saved.reasoningEffort || "default"};
+    setValue("fallback-max-tokens", saved?.maxTokens || "");
+    setValue("fallback-reasoning", saved?.reasoningEffort || "default");
     url.value = profile?.baseUrl || "";
     model.value = profile?.model || "";
     format.value = profile?.apiFormat || "chat-completions";
@@ -66,7 +69,7 @@ window.retryView = (() => {
     }
     const selected = reason.value;
     reason.replaceChildren();
-    const types = ["", "untouched","filtered","truncated","request","invalid"];
+    const types = ["", "untouched","filtered","budget","truncated","network","request","invalid"];
     // Keep an emptied result selected so a second click cannot send every row.
     if (lastRetry?.requestKeys.size || selected === "lastRequest") types.push("lastRequest");
     for (const type of types) {
@@ -93,6 +96,7 @@ window.retryView = (() => {
   }
   url.oninput = () => edit(true);
   model.oninput = format.onchange = () => edit(false);
+  $("fallback-max-tokens").oninput = $("fallback-reasoning").onchange = () => edit(false);
   key.oninput = () => { revision++; status(""); refresh(); };
   $("fallback-magpie").onclick = () => {
     url.value = "http://127.0.0.1:3425/v1";
@@ -103,11 +107,12 @@ window.retryView = (() => {
   };
   async function persist(clear) {
     if (saving) return;
+    if (!clear && !validOutputOptions("fallback")) return;
     const value = form();
     if (!clear && (!value.model || !value.baseUrl)) return status(label("needSave"));
     saving = true;
     revision++;
-    for (const input of [url, model, format, key, $("fallback-magpie")]) input.disabled = true;
+    for (const input of inputs) input.disabled = true;
     refresh();
     try {
       const args = clear ? ["unset","fallbackService"] : ["set","fallbackService",JSON.stringify(value)];
@@ -121,11 +126,12 @@ window.retryView = (() => {
     } catch (error) { status(brief(error.message)); }
     finally {
       saving = false;
-      for (const input of [url, model, format, key, $("fallback-magpie")]) input.disabled = false;
+      for (const input of inputs) input.disabled = false;
       refresh();
     }
   }
   async function probe(list) {
+    if (!list && !validOutputOptions("fallback")) return;
     const value = form();
     if (!value.baseUrl || !list && !value.model) return status(label("needSave"));
     if (!local(value.baseUrl) && !key.value.trim()) return status(label("needKey"));
@@ -137,7 +143,7 @@ window.retryView = (() => {
     try {
       const result = await (list ? window.yakusha.listModels(request) : window.yakusha.testProvider(request));
       if (seq !== revision) return;
-      if (!result?.ok) return status(brief(result?.error?.message || t("settings.status.failed")));
+      if (!result?.ok) return status(providerFailure(result?.error));
       if (list) {
         const options = $("fallback-models");
         options.replaceChildren();
@@ -181,7 +187,8 @@ window.retryView = (() => {
       if (root === currentDir && Number.isInteger(result?.translated)) {
         lastRetry = {
           batchSize, total:keys.length, done:result.translated, pending:keys.length - result.translated,
-          causes:{filtered:result.filtered, request:result.failedBatches, truncated:result.truncated, invalid:result.formatRejected},
+          causes:{filtered:result.filtered, budget:result.reasoningBudget, network:result.networkFailed,
+            request:result.failedBatches - (result.networkFailed || 0), truncated:result.truncated, invalid:result.formatRejected},
           requestKeys:new Set((result.retryRequestIndices || []).map(i => keys[i])),
           stop:result.stopReason === "E_BALANCE" ? "player.balanceSaved" : result.cancelled ? "player.paused" : "",
         };

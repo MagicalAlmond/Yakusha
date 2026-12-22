@@ -224,7 +224,9 @@
 所有命令都有 `schema` / `command` / `ok` / `outcome` / `error`，下表只列载荷字段。
 “稳定”指 0.10 起冻结；新增字段仍可能出现，脚本应忽略不认识的键。
 
-`translate` 的 `rejected` 按条目计数。兼容字段 `failedBatches` 统计请求失败的条目数。可选的 `filtered`、`truncated` 和 `formatRejected` 分别统计服务过滤、仍被截断、格式或文本校验未通过的条目。模型回复无法解析时只记录 `E_RESPONSE_FORMAT`，明确截断记录 `E_TRUNCATED`。桌面端的 `recoveryRequests` 是补发请求次数，`recovered` 是补回的条目数。可选的 `corrections` 包含本轮离线校正条数 `count` 和候选范围内剩余的 `remainingTerms`、`remainingTraditional`，校正无法完成时返回 `failed: true`。完整性以 `progress.pending` 和 `verify --require-complete` 为准。
+`translate` 的 `rejected` 按条目计数。兼容字段 `failedBatches` 统计请求失败的条目数，其中 `networkFailed` 为网络连接失败或超时的条目数（`E_NETWORK`）。可选的 `filtered`、`truncated`、`reasoningBudget` 和 `formatRejected` 分别统计服务过滤、仍被截断、推理耗尽输出额度、格式或文本校验未通过的条目。模型回复无法解析时只记录 `E_RESPONSE_FORMAT`，明确截断记录 `E_TRUNCATED`，推理耗尽记录 `E_REASONING_BUDGET`。若有历史过滤标记，失败的手动补译不覆盖它。
+
+`budgetHits` 是推理耗尽的请求次数，包含后来已恢复的请求。`recoveryRequests` 是恢复请求次数，`recovered` 是补回的条目数。可选的 `corrections` 包含本轮离线校正条数 `count` 和候选范围内剩余的 `remainingTerms`、`remainingTraditional`，校正无法完成时返回 `failed: true`。完整性以 `progress.pending` 和 `verify --require-complete` 为准。
 
 | 命令 | 默认 outcome | 载荷（稳定字段） | 备注 |
 | --- | --- | --- | --- |

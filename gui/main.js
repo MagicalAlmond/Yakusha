@@ -470,7 +470,8 @@ function registerIpc() {
         model: model || undefined,
         apiFormat,
         apiKey: apiKey || undefined,
-        maxTokens: input.entry ? 2048 : 160,
+        maxTokens: input.maxTokens ? Number(input.maxTokens) : undefined,
+        reasoningEffort: input.reasoningEffort || "default",
         timeoutMs: 20000,
       });
       // A suggestion uses the engine's normal validation in a disposable dictionary.
@@ -494,7 +495,11 @@ function registerIpc() {
           provider:instance, profile:adapter.profile, sourceLanguage:input.lang === "en" ? "en" : "ja",
         });
         if (result.stopReason) return { ok:false, error:{ code:result.stopReason, message:"Insufficient provider balance (HTTP 402)" } };
-        if (!entry.text) throw new Error(result.rejected[0]?.reason || "no suggestion");
+        if (!entry.text) {
+          const reason = result.rejected[0]?.reason;
+          return {ok:false, error:{code:result.networkFailed ? "E_NETWORK" : /^E_[A-Z_]+$/.test(reason) ? reason : "E_PROVIDER",
+            message:reason || "no suggestion"}};
+        }
         return { ok:true, reply:entry.text };
       }
       const userPrompt = provider === "mock"

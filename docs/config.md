@@ -57,7 +57,9 @@ Windows 上无法满足 0600。0.10 的配置里没有秘密，分享游戏目�
 | `model` | 字符串 | 无（必填） | 非空、≤200 字符、不含控制字符 |
 | `baseUrl` | 字符串 | `https://api.openai.com/v1`（仅 `provider=openai`）；`compatible` 必填 | 绝对 `http(s)` URL；不含 userinfo、query、fragment；≤2000 字符；去掉结尾 `/` |
 | `apiFormat` | 字符串 | `chat-completions` | `chat-completions` / `responses`；大小写不敏感，写盘前规范成小写 |
-| `fallbackService` | JSON 字符串 | 未设置 | 只包含 `baseUrl`、`model`、`apiFormat`，三项必填，校验规则同主服务 |
+| `maxTokens` | 正整数 | `4096` | 每次请求可用的输出 Token 上限，含推理消耗。服务可能另有限制 |
+| `reasoningEffort` | 字符串 | `default` | `default`、`none`、`low`、`medium`、`high`，支持范围取决于模型和网关 |
+| `fallbackService` | JSON 字符串 | 未设置 | 必填 `baseUrl`、`model`、`apiFormat`。可选 `maxTokens` 和 `reasoningEffort`，缺省时使用软件默认值，独立于主服务 |
 | `translationMode` | 字符串 | `simple` | `simple` 只翻译可导出的文本；`ocr` 在文本翻译完成后启用图片 OCR |
 | `translationPrompt` | 字符串 | 内置游戏本地化说明 | 支持换行，去除首尾空白后限 1 至 4,000 个字符。保存在用户配置中，所有游戏共用 |
 | `ocrProvider` | 字符串 | `local` | `local` 使用外部 Tesseract，`remote` 调用用户配置的 JSON OCR 服务 |
@@ -68,6 +70,10 @@ Windows 上无法满足 0600。0.10 的配置里没有秘密，分享游戏目�
 | `tessdataDir` | 字符串 | 自动 | 可选的 Tesseract tessdata 目录 |
 
 在「设置 → 备用服务」中保存一个 OpenAI 兼容服务，供[手动补译](gui.md#处理未译文本)使用。独立密钥只保留在当前窗口，修改地址、清除配置或关闭窗口都会清空。备用请求不会读取主服务的已保存密钥或环境变量密钥。回环地址允许留空，此时使用本机占位凭据。使用 `yakusha config unset fallbackService` 可清除保存的备用配置。
+
+批量翻译可通过 `--max-tokens 8192 --reasoning-effort low` 临时覆盖主服务配置。命令行添加 `--recover-truncated` 才允许在触及输出上限时自动缩小批次，桌面端默认启用。每个原始批次最多追加 8 次恢复请求，可能产生额外费用。
+
+默认沿用原有服务参数，不发送推理强度。显式选择推理强度后省略温度参数。Chat Completions 使用 `reasoning_effort`，兼容服务使用 `max_tokens`，OpenAI 官方端点显式指定强度时改用 `max_completion_tokens`。Responses 使用 `reasoning.effort` 和 `max_output_tokens`。DeepSeek 官方 Chat 端点默认关闭思考，选择 `none` 也会关闭，选择其他具体强度则启用。服务可能拒绝、忽略或映射不支持的档位，建议先试译。参见 [OpenAI 推理说明](https://developers.openai.com/api/docs/guides/reasoning)和 [DeepSeek 思考模式](https://api-docs.deepseek.com/guides/thinking_mode/)。
 
 使用 `yakusha config get translationPrompt` 查看当前提示词，用 `yakusha config set translationPrompt "忠实翻译原文，菜单简短，保留角色语气。"` 自定义，用 `yakusha config unset translationPrompt` 恢复默认。自定义内容替换内置本地化说明，程序仍会提供引擎、源语言、目标语言、术语和输出规则。提示词以明文保存在本机，随每批文本发送给翻译模型，请勿写入凭据。桌面运行日志会隐藏提示词正文，命令行查看配置和导出 JSON 时可见。
 
