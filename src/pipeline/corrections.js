@@ -98,7 +98,7 @@ export function planCorrections(entries, keys, manual, profile) {
         text = text.replace(/(\\[Nn]<)[^<>]+>/u, (_, open) => open + expected + ">");
       }
     }
-    if (text === row.text || !validateTranslation(key, text, {profile}).ok) continue;
+    if (text === row.text || !validateTranslation(key, text, {profile}, row).ok) continue;
     changes.push({key, before:row.text, after:text});
     candidates[key] = {...row, text};
   }

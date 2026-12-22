@@ -12,6 +12,7 @@
 import fs from "node:fs";
 
 import * as dict from "../src/core/dict.js";
+import { isPopup, validPopup } from "../src/core/popups.js";
 
 /**
  * Read a project's dictionary for the editor.
@@ -97,6 +98,9 @@ export function writeEntries(projectRoot, updates) {
   }
   for (const update of updates) {
     const entry = data.entries[update.key];
+    if (update.text && isPopup(entry) && !validPopup(update.key, update.text)) {
+      return fail("E_POPUP_TOKENS", "Keep the popup icons, colours, line breaks and fields in order.");
+    }
     if (Object.hasOwn(update, "expectedText") && update.expectedText !== entry.text) {
       return fail("E_DICTIONARY", "translation changed, reload dictionary: " + update.key);
     }

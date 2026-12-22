@@ -25,6 +25,7 @@ import { TRADITIONAL } from "../languages/traditional.js";
 import { sourceProfile } from "../engines/language-pair.js";
 import { buildSpeakerIndex, houseOf, speakerTags } from "./speaker.js";
 import { displayColumns } from "./wrap.js";
+import { isPopup, validPopup } from "../core/popups.js";
 
 /**
  * Hiragana and katakana as they appear in running Japanese text.
@@ -335,7 +336,9 @@ export function verifyDictionary(dictionary, options = {}) {
     // translation that drops or renumbers them prints the wrong subject.
     const sourceSlots = key.match(slotsRe) || [];
     const targetSlots = target.match(slotsRe) || [];
-    if (sourceSlots.join(",") !== targetSlots.join(",")) {
+    if (isPopup(entry) && !validPopup(key, target)) {
+      report("slots", "error", key, target, "GetInformation popup placeholders differ");
+    } else if (sourceSlots.join(",") !== targetSlots.join(",")) {
       report(
         "slots",
         "error",

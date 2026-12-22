@@ -485,6 +485,7 @@ function registerIpc() {
         const terms = root ? readGlossary(root).entries : [];
         const file = root && dictionaryPath(root);
         const existing = file && fs.existsSync(file) ? loadDictionary(file).entries : {};
+        entry.contexts = existing[source]?.contexts || [];
         // Don't use the discarded translation itself as an inferred exact match.
         delete existing[source];
         const result = await translateDictionary(dictionary, {

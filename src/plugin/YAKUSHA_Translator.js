@@ -44,7 +44,7 @@
     const VERSION = "0.9.0";
 
     //<<<RULES>>>
-    const RULES = {"dbFields":{"Actors.json":["name","nickname","profile"],"Classes.json":["name"],"Skills.json":["name","description","message1","message2"],"Items.json":["name","description"],"Weapons.json":["name","description"],"Armors.json":["name","description"],"Enemies.json":["name"],"States.json":["name","message1","message2","message3","message4"],"Tilesets.json":["name"],"CommonEvents.json":["name"],"MapInfos.json":["name"]},"systemFields":["gameTitle","currencyUnit","terms.basic[]","terms.commands[]","terms.params[]","terms.messages","armorTypes[]","elements[]","skillTypes[]","weaponTypes[]","equipTypes[]"],"commands":{"101":"4","102":"0[]","320":"1","324":"1","325":"1","401":"0","405":"0"}};
+    const RULES = {"dbFields":{"Actors.json":["name","nickname","profile"],"Classes.json":["name"],"Skills.json":["name","description","message1","message2"],"Items.json":["name","description"],"Weapons.json":["name","description"],"Armors.json":["name","description"],"Enemies.json":["name"],"States.json":["name","message1","message2","message3","message4"],"Tilesets.json":["name"],"CommonEvents.json":["name"],"MapInfos.json":["name"]},"systemFields":["gameTitle","currencyUnit","terms.basic[]","terms.commands[]","terms.params[]","terms.messages","armorTypes[]","elements[]","skillTypes[]","weaponTypes[]","equipTypes[]"],"commands":{"101":"4","102":"0[]","320":"1","324":"1","325":"1","401":"0","405":"0"},"popup":{"plugin":"GetInformation","fields":["Get Gold Text","Lost Gold Text","Get Item Text","Lost Item Text","Get Item Text Num","Lost Item Text Num"],"tokens":"\\\\I\\[_icon\\]|\\\\[a-zA-Z]+(?:\\[\\d+\\])?|\\\\.|_[a-zA-Z]+\\d*|%\\d+|\\r?\\n","skip":"^\\s*(?:$|null\\s*$|_se\\[|[\\[{])"}};
     //<<<END-RULES>>>
     //<<<EMBEDDED>>>
     const EMBEDDED = null;
@@ -517,7 +517,35 @@
         };
     }
 
+    function translatePopups() {
+        const rule = RULES.popup;
+        if (!rule || typeof PluginManager === "undefined" || typeof PluginManager.parameters !== "function" ||
+            typeof PluginManager.setParameters !== "function" ||
+            typeof Utils === "undefined" || Utils.RPGMAKER_NAME !== "MV") return;
+        const original = PluginManager.parameters(rule.plugin);
+        if (!original) return;
+        const skip = new RegExp(rule.skip, "i");
+        const tokens = new RegExp(rule.tokens, "g");
+        const translated = Object.assign({}, original);
+        let changed = false;
+        for (const field of rule.fields) {
+            const source = original[field];
+            if (typeof source !== "string" || skip.test(source)) continue;
+            // Only exact matches. Even a manually edited dictionary must not
+            // insert plugin commands or break the game's interpolation.
+            const target = state.dict[source];
+            if (typeof target !== "string" || skip.test(target)) continue;
+            const a = source.match(tokens) || [];
+            const b = target.match(tokens) || [];
+            if (a.length !== b.length || a.some((token, i) => token !== b[i])) continue;
+            translated[field] = target;
+            changed = true;
+        }
+        if (changed) PluginManager.setParameters(rule.plugin, translated);
+    }
+
     loadDictionary();
+    translatePopups();
     installDataHook();
 
     if (typeof window !== "undefined") {

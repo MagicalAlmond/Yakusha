@@ -9,6 +9,8 @@
  * @module core/fields
  */
 
+import { POPUP } from "./popups.js";
+
 /**
  * Field paths inside each `data/*.json` database file.
  * Paths are dotted; `[]` means "every element".
@@ -211,12 +213,13 @@ export function walkCommands(node, visit, pointer = "") {
 /**
  * The complete rule blob embedded into the runtime plugin.
  *
- * @returns {{ dbFields: Record<string, string[]>, systemFields: string[], commands: Record<string, string> }}
+ * @returns {{ dbFields: Record<string, string[]>, systemFields: string[], commands: Record<string, string>, popup: typeof POPUP }}
  */
 export function buildRules() {
   return {
     dbFields: { ...DB_FIELDS },
     systemFields: [...SYSTEM_FIELDS],
     commands: { ...COMMAND_PATHS },
+    popup: POPUP,
   };
 }

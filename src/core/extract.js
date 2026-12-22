@@ -10,6 +10,9 @@
  */
 
 import path from "node:path";
+import fs from "node:fs";
+import { readPluginsFile } from "./pluginsfile.js";
+import { collectPopups } from "./popups.js";
 import { DB_FIELDS, SYSTEM_FIELDS, COMMAND_PATHS, collectAtPaths, pickParamsWithSlots, walkCommands } from "./fields.js";
 import { readDataDir } from "./datafile.js";
 
@@ -173,6 +176,19 @@ export function extractProject(projectRoot, plan) {
     if (strings > 0) result.perFile[name] = strings;
   }
 
+  if (enginePlan === rmFilePlan && fs.existsSync(path.join(projectRoot, "js/rpg_core.js")) &&
+      !fs.existsSync(path.join(projectRoot, "js/rmmz_core.js"))) {
+    const before = result.totalStrings;
+    let plugins = [];
+    try {
+      plugins = readPluginsFile(path.join(projectRoot, "js/plugins.js"));
+    } catch {
+      // Never evaluate a custom JS manifest. Database extraction can continue.
+      result.undecodable.push("plugins.js");
+    }
+    collectPopups(plugins, add);
+    if (result.totalStrings > before) result.perFile["plugins.js"] = result.totalStrings - before;
+  }
   return result;
 }
 

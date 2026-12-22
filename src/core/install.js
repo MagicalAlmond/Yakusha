@@ -4,7 +4,7 @@
  * Installing is deliberately boring and reversible:
  *
  *   1. js/plugins.js is copied to js/plugins.js.yakusha-backup once.
- *   2. The plugin entry is appended (or re-enabled) in $plugins.
+ *   2. Register the plugin, ahead of MV plugins that cache translated parameters.
  *   3. YAKUSHA_Translator.js is written next to the game's own plugins.
  *
  * Uninstalling reverses exactly those three steps, so a game that never had
@@ -29,6 +29,7 @@ import {
 import { VERSION } from "../version.js";
 import { copyFileAtomic, writeFileAtomic } from "./atomic.js";
 import { assertInsideRoot } from "./paths.js";
+import { popupIndex } from "./popups.js";
 
 export const PLUGIN_NAME = "YAKUSHA_Translator";
 export const PLUGIN_FILE = "YAKUSHA_Translator.js";
@@ -160,6 +161,14 @@ export function installPlugin(project, options = {}) {
       ...(options.parameters || {}),
     },
   });
+
+  // MV loads scripts in manifest order. Translate the parameters in memory
+  // before GetInformation caches them. Keep every other plugin in order.
+  if (project.engine === "mv") {
+    const before = popupIndex(plugins);
+    const ours = plugins.findIndex(p => p?.name === PLUGIN_NAME);
+    if (before >= 0 && ours > before) plugins.splice(before, 0, plugins.splice(ours, 1)[0]);
+  }
 
   // A dry run reports the same plan but leaves the game byte for byte intact:
   // no backup, no plugins.js rewrite, no plugin file. Keeping the read path

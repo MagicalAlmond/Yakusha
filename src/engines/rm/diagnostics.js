@@ -13,7 +13,9 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { extractProject } from "../../core/extract.js";
-import { backupStatus, installedEntry, isInstalled } from "../../core/install.js";
+import { backupStatus, installedEntry, isInstalled, PLUGIN_NAME } from "../../core/install.js";
+import { readPluginsFile } from "../../core/pluginsfile.js";
+import { popupIndex } from "../../core/popups.js";
 import { translatedOnly } from "../../core/dict.js";
 import { listDataFiles } from "../../core/mzproject.js";
 
@@ -110,6 +112,16 @@ export function rmDiagnostics(project, options = {}) {
   const embedOutdated = embedded !== null && translated !== null && !sameTranslations(embedded, translated);
   const checks = [];
   let install;
+
+  if (project.engine === "mv" && entry && installed.installed) {
+    const plugins = readPluginsFile(project.pluginsFile);
+    const popup = popupIndex(plugins);
+    if (popup >= 0 && (plugins.findIndex(p => p?.name === PLUGIN_NAME) > popup ||
+        !pluginSource.includes("function translatePopups()"))) {
+      checks.push({id:"popup-order", level:"warn",
+        message:"GetInformation needs an updated runtime loaded before it. Run extract, translate and install again."});
+    }
+  }
 
   if (!pluginsOk) {
     install = { level: "info", message: "skipped: js/plugins.js is damaged" };

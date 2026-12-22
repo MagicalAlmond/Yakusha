@@ -21,6 +21,13 @@ import { sourceProfile } from "../engines/language-pair.js";
 import { categoryOf, plainName, databaseGlossary } from "./lexicon.js";
 import { buildGlossaryIndex, matchGlossary } from "./glossary.js";
 import { wrapText } from "./wrap.js";
+import { isPopup, validPopup } from "../core/popups.js";
+
+// Popup layouts have their own line break syntax and dynamic field widths.
+// Never insert a hard wrap inside a placeholder, even on a later re-wrap.
+function fitTranslation(entry, text, options) {
+  return isPopup(entry) ? text : wrapText(text, options.maxColumns, wrapOptions(options));
+}
 
 /**
  * Wrapping needs the engine's escape-code grammar: which \\C[6] runs count as
@@ -381,9 +388,10 @@ export function hasKanaOutsideMarkup(text) {
  * @param {string} source
  * @param {string} target
  * @param {{ strictCodes?: boolean, requireLines?: boolean, maxLengthRatio?: number, minLengthRatio?: number, profile?: import("../engines/profile.js").EngineProfile }} [options]
+ * @param {{ contexts?: string[] }} [entry] Known plugin context, if any
  * @returns {{ ok: boolean, reason?: string }}
  */
-export function validateTranslation(source, target, options = {}) {
+export function validateTranslation(source, target, options = {}, entry) {
   const strictCodes = options.strictCodes !== false;
   const requireLines = options.requireLines !== false;
   const maxRatio = options.maxLengthRatio || 4;
@@ -397,6 +405,7 @@ export function validateTranslation(source, target, options = {}) {
   const slotsPattern = judge && judge.slots instanceof RegExp ? judge.slots : /%[0-9]+/g;
 
   if (typeof target !== "string" || target.trim().length === 0) return { ok: false, reason: "empty" };
+  if (isPopup(entry) && !validPopup(source, target)) return {ok:false, reason:"popup placeholders differ"};
 
   // A Japanese source that comes back unchanged was not translated. Rejecting
   // it keeps the entry pending instead of shipping kana to the player.
@@ -480,6 +489,9 @@ async function runBatch(batch, options, glossaryIndex, billing) {
       userPrompt: userPrompt(pending),
       signal: options.signal,
     };
+    if (pending.some(isPopup)) {
+      request.systemPrompt += "\nFor item and currency notifications, preserve all template tokens in order, including \\I[_icon], _name, _num, _desc1, _desc2, \\G, \\n and colour codes. Translate only the surrounding words.";
+    }
     let reply;
     try {
       if (recovery) recoveryRequests += 1;
@@ -526,11 +538,11 @@ async function runBatch(batch, options, glossaryIndex, billing) {
         stillPending.push(item);
         continue;
       }
-      const verdict = validateTranslation(item.key, candidate, options);
+      const verdict = validateTranslation(item.key, candidate, options, item);
       if (verdict.ok) {
         // Wrapping happens only once the text is known to be faithful, so the
         // validator keeps comparing model output against the source verbatim.
-        accepted.set(item.key, wrapText(candidate, options.maxColumns, wrapOptions(options)));
+        accepted.set(item.key, fitTranslation(item, candidate, options));
         if (recovery) recovered += 1;
         rejections.delete(item.key);
       } else {
@@ -575,7 +587,7 @@ export async function translateDictionary(dict, options) {
     for (const key of Object.keys(dict.entries)) {
       const entry = dict.entries[key];
       if (!entry.text) continue;
-      const fitted = wrapText(entry.text, options.maxColumns, wrapOptions(options));
+      const fitted = fitTranslation(entry, entry.text, options);
       if (fitted !== entry.text) {
         entry.text = fitted;
         rewrapped += 1;
@@ -607,13 +619,13 @@ export async function translateDictionary(dict, options) {
       if (entry.text && !options.overwriteExisting) continue;
       const fixed = glossary[key];
       if (typeof fixed !== "string" || fixed.length === 0) continue;
-      const verdict = validateTranslation(key, fixed, options);
+      const verdict = validateTranslation(key, fixed, options, entry);
       if (!verdict.ok) {
         missed.push({ key, reason: verdict.reason });
         continue;
       }
       if (entry.text && entry.text !== fixed) overwritten += 1;
-      entry.text = wrapText(fixed, options.maxColumns, wrapOptions(options));
+      entry.text = fitTranslation(entry, fixed, options);
       delete entry.error;
       applied += 1;
     }
@@ -662,8 +674,8 @@ export async function translateDictionary(dict, options) {
     }
     const fixed = glossary[item.key];
     if (typeof fixed === "string" && fixed.length > 0) {
-      if (validateTranslation(item.key, fixed, options).ok) {
-        dict.entries[item.key].text = wrapText(fixed, options.maxColumns, wrapOptions(options));
+      if (validateTranslation(item.key, fixed, options, item).ok) {
+        dict.entries[item.key].text = fitTranslation(item, fixed, options);
         delete dict.entries[item.key].error;
         translated += 1;
         continue;

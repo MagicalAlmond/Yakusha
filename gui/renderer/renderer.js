@@ -2000,6 +2000,10 @@ async function saveDictionaryEntry(key, value) {
   if (window.playerView?.busy()) return false;
   const result = await window.yakusha.saveEntry(root, key, value);
   if (root !== currentDir) return false;
+  if (result?.error?.code === "E_POPUP_TOKENS") {
+    showToast({title:t("dict.cannotSave"), detail:t("dict.popupTokens"), kind:"warning", timeout:8000});
+    return false;
+  }
   if (!result || result.ok === false) {
     $("dict-summary").textContent = (result && result.error ? result.error.code + ": " : "") + (result && result.error ? result.error.message : t("dict.cannotSave"));
     return;
