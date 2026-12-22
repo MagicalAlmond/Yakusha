@@ -42,6 +42,7 @@ import { termTools } from "./term-tools.js";
 import { readGlossary, saveGlossary } from "./glossary.js";
 import { translateDictionary } from "../src/pipeline/translate.js";
 import { createTrace } from "../src/pipeline/metrics.js";
+import { localSakuraUrl } from "../src/pipeline/sakura.js";
 import { monitorHistory } from "./monitor.js";
 import { getAdapter } from "../src/engines/registry.js";
 import { dictionaryPath, loadDictionary } from "../src/core/dict.js";
@@ -205,7 +206,11 @@ function registerIpc() {
       });
     }
     if (command === "translate") {
-      if (flags.useFallback) {
+      if (flags["api-format"] === "sakura") {
+        if (!localSakuraUrl(flags["base-url"])) return Promise.resolve(buildErrorEnvelope("translate","E_CONFIG","Sakura requires a loopback URL"));
+        flags = {...flags};
+        delete flags["api-key"];
+      } else if (flags.useFallback) {
         const key = fallbackKey(flags["base-url"], flags["api-key"]);
         if (!key || request.useStoredKey) return Promise.resolve(buildErrorEnvelope("translate", "E_CONFIG", "A separate fallback credential is required."));
         flags = {...flags, "api-key":key};
@@ -273,7 +278,9 @@ function registerIpc() {
     const provider = request && typeof request.provider === "string" ? request.provider.trim().toLowerCase() : "openai";
     const baseUrl = request && typeof request.baseUrl === "string" && request.baseUrl.trim() ? request.baseUrl.trim() : undefined;
     let apiKey;
-    if (request?.useFallback) {
+    if (request?.apiFormat === "sakura") {
+      if (!localSakuraUrl(baseUrl)) return {ok:false,error:{code:"E_CONFIG",message:"Sakura requires a loopback URL"}};
+    } else if (request?.useFallback) {
       apiKey = fallbackKey(baseUrl, request.apiKey);
       if (!apiKey || request.useStoredKey || provider !== "compatible") return {ok:false, error:{code:"E_CONFIG", message:"Check the fallback URL and credential."}};
     } else if (localEndpoint(provider, baseUrl) && !request.useStoredKey) apiKey = "local";
@@ -288,7 +295,7 @@ function registerIpc() {
       }
     }
     try {
-      const models = await listModels({ provider, baseUrl, apiKey });
+      const models = await listModels({ provider, baseUrl, apiKey, apiFormat:request?.apiFormat });
       return { ok: true, models };
     } catch (error) {
       return {
@@ -474,9 +481,13 @@ function registerIpc() {
       const provider = String(input.provider || "openai").toLowerCase();
       const model = typeof input.model === "string" ? input.model.trim() : "";
       const baseUrl = typeof input.baseUrl === "string" ? input.baseUrl.trim() : "";
-      const apiFormat = input.apiFormat === "responses" ? "responses" : "chat-completions";
+      const apiFormat = ["responses","sakura"].includes(input.apiFormat) ? input.apiFormat : "chat-completions";
       let apiKey = "";
-      if (input.useFallback) {
+      if (apiFormat === "sakura") {
+        if (!localSakuraUrl(baseUrl) || !model || provider !== "compatible" || input.useFallback && input.entry) {
+          return {ok:false,error:{code:"E_CONFIG",message:"Check Sakura local URL and model"}};
+        }
+      } else if (input.useFallback) {
         apiKey = fallbackKey(baseUrl, input.apiKey);
         if (!apiKey || input.useStoredKey || provider !== "compatible" || !model || input.entry) {
           return {ok:false, error:{code:"E_CONFIG", message:"Check the fallback URL, model and credential."}};
@@ -497,7 +508,7 @@ function registerIpc() {
         apiKey: apiKey || undefined,
         maxTokens: input.maxTokens ? Number(input.maxTokens) : undefined,
         reasoningEffort: input.reasoningEffort || "default",
-        timeoutMs: 20000,
+        timeoutMs: apiFormat === "sakura" ? 90000 : 20000,
       });
       trace = createTrace(session.emit, input.entry ? "trial" : "connection", instance, !!input.useFallback);
       // A suggestion uses the engine's normal validation in a disposable dictionary.
@@ -529,6 +540,14 @@ function registerIpc() {
             message:reason || "no suggestion"}};
         }
         return { ok:true, reply:entry.text };
+      }
+      if (instance.sakura) {
+        const entry = {text:"",contexts:[]};
+        const dictionary = {entries:{"今日はいい天気ですね。":entry}};
+        const result = await translateDictionary(dictionary,{provider:instance,trace,batchSize:1,concurrency:1});
+        trace.finish(result,dictionary);
+        if (!entry.text) return {ok:false,error:{code:result.networkFailed ? "E_NETWORK" : "E_PROVIDER",message:"No valid Sakura translation"}};
+        return {ok:true,latencyMs:Date.now()-started,reply:entry.text,provider,model};
       }
       const userPrompt = provider === "mock"
         ? JSON.stringify({ items: [{ i: 0, text: "ping" }] })

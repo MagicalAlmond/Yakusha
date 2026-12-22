@@ -5,7 +5,7 @@ window.retryView = (() => {
   const url = $("fallback-url"), model = $("fallback-model"), format = $("fallback-format");
   const key = $("fallback-key"), reason = $("pending-reason"), service = $("retry-service");
   const form = () => ({baseUrl:url.value.trim().replace(/\/+$/, ""), model:model.value.trim(), apiFormat:format.value, ...outputOptions("fallback")});
-  const inputs = [url, model, format, key, $("fallback-magpie"), $("fallback-max-tokens"), $("fallback-reasoning")];
+  const inputs = [url, model, format, key, $("fallback-magpie"), $("fallback-sakura"), $("fallback-max-tokens"), $("fallback-reasoning")];
   const local = address => {
     try { return ["127.0.0.1","localhost","[::1]"].includes(new URL(address).hostname); }
     catch { return false; }
@@ -53,6 +53,11 @@ window.retryView = (() => {
     return {...profile, provider:"compatible", apiKey:key.value.trim()};
   }
   function refresh() {
+    const sakura = format.value === "sakura";
+    $("fallback-sakura-tip").hidden = !sakura;
+    $("fallback-key-tip").hidden = sakura;
+    key.closest("label").hidden = $("fallback-options").hidden = sakura;
+    if (sakura) key.value = "";
     setText("fallback-status", t(dirty ? "prompt.draft" : profile ? "service.state.configured" : "settings.status.notConfigured"));
     $("fallback-back").hidden = !currentDir;
     $("fallback-clear").disabled = saving || (!profile && !dirty && !key.value);
@@ -95,7 +100,8 @@ window.retryView = (() => {
     refresh();
   }
   url.oninput = () => edit(true);
-  model.oninput = format.onchange = () => edit(false);
+  model.oninput = () => edit(false);
+  format.onchange = () => edit(true);
   $("fallback-max-tokens").oninput = $("fallback-reasoning").onchange = () => edit(false);
   key.oninput = () => { revision++; status(""); refresh(); };
   $("fallback-magpie").onclick = () => {
@@ -105,10 +111,18 @@ window.retryView = (() => {
     edit(true);
     model.focus();
   };
+  $("fallback-sakura").onclick = () => {
+    url.value = SAKURA_URL;
+    format.value = "sakura";
+    model.value = "";
+    edit(true);
+    url.focus();
+  };
   async function persist(clear) {
     if (saving) return;
     if (!clear && !validOutputOptions("fallback")) return;
     const value = form();
+    if (!clear && !validSakura({...value,provider:"compatible"})) return status(t("service.sakuraLocal"));
     if (!clear && (!value.model || !value.baseUrl)) return status(label("needSave"));
     saving = true;
     revision++;
@@ -133,6 +147,7 @@ window.retryView = (() => {
   async function probe(list) {
     if (!list && !validOutputOptions("fallback")) return;
     const value = form();
+    if (!validSakura({...value,provider:"compatible"})) return status(t("service.sakuraLocal"));
     if (!value.baseUrl || !list && !value.model) return status(label("needSave"));
     if (!local(value.baseUrl) && !key.value.trim()) return status(label("needKey"));
     const seq = ++revision;
@@ -148,6 +163,10 @@ window.retryView = (() => {
         const options = $("fallback-models");
         options.replaceChildren();
         for (const name of result.models) options.appendChild(new Option(name, name));
+        if (value.apiFormat === "sakura" && result.models.length === 1 && !model.value) {
+          model.value = result.models[0];
+          edit(false);
+        }
         model.focus();
         status(label("models", {count:result.models.length}));
       } else status(t("settings.status.connected") + " · " + result.latencyMs + " ms");

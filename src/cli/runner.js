@@ -884,7 +884,7 @@ async function commandTranslate(dir, flags, sink, onProgress, opts = {}) {
   if (flags.useFallback) {
     if (!saved || flags.provider !== "compatible" || saved.baseUrl !== flags["base-url"] ||
         saved.model !== flags.model || saved.apiFormat !== flags["api-format"] ||
-        typeof flags["api-key"] !== "string" || !flags["api-key"].trim()) {
+        (saved.apiFormat !== "sakura" && (typeof flags["api-key"] !== "string" || !flags["api-key"].trim()))) {
       throw new CliError("E_CONFIG", "Check the saved fallback service and its separate credential.");
     }
   }
@@ -906,7 +906,7 @@ async function commandTranslate(dir, flags, sink, onProgress, opts = {}) {
   if (!API_FORMATS.includes(effective.apiFormat.value)) {
     throw new CliError(
       "E_USAGE",
-      "--api-format must be chat-completions or responses, not " + effective.apiFormat.value
+      "--api-format must be chat-completions or responses or sakura, not " + effective.apiFormat.value
     );
   }
   if (providerKey === "compatible" && !effective.baseUrl.value) {
@@ -928,7 +928,7 @@ async function commandTranslate(dir, flags, sink, onProgress, opts = {}) {
           temperature: numberFlag(flags, "temperature", undefined),
           timeoutMs: numberFlag(flags, "timeout", undefined),
           maxTokens: saved ? (saved.maxTokens ? Number(saved.maxTokens) : undefined)
-            : numberFlag(flags, "max-tokens", Number(effective.maxTokens.value)),
+            : numberFlag(flags, "max-tokens", effective.apiFormat.value === "sakura" ? 512 : Number(effective.maxTokens.value)),
           reasoningEffort: saved ? saved.reasoningEffort : flags["reasoning-effort"] ?? effective.reasoningEffort.value,
         });
   } catch (error) {

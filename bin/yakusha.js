@@ -57,7 +57,7 @@ const USAGE = [
   "  --provider <name>   openai, compatible or mock (required for a real run)",
   "  --model <name>      model id (required for a real run; $YAKUSHA_MODEL)",
   "  --base-url <url>    OpenAI compatible endpoint, defaults to $YAKUSHA_BASE_URL",
-  "  --api-format <name> chat-completions (default) or responses",
+  "  --api-format <name> chat-completions (default), responses or sakura (local Japanese to Chinese)",
   "  --api-key <key>     API key, defaults to $YAKUSHA_API_KEY or $OPENAI_API_KEY",
   "  --glossary <file>   JSON map of source -> fixed translation",
   "  --limit <n>         translate at most n pending entries (at least 1)",

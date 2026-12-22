@@ -56,7 +56,7 @@ Windows 上无法满足 0600。0.10 的配置里没有秘密，分享游戏目�
 | `provider` | 字符串 | 无（必填） | `openai` / `compatible` / `mock`；`compatible` 是 OpenAI 兼容端点的别名 |
 | `model` | 字符串 | 无（必填） | 非空、≤200 字符、不含控制字符 |
 | `baseUrl` | 字符串 | `https://api.openai.com/v1`（仅 `provider=openai`）；`compatible` 必填 | 绝对 `http(s)` URL；不含 userinfo、query、fragment；≤2000 字符；去掉结尾 `/` |
-| `apiFormat` | 字符串 | `chat-completions` | `chat-completions` / `responses`；大小写不敏感，写盘前规范成小写 |
+| `apiFormat` | 字符串 | `chat-completions` | `chat-completions` / `responses` / `sakura`，写盘前规范成小写 |
 | `maxTokens` | 正整数 | `4096` | 每次请求可用的输出 Token 上限，含推理消耗。服务可能另有限制 |
 | `reasoningEffort` | 字符串 | `default` | `default`、`none`、`low`、`medium`、`high`，支持范围取决于模型和网关 |
 | `fallbackService` | JSON 字符串 | 未设置 | 必填 `baseUrl`、`model`、`apiFormat`。可选 `maxTokens` 和 `reasoningEffort`，缺省时使用软件默认值，独立于主服务 |
@@ -78,10 +78,22 @@ Windows 上无法满足 0600。0.10 的配置里没有秘密，分享游戏目�
 使用 `yakusha config get translationPrompt` 查看当前提示词，用 `yakusha config set translationPrompt "忠实翻译原文，菜单简短，保留角色语气。"` 自定义，用 `yakusha config unset translationPrompt` 恢复默认。自定义内容替换内置本地化说明，程序仍会提供引擎、源语言、目标语言、术语和输出规则。提示词以明文保存在本机，随每批文本发送给翻译模型，请勿写入凭据。桌面运行日志会隐藏提示词正文，命令行查看配置和导出 JSON 时可见。
 
 没有内置模型：不配置 `model` 时不会替你假设 `gpt-4o-mini`，而是直接 `E_CONFIG`。
-真实调用（`openai` / `compatible`）必须同时具备 provider、model 和密钥；缺任何一项都在
+除本机 Sakura 外，真实调用（`openai` / `compatible`）必须同时具备 provider、model 和密钥。缺任何一项都在
 发请求前失败，不会带着默认值去试。`mock`、`--dry-run`、`--glossary-only` 不需要这三项。
 
-`apiFormat` 只影响真实 provider 的线上请求形状：`chat-completions`（默认）向 `<baseUrl>/chat/completions` POST `messages`，读回 `choices[0].message.content`；`responses` 向 `<baseUrl>/responses` POST `instructions` + `input`，读回 `output_text`（缺失时回退拼接 `output[].content[].text`）。`mock` 忽略该键。GUI 的 `Fetch models` 走 `GET <baseUrl>/models`，与 apiFormat 无关。
+`chat-completions`（默认）向 `<baseUrl>/chat/completions` POST `messages`，读回 `choices[0].message.content`。`responses` 向 `<baseUrl>/responses` POST `instructions` + `input`，读回 `output_text`（缺失时回退拼接 `output[].content[].text`）。`mock` 忽略该键。GUI 的 `Fetch models` 走 `GET <baseUrl>/models`。
+
+### 本机 Sakura v1
+
+选择 `compatible` 和 `sakura`，地址预填 `http://127.0.0.1:8080/v1`，按自己的监听端口修改。只允许 HTTP(S) 回环地址，禁止重定向、URL 凭据、查询和片段。获取模型和翻译均不发送 API 密钥。CLI 示例中请替换游戏目录和模型名。
+
+```sh
+node bin/yakusha.js translate "<游戏目录>" --provider compatible --api-format sakura --base-url http://127.0.0.1:8080/v1 --model "<模型名>" --source-lang ja
+```
+
+此格式只支持日文到简体中文，使用 Sakura v1 专用术语和逐行提示词，忽略通用翻译提示词。调用 Chat Completions，关闭流式，不发 JSON 格式或推理参数。默认温度 0.1，top_p 为 0.3，输出最多 512 Token。每批最多 6 条，合批预算 480 字符（含每条 40 字符开销，超长单条单独发送），默认并发 2，最多 4。模型上下文不足时可减小批量与并发。
+
+本机保留 RPG Maker 控制符、变量、换行与边缘空白。可翻译片段使用连续编号。丢号、重复、乱序或空行会拒收整次回包，多条时自动拆分，每个原始批次最多追加 8 次请求。单条仍不匹配时保留为未译。服务未提供的缓存、推理 Token 不填零。
 
 ### OCR 翻译模式
 

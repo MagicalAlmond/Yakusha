@@ -114,7 +114,7 @@ function setSettingsStatus(kind, extra) {
 function renderSettingsStatus() {
   const values = readConfigForm();
   const deepseek = values.provider === "compatible" && /^https:\/\/api\.deepseek\.com(?:\/v1)?\/?$/i.test(values.baseUrl);
-  setText("settings-status-provider", deepseek ? "DeepSeek" : servicePreset === "magpie" ? "Magpie" : values.provider || "—");
+  setText("settings-status-provider", values.apiFormat === "sakura" ? "Sakura" : deepseek ? "DeepSeek" : servicePreset === "magpie" ? "Magpie" : values.provider || "—");
   setText("settings-status-endpoint", values.provider === "mock" ? "—" : values.baseUrl || "—");
   const fallback = values.provider && values.model ? "ready" : "notConfigured";
   const state = settingsStatusState || { kind: fallback, checked: "", roundTrip: "" };
@@ -149,7 +149,20 @@ function resetProbe() {
   setSettingsStatus("draft", { checked:"", roundTrip:"", reply:"" });
 }
 
+const SAKURA_URL = "http://127.0.0.1:8080/v1";
+function validSakura(values) {
+  if (values.apiFormat !== "sakura") return true;
+  try {
+    const url = new URL(values.baseUrl);
+    return values.provider === "compatible" && ["http:", "https:"].includes(url.protocol) &&
+      ["localhost","127.0.0.1","[::1]"].includes(url.hostname) &&
+      !url.username && !url.password && !url.search && !url.hash;
+  } catch { return false; }
+}
 function outputOptions(prefix) {
+  if ($(prefix === "config" ? "config-api-format" : "fallback-format")?.value === "sakura") {
+    return {maxTokens:"512",reasoningEffort:"default"};
+  }
   const limit = $(prefix + "-max-tokens");
   const effort = $(prefix + "-reasoning");
   if (!limit || !effort) return {};
@@ -157,6 +170,7 @@ function outputOptions(prefix) {
 }
 
 function validOutputOptions(prefix) {
+  if ($(prefix + "-options")?.hidden) return true;
   const input = $(prefix + "-max-tokens");
   if (!input || (!input.validity?.badInput && (!input.value ||
       (/^[1-9]\d*$/.test(input.value) && Number.isSafeInteger(Number(input.value)))))) return true;
@@ -167,6 +181,8 @@ function validOutputOptions(prefix) {
 }
 
 function providerFailure(error) {
+  if (error?.message?.includes("Sakura requires")) return t("service.sakuraLocal");
+  if (error?.message?.includes("Sakura only supports")) return t("service.sakuraLang");
   const key = {E_BALANCE:"player.balance", E_REASONING_BUDGET:"service.budgetHint",
     E_NETWORK:"service.networkHint", E_CONTENT_FILTER:"retry.filtered", E_TRUNCATED:"retry.truncated"}[error?.code];
   return key ? t(key) : brief(error?.message || t("settings.status.failed"));
@@ -192,12 +208,12 @@ async function testConnection() {
   const buttons = [$("config-test"), $("settings-test")].filter(Boolean);
   for (const button of buttons) button.disabled = true;
   try {
-    const result = await window.yakusha.testProvider({ ...values, useStoredKey: $("key-use").checked });
+    const result = await window.yakusha.testProvider({ ...values, useStoredKey: values.apiFormat !== "sakura" && $("key-use").checked });
     if (pending !== settingsStatusState) return;
     const ms = result && result.latencyMs !== undefined ? result.latencyMs : Date.now() - started;
     if (!result || result.ok === false) {
       const error = result && result.error;
-      const detail = providerFailure(error);
+      const detail = values.apiFormat === "sakura" ? t(validSakura(values) ? "service.sakuraError" : "service.sakuraLocal") : providerFailure(error);
       setSettingsStatus("error", { roundTrip: ms + " ms", reply: "", error:detail });
       showToast({ title: t("toast.settings"), detail, kind: "error", timeout: 8000 });
       return;
@@ -1224,6 +1240,10 @@ async function saveConfigForm() {
   if (window.playerView?.ready) await window.playerView.ready;
   const values = readConfigForm();
   const preset = servicePreset;
+  if (!validSakura(values)) {
+    showToast({title:"Sakura",detail:t("service.sakuraLocal"),kind:"warning"});
+    return;
+  }
   if (!values.provider) { showToast({ title: t("toast.settings"), detail: t("service.chooseProvider"), kind: "warning", timeout: 6000 }); return; }
   if ((values.provider === "openai" || values.provider === "compatible") && !values.model) {
     showToast({ title: t("toast.settings"), detail: t("service.modelRequired"), kind: "warning", timeout: 6000 }); return;
@@ -1235,7 +1255,8 @@ async function saveConfigForm() {
   if (values.baseUrl) jobs.push(["baseUrl", values.baseUrl]);
   else if (values.provider === "openai") jobs.push(["baseUrl", "https://api.openai.com/v1"]);
   if (values.model) jobs.push(["model", values.model]);
-  if (values.maxTokens) jobs.push(["maxTokens", values.maxTokens], ["reasoningEffort", values.reasoningEffort]);
+  // Sakura has a separate fixed budget. Preserve the user's normal model settings.
+  if (values.apiFormat !== "sakura" && values.maxTokens) jobs.push(["maxTokens", values.maxTokens], ["reasoningEffort", values.reasoningEffort]);
   try {
     for (const [key, value] of jobs) {
       const envelope = await window.yakusha.run("config", ["set", key, value], {}, 0, false);
@@ -1403,7 +1424,7 @@ function renderModelList(models) {
     showModelInput();
     return;
   }
-  if (servicePreset === "magpie" && picker) {
+  if (["magpie","sakura"].includes(servicePreset) && picker) {
     const focused = document.activeElement === input || document.activeElement === picker;
     const choose = new Option(t("service.magpieChoose"), "");
     choose.dataset.i18n = "service.magpieChoose";
@@ -1449,15 +1470,24 @@ async function queryModels() {
   setModelStatus("service.fetching");
   if (typeof window.yakusha.listModels !== "function") { setModelStatus("service.fetchUnavailable"); return; }
   try {
-    const result = await window.yakusha.listModels({ provider: values.provider, baseUrl: values.baseUrl, useStoredKey: $("key-use").checked });
+    const sakura = values.apiFormat === "sakura";
+    const result = await window.yakusha.listModels({
+      provider:values.provider, baseUrl:values.baseUrl, useStoredKey:!sakura && $("key-use").checked,
+      ...(sakura ? {apiFormat:"sakura"} : {}),
+    });
     if (request !== modelRequest) return;
     if (!result || result.ok === false) {
+      if (values.apiFormat === "sakura") { clearModelChoices(); setModelStatus(validSakura(values) ? "service.sakuraError" : "service.sakuraLocal"); return; }
       if (magpie) { clearModelChoices(); setModelStatus("service.magpieFailed"); return; }
       const error = result && result.error;
       modelStatusState = null; setText("config-model-status", error ? error.code + " · " + brief(error.message) : t("service.fetchFailed"));
       return;
     }
     const models = Array.isArray(result.models) ? result.models : [];
+    if (values.apiFormat === "sakura" && models.length === 1 && !$("config-model").value) {
+      setValue("config-model",models[0]);
+      resetProbe();
+    }
     renderModelList(models);
     if (magpie) { setModelStatus(models.length ? "service.magpieCount" : "service.magpieEmpty", {count:models.length}); return; }
     setModelStatus("service.modelsAvailable", { count: models.length, noun: models.length === 1 ? "model" : "models" });
@@ -1496,7 +1526,7 @@ async function executeCommand(command, args, flags) {
     }
   }
   const cancel = $("cancel"); if (cancel) cancel.disabled = false;
-  const useStoredKey = command === "translate" && !flags?.useFallback && !flags?.["glossary-only"] && $("key-use") && $("key-use").checked;
+  const useStoredKey = command === "translate" && flags?.["api-format"] !== "sakura" && !flags?.useFallback && !flags?.["glossary-only"] && $("key-use") && $("key-use").checked;
   const target = requestArgs[0] ? baseName(requestArgs[0]) : "";
   setLastRunBusy(command, target);
   const pending = showToast({ title: commandLabel(command), detail: target ? t("toast.workingOn", { target }) : t("toast.working"), kind: "busy", timeout: 0 });

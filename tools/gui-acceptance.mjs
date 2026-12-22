@@ -27,6 +27,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { writeRgssProject } from "../test/rgss-fixture.js";
+import { localSakuraUrl } from "../src/pipeline/sakura.js";
 import { writeKrkrProject } from "../test/krkr-fixture.js";
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -59,6 +60,10 @@ function parseArgs(argv) {
     else if (arg === "--playthrough") options.playthrough = true;
     else if (arg === "--deepseek-test") options.deepseek = true;
     else if (arg === "--magpie-test") options.magpie = true;
+    else if (arg === "--sakura-test") {
+      options.sakura = argv[++index];
+      if (!localSakuraUrl(options.sakura)) throw new Error("--sakura-test requires a local /v1 URL");
+    }
     else if (arg === "--navigation") options.navigation = true;
     else if (arg === "--player-only") options.playerOnly = true;
     else if (arg === "--quality-only") options.qualityOnly = true;
@@ -1031,6 +1036,74 @@ async function checkFallback(cdp, file, shots, timeout) {
   } finally { server.close(); }
 }
 
+// Explicit local integration test. Only synthetic text is sent to the server.
+async function checkSakura(cdp, root, url, shots, timeout) {
+  const wait = (expr, label) => waitFor(cdp,expr,timeout,label);
+  const click = selector => clickJs(cdp, selector);
+  const input = (id,value) => cdp.evaluate('$("'+id+'").value='+JSON.stringify(value)+'; $("'+id+'").dispatchEvent(new Event("input"))');
+  await setLanguage(cdp,"zh",timeout);
+  await cdp.evaluate('run("scan", [' + JSON.stringify(root) + '])');
+  await wait('ui.extracted && !playerView.busy()', "Sakura extraction");
+  await click("#play-action");
+  await wait('$("setup-choice").open',"setup");
+  await click('#setup-choice button[value=sakura]');
+  await wait('$("config-api-format").value==="sakura" && $("config-options").hidden && !$("key-use").checked',"local template");
+  await input("config-base-url",url);
+  await click("#config-query-models");
+  await wait('$("config-model").value && !$("magpie-model").hidden',"Sakura model discovery");
+  await click("#config-test");
+  await wait('settingsStatusState.kind==="ready" && settingsStatusState.reply.length>0',"real translation probe");
+  await capture(cdp,path.join(shots,"sakura.png"));
+  await click("#config-save");
+  await wait('configStateKey==="service.state.saved" && configValues.apiFormat.value==="sakura"',"Sakura save");
+  await click("#tab-fallback");
+  await click("#fallback-sakura");
+  await input("fallback-url",url);
+  await click("#fallback-list");
+  await wait('$("fallback-model").value && $("fallback-options").hidden',"Sakura fallback");
+  await click("#fallback-test");
+  await wait('$("fallback-state").textContent.includes("已连接")',"Sakura secondary probe");
+  await click("#fallback-save");
+  await wait('$("fallback-state").textContent.includes("已保存")',"Sakura secondary save");
+  const file = path.join(root,"yakusha","dictionary.json");
+  const dict = JSON.parse(fs.readFileSync(file,"utf8"));
+  const controlled = "\\C[1]勇者\\C[0]、お帰りなさい！\n今日は晴れですね。";
+  const rows = [controlled,"薬草を%1個手に入れた！",...Array.from({length:22},(_,i)=>"村人"+(i+1)+"の家に行きましょう。")];
+  dict.entries = Object.fromEntries(rows.map(key=>[key,{text:"",contexts:[]}]));
+  fs.writeFileSync(file,JSON.stringify(dict));
+  await click("#nav-overview");
+  await cdp.evaluate('loadDictionary().then(()=>true)');
+  await click("#play-action");
+  await wait('$("player-confirm").open && $("price-row").hidden && $("confirm-info").textContent.includes("本机")',"local confirmation");
+  await click("#confirm-yes");
+  await wait('!playerView.busy() && ui.pending===0',"Sakura translation");
+  const {entries} = JSON.parse(fs.readFileSync(file,"utf8"));
+  if (!entries[controlled].text.startsWith("\\C[1]") || !entries[controlled].text.includes("\\C[0]") ||
+      !entries[controlled].text.includes("\n") || !entries[rows[1]].text.includes("%1") ||
+      rows.some(k=>!entries[k].text || entries[k].text===k)) throw new Error("Sakura preservation failed");
+  await click("#play-monitor");
+  await wait('$("mon-body").textContent.includes("Sakura") && $("mon-body").textContent.includes("24 / 24")',"Sakura report");
+  const {summary} = await cdp.evaluate('window.yakusha.monitorReport($("mon-task").value)');
+  if (summary.phase!=="text" || summary.service!=="Sakura" || summary.batchSize!==6 || summary.effort) throw new Error("Sakura telemetry");
+  await capture(cdp,path.join(shots,"sakura-monitor.png"));
+  const retry = "明日も一緒に遊びましょう。";
+  fs.writeFileSync(file,JSON.stringify({...dict,entries:{...entries,[retry]:{text:"",contexts:[],error:"E_CONTENT_FILTER"}}}));
+  await click("#nav-dictionary");
+  await cdp.evaluate('loadDictionary().then(()=>true)');
+  await click("#dict-filter-pending-2");
+  await wait('ui.pending===1 && !$("retry-run").disabled',"Sakura retry scope");
+  await cdp.evaluate('$("retry-service").value="fallback"; $("retry-service").dispatchEvent(new Event("change"))');
+  await click("#retry-run");
+  await wait('$("player-confirm").open && $("confirm-info").textContent.includes("备用") && $("confirm-info").textContent.includes("本机")',"Sakura fallback confirmation");
+  await click("#confirm-yes");
+  await wait('!playerView.busy() && ui.pending===0',"Sakura fallback translation");
+  const updated = JSON.parse(fs.readFileSync(file,"utf8")).entries;
+  if (!updated[retry]?.text || updated[retry].error || rows.some(key=>entries[key].text !== updated[key].text)) {
+    throw new Error("Sakura fallback changed the wrong entries");
+  }
+  return {completed:summary.done, requests:summary.requests, tokens:summary.tokens, controlCodes:true, fallback:true};
+}
+
 async function checkPlayer(cdp, root, shots, timeout) {
   let exhausted = true;
   let calls = 0, wrongKey = false, failNext = false, retryBatch = 0, filterNext = false;
@@ -1313,7 +1386,7 @@ function killTree(child) {
 async function main() {
   const options = parseArgs(process.argv.slice(2));
   if (options.help) {
-    console.log("Usage: node tools/gui-acceptance.mjs [--playthrough] [--deepseek-test (billable)] [--magpie-test] [--only mz,mv,renpy,rgss,krkr] [--quality-only] [--player-only] [--navigation] [--timeout ms] [--port n] [--exe path/to/Yakusha.exe]");
+    console.log("Usage: node tools/gui-acceptance.mjs [--playthrough] [--deepseek-test (billable)] [--magpie-test] [--sakura-test http://127.0.0.1:8080/v1] [--only mz,mv,renpy,rgss,krkr] [--quality-only] [--player-only] [--navigation] [--timeout ms] [--port n] [--exe path/to/Yakusha.exe]");
     return;
   }
   const executable = options.exe ? path.resolve(options.exe) : ELECTRON;
@@ -1321,7 +1394,7 @@ async function main() {
     throw new Error(options.exe ? "portable executable is missing: " + executable : "Electron is not installed; run pnpm install first");
   }
   if (!options.exe && !fs.existsSync(path.join(NATIVE_ASSETS, "manifest.json"))) throw new Error("native/prebuilt/manifest.json is missing");
-  const chains = selectChains((options.playthrough || options.deepseek || options.magpie || options.playerOnly || options.qualityOnly) ? "mz" : options.only);
+  const chains = selectChains((options.playthrough || options.deepseek || options.magpie || options.sakura || options.playerOnly || options.qualityOnly) ? "mz" : options.only);
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
   const artifactDir = path.join(ROOT, ".dsh-scratch", "gui-acceptance-" + stamp + "-" + process.pid);
   const profile = path.join(artifactDir, "profile");
@@ -1360,6 +1433,11 @@ async function main() {
     const logFile = path.join(config, "logs", "gui.log");
     if (options.playthrough) {
       summary.playthrough = await checkPlaythrough(cdp, prepared[0].dir, shots, options.timeout);
+      summary.ok = true;
+      return;
+    }
+    if (options.sakura) {
+      summary.sakura = await checkSakura(cdp, prepared[0].dir, options.sakura, shots, options.timeout);
       summary.ok = true;
       return;
     }

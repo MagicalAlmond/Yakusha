@@ -33,12 +33,14 @@ window.playerView = (() => {
     deepseek: { provider:"compatible", baseUrl:"https://api.deepseek.com", model:"deepseek-flash" },
     cloud: { provider:"openai", baseUrl:"https://api.openai.com/v1" },
     magpie: { provider:"compatible", baseUrl:"http://127.0.0.1:3425/v1" },
+    sakura: { provider:"compatible", baseUrl:SAKURA_URL, apiFormat:"sakura" },
     local: { provider:"compatible", baseUrl:"http://127.0.0.1:11434/v1" },
     custom: { provider:"compatible", baseUrl:"" },
   };
   function presetFor(values) {
+    if (values.apiFormat === "sakura") return "sakura";
     if (values.provider === "compatible" && values.baseUrl && values.baseUrl === read("yakusha.magpieEndpoint", "")) return "magpie";
-    return Object.keys(presets).find(id => presets[id].provider === values.provider && presets[id].baseUrl === values.baseUrl) || "";
+    return Object.keys(presets).find(id => id !== "sakura" && presets[id].provider === values.provider && presets[id].baseUrl === values.baseUrl) || "";
   }
   function expandService(expanded) {
     $("service-technical").hidden = !expanded;
@@ -53,14 +55,18 @@ window.playerView = (() => {
     for (const id of Object.keys(presets)) {
       $(id + "-preset").setAttribute("aria-pressed", String(simple ? id === "deepseek" : id === servicePreset));
     }
-    for (const [id, value] of [["provider", defaults?.provider], ["api-format", "chat-completions"],
+    for (const [id, value] of [["provider", defaults?.provider], ["api-format", defaults?.apiFormat || "chat-completions"],
       ["base-url", defaults?.baseUrl], ["model", defaults?.model]]) {
       const field = $("config-" + id);
       field.classList.toggle("is-prefilled", Boolean(defaults && value && field.value === value));
     }
     details.hidden = !simple;
     if (reset || !simple) expandService(!simple);
-    setText("setup-tip", label(deepseek ? "deepseek" : servicePreset === "magpie" ? "magpie" : "setup"));
+    const sakura = $("config-api-format").value === "sakura";
+    $("config-options").hidden = $("play-key").hidden = sakura;
+    $("manage-key").closest("section").hidden = sakura;
+    $("config-api-format").parentElement.querySelector("small").hidden = sakura;
+    setText("setup-tip", label(sakura ? "sakura" : deepseek ? "deepseek" : servicePreset === "magpie" ? "magpie" : "setup"));
   }
   function setService(envelope, reset = true, savedPreset) {
     const values = envelope.values || {};
@@ -87,8 +93,8 @@ window.playerView = (() => {
     setText("confirm-title", title);
     setText("confirm-info", message);
     setText("confirm-yes", action);
-    $("price-row").hidden = !lengths;
-    $("confirm-key-row").hidden = !lengths || $("key-use").disabled;
+    $("price-row").hidden = !lengths || service.apiFormat === "sakura";
+    $("confirm-key-row").hidden = !lengths || $("key-use").disabled || service.apiFormat === "sakura";
     $("confirm-key").checked = !$("key-use").disabled && $("key-use").checked;
     const limit = $("entry-limit");
     $("limit-row").hidden = !lengths;
@@ -101,7 +107,7 @@ window.playerView = (() => {
       const tokens = lengths ? Math.ceil(lengths.slice(0, Number(limit.value) || lengths.length).reduce((a, b) => a+b, 0)) : 0;
       if (lengths) plannedTokens = tokens;
       const cost = price.value ? (Number(price.value) * tokens / 1e6).toFixed(3) : label("unknown");
-      setText("estimate", tokens ? label("cost", { tokens: tokens.toLocaleString(), cost }) : "");
+      setText("estimate", tokens && service.apiFormat !== "sakura" ? label("cost", { tokens: tokens.toLocaleString(), cost }) : "");
     };
     limit.oninput = price.oninput = update;
     update();
@@ -163,6 +169,10 @@ window.playerView = (() => {
         if (!flags.useFallback && !configured()) { setup(); return false; }
         const destination = flags.useFallback ? window.retryView.destination() : service;
         if (!destination) return false;
+        if (destination.apiFormat === "sakura" && sourceLang() !== "ja") {
+          showToast({title:"Sakura",detail:t("service.sakuraLang"),kind:"warning"});
+          return false;
+        }
         const keys = new Set(flags.retryKeys);
         const root = currentDir;
         const dict = await window.yakusha.loadDictionary(root);
@@ -181,10 +191,10 @@ window.playerView = (() => {
         const detail = [
           t(flags.useFallback ? "retry.backup" : "retry.primary") + " · " +
             t(dictSelection.size ? "retry.selected" : "retry.matches", {count:keys.size}),
-          label("send", {count:keys.size, endpoint:destination.baseUrl, model:destination.model}),
-          flags["batch-size"] && label("smallRetry", {count:flags["batch-size"]}),
+          label(destination.apiFormat === "sakura" ? "sakuraSend" : "send", {count:keys.size, endpoint:destination.baseUrl, model:destination.model}),
+          destination.apiFormat !== "sakura" && flags["batch-size"] && label("smallRetry", {count:flags["batch-size"]}),
           filtered && t("retry.filteredNotice", {count:filtered}),
-          !flags.useFallback && $("key-use").checked && label("credential"),
+          destination.apiFormat !== "sakura" && !flags.useFallback && $("key-use").checked && label("credential"),
         ].filter(Boolean).join("\n");
         return await ask(t("retry.title"), detail, label("start"));
       }
@@ -193,6 +203,10 @@ window.playerView = (() => {
           return await ask(label("demo"), label("demoHelp"), t("service.provider.mock"));
         }
         setup();
+        return false;
+      }
+      if (service.apiFormat === "sakura" && sourceLang() !== "ja") {
+        showToast({title:"Sakura",detail:t("service.sakuraLang"),kind:"warning"});
         return false;
       }
       Object.assign(flags, {
@@ -213,9 +227,10 @@ window.playerView = (() => {
       // The pipeline processes the longest entries first, including when limited.
       const ratio = sourceLang() === "ja" ? 2 : 0.85;
       const lengths = pending.map(e => e.key.length * ratio).sort((a,b) => b-a);
-      const approved = await ask(label("confirm"), label("send", {
+      const sakura = service.apiFormat === "sakura";
+      const approved = await ask(label("confirm"), label(sakura ? "sakuraSend" : "send", {
         count: pending.length, endpoint: service.baseUrl || "https://api.openai.com/v1", model: service.model,
-      }) + (flags["batch-size"] ? "\n" + label("smallRetry", {count:flags["batch-size"]}) : "") + ($("key-use").checked ? "\n" + label("credential") : ""), label("start"), lengths);
+      }) + (!sakura && flags["batch-size"] ? "\n" + label("smallRetry", {count:flags["batch-size"]}) : "") + (!sakura && $("key-use").checked ? "\n" + label("credential") : ""), label("start"), lengths);
       if (approved) {
         $("key-use").checked = $("confirm-key").checked;
         if ($("entry-limit").value) flags.limit = Number($("entry-limit").value);
@@ -659,11 +674,17 @@ window.playerView = (() => {
     const source = dictSelectedKey, root = currentDir, draft = $("dict-text").value;
     if (!source || !root || busy()) return;
     if (!configured()) { setup(); return; }
-    if (!await ask(label("suggest"), label("single", { model:service.model, endpoint:service.baseUrl || "https://api.openai.com/v1" }), label("suggest"))) return;
+    const sakura = service.apiFormat === "sakura";
+    if (sakura && sourceLang() !== "ja") {
+      showToast({title:"Sakura",detail:t("service.sakuraLang"),kind:"warning"});
+      return;
+    }
+    if (!await ask(label("suggest"), label(sakura ? "sakuraSingle" : "single", { model:service.model, endpoint:service.baseUrl || "https://api.openai.com/v1" }), label("suggest"))) return;
     $("suggest").disabled = true;
     try {
       const reply = await window.yakusha.testProvider({
-        ...service, useStoredKey:$("key-use").checked, engine:ui.engine, lang:sourceLang(), entry:{key:source, root},
+        ...service, ...(sakura ? {maxTokens:"512"} : {}), useStoredKey:!sakura && $("key-use").checked,
+        engine:ui.engine, lang:sourceLang(), entry:{key:source, root},
       });
       if (source !== dictSelectedKey || currentDir !== root || draft !== $("dict-text").value) return;
       if (!reply.ok) throw new Error(providerFailure(reply.error));
@@ -715,11 +736,11 @@ window.playerView = (() => {
   $("nav-dictionary").addEventListener("click", () => {
     if (currentDir && !dictState && !busy()) loadDictionary();
   });
-  for (const [id, {provider, baseUrl:url, model}] of Object.entries(presets)) {
+  for (const [id, {provider, baseUrl:url, model, apiFormat}] of Object.entries(presets)) {
     $(id + "-preset").onclick = () => {
       servicePreset = id;
       $("config-provider").value = provider;
-      $("config-api-format").value = "chat-completions";
+      $("config-api-format").value = apiFormat || "chat-completions";
       $("config-base-url").value = url;
       $("config-model").value = model || "";
       $("key-use").checked = false;
@@ -738,11 +759,9 @@ window.playerView = (() => {
   for (const id of ["config-base-url", "config-provider", "config-api-format"]) {
     $(id).addEventListener("input", () => {
       $("key-use").checked = false;
-      if (id !== "config-api-format") {
-        clearModelChoices();
-        const detected = presetFor(readConfigForm());
-        if (id === "config-provider" || servicePreset !== "magpie" || detected === "deepseek") servicePreset = detected;
-      }
+      if (id !== "config-api-format" || servicePreset === "sakura" || $("config-api-format").value === "sakura") clearModelChoices();
+      const detected = presetFor(readConfigForm());
+      if (id === "config-provider" || servicePreset !== "magpie" || ["deepseek","sakura"].includes(detected)) servicePreset = detected;
       serviceTip();
       resetProbe();
     });

@@ -17,6 +17,7 @@ import process from "node:process";
 
 import { deepSeekKey, isDeepSeekEndpoint, DEFAULT_MAX_TOKENS, REASONING_EFFORTS } from "../pipeline/provider.js";
 import { CliError } from "./envelope.js";
+import { localSakuraUrl } from "../pipeline/sakura.js";
 
 /** The endpoint used when provider is openai and no base URL is configured. */
 export const DEFAULT_BASE_URL = "https://api.openai.com/v1";
@@ -31,7 +32,7 @@ export const DEFAULT_TRANSLATION_PROMPT = [
 export const DEFAULT_API_FORMAT = "chat-completions";
 
 /** API wire formats a user may select. */
-export const API_FORMATS = ["chat-completions", "responses"];
+export const API_FORMATS = ["chat-completions", "responses", "sakura"];
 
 /** Keys a user may read or write with the config command. */
 export const CONFIG_KEYS = [
@@ -115,6 +116,9 @@ export function validateConfigValue(key, value) {
       if (!result.ok) return result;
       normalized[field] = result.value;
     }
+    if (normalized.apiFormat === "sakura" && !localSakuraUrl(normalized.baseUrl)) {
+      return {ok:false,message:"Sakura requires a loopback URL"};
+    }
     return {ok:true, value:JSON.stringify(normalized)};
   }
   if (key === "provider") {
@@ -137,7 +141,7 @@ export function validateConfigValue(key, value) {
     if (typeof value !== "string") return { ok: false, message: "apiFormat must be a string" };
     const normalised = value.trim().toLowerCase();
     if (!API_FORMATS.includes(normalised)) {
-      return { ok: false, message: "apiFormat must be chat-completions or responses" };
+      return { ok: false, message: "apiFormat must be chat-completions or responses or sakura" };
     }
     return { ok: true, value: normalised };
   }
@@ -389,7 +393,8 @@ export function resolveEffective(loaded, options = {}) {
 
   let apiKey;
   const keyFlag = text(flags["api-key"]);
-  if (keyFlag) apiKey = { set: true, source: "--api-key" };
+  if (apiFormat.value === "sakura") apiKey = { set: false, source: null };
+  else if (keyFlag) apiKey = { set: true, source: "--api-key" };
   else if (isDeepSeekEndpoint(baseUrl.value)) {
     const set = Boolean(deepSeekKey(env));
     apiKey = { set, source: set ? "DEEPSEEK_API_KEY" : null };

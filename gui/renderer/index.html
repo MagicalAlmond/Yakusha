@@ -359,6 +359,7 @@
                   <button id="deepseek-preset" type="button">DeepSeek</button>
                   <button id="cloud-preset" type="button" data-i18n="player.cloud"></button>
                   <button id="magpie-preset" type="button" aria-pressed="false">Magpie</button>
+                  <button id="sakura-preset" type="button" aria-pressed="false">Sakura</button>
                   <button id="local-preset" type="button" data-i18n="player.local"></button>
                   <button id="custom-preset" type="button" data-i18n="player.custom"></button>
                   <button id="play-key" type="button" data-i18n="player.key"></button>
@@ -369,7 +370,7 @@
                 <div class="card-head"><div><div class="card-kicker" data-i18n="service.kicker">Translation service</div><h2 data-i18n="service.title">Provider and model</h2><p class="small" data-i18n="settings.service.copy">The model that turns source lines into your target language.</p></div><span class="chip teal" data-i18n="settings.openaiCompatible">OpenAI compatible</span></div>
                 <div class="form-grid">
                   <label class="form-field"><span data-i18n="service.provider">Provider</span><select id="config-provider"><option value="" data-i18n="service.provider.none">Not configured</option><option value="openai" data-i18n="service.provider.openai">OpenAI</option><option value="compatible" data-i18n="service.provider.compatible">Compatible endpoint</option><option value="mock" data-i18n="service.provider.mock">Mock / demo</option></select><small data-i18n="settings.providerHelp">Works with local and hosted OpenAI-compatible APIs.</small></label>
-                  <label class="form-field"><span data-i18n="service.apiFormat">API format</span><select id="config-api-format"><option value="chat-completions" data-i18n="service.apiFormat.chat">Chat Completions (/chat/completions)</option><option value="responses" data-i18n="service.apiFormat.responses">Responses (/responses)</option></select><small data-i18n="settings.formatHelp">Use Responses only when the provider recommends it.</small></label>
+                  <label class="form-field"><span data-i18n="service.apiFormat">API format</span><select id="config-api-format"><option value="chat-completions" data-i18n="service.apiFormat.chat">Chat Completions (/chat/completions)</option><option value="responses" data-i18n="service.apiFormat.responses">Responses (/responses)</option><option value="sakura">Sakura v1</option></select><small data-i18n="settings.formatHelp">Use Responses only when the provider recommends it.</small></label>
                   <label class="form-field full"><span data-i18n="service.baseUrl">Base URL</span><input id="config-base-url" type="url" placeholder="http://127.0.0.1:11434/v1"><small data-i18n="settings.baseUrlHelp">Required for local services. Requests are sent from this machine only.</small></label>
                 </div>
                 </div>
@@ -433,11 +434,12 @@
                 </div><span class="chip teal" id="fallback-status"></span></div>
                 <div class="form-grid">
                   <label class="form-field"><span data-i18n="service.apiFormat"></span>
-                    <select id="fallback-format"><option value="chat-completions">Chat Completions</option><option value="responses">Responses</option></select>
+                    <select id="fallback-format"><option value="chat-completions">Chat Completions</option><option value="responses">Responses</option><option value="sakura">Sakura v1</option></select>
                   </label>
                   <label class="form-field"><span data-i18n="retry.key"></span><input type="password" id="fallback-key" autocomplete="off"></label>
                   <label class="form-field full"><span data-i18n="service.baseUrl"></span>
-                    <span class="input-with-action"><input type="url" id="fallback-url" placeholder="https://api.openai.com/v1"><button class="inline-action" id="fallback-magpie" type="button">Magpie</button></span>
+                    <span class="input-with-action"><input type="url" id="fallback-url" placeholder="https://api.openai.com/v1"><button class="inline-action" id="fallback-magpie" type="button">Magpie</button><button class="inline-action" id="fallback-sakura" type="button">Sakura</button></span>
+                    <small id="fallback-sakura-tip" data-i18n="player.sakura" hidden></small>
                   </label>
                   <label class="form-field full"><span data-i18n="service.model"></span>
                     <span class="input-with-action"><input type="text" id="fallback-model" list="fallback-models" autocomplete="off" placeholder="group/workbuddy"><button class="inline-action" id="fallback-list" data-i18n="service.fetchModels" type="button"></button></span>
@@ -462,7 +464,7 @@
                   </div>
                   <p class="small" data-i18n="service.outputHint"></p>
                 </details>
-                <p class="small" data-i18n="retry.keyHint"></p>
+                <p class="small" id="fallback-key-tip" data-i18n="retry.keyHint"></p>
                 <div class="form-actions">
                   <button class="btn primary" id="fallback-save" type="button" data-i18n="retry.save"></button>
                   <button class="btn" id="fallback-test" type="button" data-i18n="retry.test"></button>
@@ -587,6 +589,7 @@
       <button value="deepseek"><b>DeepSeek</b><span data-i18n="player.deepseek"></span></button>
       <button value="cloud"><b data-i18n="player.cloud"></b><span data-i18n="player.cloudNote"></span></button>
       <button value="magpie"><b>Magpie</b><span data-i18n="player.magpieNote"></span></button>
+      <button value="sakura"><b>Sakura</b><span data-i18n="player.sakuraNote"></span></button>
       <button value="local"><b data-i18n="player.local"></b><span data-i18n="player.localNote"></span></button>
       <button value="custom"><b data-i18n="player.custom"></b><span data-i18n="player.customNote"></span></button>
       <button value="import"><b data-i18n="player.import"></b><span>JSON · CSV · TSV · JSONL</span></button>

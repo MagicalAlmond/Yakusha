@@ -2,6 +2,7 @@ window.monitorView = (() => {
   const api = window.yakusha;
   const tr = (zh, en) => uiLanguage === "zh" ? zh : en;
   const names = {
+    alignment:["行号不匹配","Line mismatch"],
     text:["正文","Text"], retry:["补译","Retry"], trial:["单条试译","Suggestion"], connection:["连接测试","Connection test"], ocr:["图片文字","OCR"],
     partial:["部分完成","Partial"], done:["完成","Complete"], running:["进行中","Running"], error:["中断","Interrupted"],
     ok:["通过","Passed"], limited:["限流","Rate limit"], balance:["余额不足","Insufficient balance"], cancelled:["已取消","Cancelled"],
@@ -92,7 +93,7 @@ window.monitorView = (() => {
     showPage("dictionary");
     setDictionaryFilter("pending");
     const select = $("pending-reason");
-    select.value = reason === "limited" ? "request" : reason === "balance" ? "untouched" : reason;
+    select.value = ({limited:"request", balance:"untouched", alignment:"invalid"})[reason] || reason;
     select.dispatchEvent(new Event("change"));
   }
   function overview(task) {

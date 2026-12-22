@@ -22,6 +22,7 @@ import { categoryOf, plainName, databaseGlossary } from "./lexicon.js";
 import { buildGlossaryIndex, matchGlossary } from "./glossary.js";
 import { wrapText } from "./wrap.js";
 import { isPopup, validPopup } from "../core/popups.js";
+import { sakuraHasText, sakuraPlan } from "./sakura.js";
 
 // Popup layouts have their own line break syntax and dynamic field widths.
 // Never insert a hard wrap inside a placeholder, even on a later re-wrap.
@@ -481,18 +482,22 @@ async function runBatch(batch, options, glossaryIndex, billing, queued) {
   while (queue.length && !billing.exhausted && !options.signal?.aborted) {
     const { pending, attempt, recovery, parent, queued:ready } = queue.shift();
     if (recovery && recoveryRequests >= 8) break;
-    const request = {
+    const terms = selectGlossary(options.glossary, pending, glossaryIndex);
+    const plan = provider.sakura ? sakuraPlan(pending, terms) : null;
+    const request = plan ? {
+      systemPrompt:plan.system, userPrompt:plan.prompt, signal:options.signal,
+    } : {
       systemPrompt: systemPrompt({
         targetLang: options.targetLang,
         translationPrompt: options.translationPrompt,
-        glossary: selectGlossary(options.glossary, pending, glossaryIndex),
+        glossary: terms,
         maxColumns: options.maxColumns,
         profile: options.profile,
       }),
       userPrompt: userPrompt(pending),
       signal: options.signal,
     };
-    if (pending.some(isPopup)) {
+    if (!plan && pending.some(isPopup)) {
       request.systemPrompt += "\nFor item and currency notifications, preserve all template tokens in order, including \\I[_icon], _name, _num, _desc1, _desc2, \\G, \\n and colour codes. Translate only the surrounding words.";
     }
     const trace = options.trace?.attempt(group, parent, pending.length, ready);
@@ -503,6 +508,7 @@ async function runBatch(batch, options, glossaryIndex, billing, queued) {
       if (recovery) recoveryRequests += 1;
       reply = await provider.complete(request);
       trace?.received();
+      if (plan) reply = plan.decode(reply);
     } catch (error) {
       trace?.end(0, error?.code || "E_PROVIDER", options.signal?.aborted);
       if (error?.code === "E_BALANCE") {
@@ -512,9 +518,10 @@ async function runBatch(batch, options, glossaryIndex, billing, queued) {
       const code = error?.code;
       const outputLimit = code === "E_TRUNCATED" || code === "E_REASONING_BUDGET";
       if (code === "E_REASONING_BUDGET") budgetHits++;
-      if (outputLimit || code === "E_CONTENT_FILTER") {
+      const alignment = code === "E_SAKURA_ALIGNMENT";
+      if (alignment || outputLimit || code === "E_CONTENT_FILTER") {
         for (const { key } of pending) rejections.set(key, { key, reason: code });
-        if (outputLimit && options.recoverTruncated === true && pending.length > 1) {
+        if ((alignment || (outputLimit && options.recoverTruncated === true)) && pending.length > 1) {
           const mid = Math.ceil(pending.length / 2);
           next(pending.slice(0, mid), 1, true);
           next(pending.slice(mid), 1, true);
@@ -582,6 +589,15 @@ async function runBatch(batch, options, glossaryIndex, billing, queued) {
 export async function translateDictionary(dict, options) {
   const provider = options.provider;
   if (!provider || typeof provider.complete !== "function") throw new Error("no provider given");
+  if (provider.sakura) {
+    if ((options.sourceLanguage && options.sourceLanguage !== "ja") ||
+        (options.targetLang && !["Simplified Chinese","zh","zh-CN"].includes(options.targetLang))) {
+      throw Object.assign(new Error("Sakura only supports Japanese to Simplified Chinese"), {code:"E_CONFIG"});
+    }
+    options = {...options, batchSize:Math.min(options.batchSize || 6,6),
+      charBudget:Math.min(options.charBudget || 480,480), concurrency:Math.min(options.concurrency || 2,4),
+      translationPrompt:"sakura-v1-numbered", strictCodes:true};
+  }
 
   // The source language decides the prompt wording and what counts as an
   // untranslated echo, so it is resolved once, before anything reads the
@@ -679,7 +695,7 @@ export async function translateDictionary(dict, options) {
   for (const item of items) {
     // Some RPG Maker messages use an ideographic space as a layout spacer.
     // Keep its exact bytes locally, even when retrying an old empty rejection.
-    if (item.key.length && !item.key.trim()) {
+    if (item.key.length && (!item.key.trim() || provider.sakura && !sakuraHasText(item.key))) {
       const entry = dict.entries[item.key];
       entry.text = item.key;
       delete entry.error;

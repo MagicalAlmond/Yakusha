@@ -19,7 +19,7 @@ export function readUsage(u) {
 
 const reasons = {
   E_TRUNCATED:"truncated", E_REASONING_BUDGET:"budget", E_CONTENT_FILTER:"filtered",
-  E_BALANCE:"balance", E_NETWORK:"network", E_RESPONSE_FORMAT:"invalid",
+  E_BALANCE:"balance", E_NETWORK:"network", E_RESPONSE_FORMAT:"invalid", E_SAKURA_ALIGNMENT:"alignment",
 };
 
 function quality(entries, options, corrected) {

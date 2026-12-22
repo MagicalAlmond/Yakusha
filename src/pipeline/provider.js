@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import path from "node:path";
+import { localSakuraUrl } from "./sakura.js";
 
 /**
  * Translation providers.
@@ -9,10 +10,11 @@ import path from "node:path";
  * glossary, progress - lives in the pipeline, so adding a backend is a small,
  * self contained file.
  *
- * Two wire formats ship today:
+ * Wire formats:
  *
  *   chat-completions   any OpenAI compatible /chat/completions endpoint
  *   responses          the OpenAI Responses API (/responses)
+ *   sakura             local Sakura v1 numbered lines over chat completions
  *
  * The names openai and compatible both build the same provider; the configured
  * apiFormat chooses the endpoint shape. mock is deterministic and used by the
@@ -39,7 +41,7 @@ import path from "node:path";
  * @property {string} [baseUrl]
  * @property {string} [apiKey]
  * @property {string} [model]
- * @property {string} [apiFormat] "chat-completions" or "responses"
+ * @property {string} [apiFormat] "chat-completions", "responses" or "sakura"
  * @property {number} [temperature]
  * @property {number} [timeoutMs]
  * @property {number} [maxTokens]
@@ -48,7 +50,7 @@ import path from "node:path";
  */
 
 const DEFAULT_BASE_URL = "https://api.openai.com/v1";
-const API_FORMATS = new Set(["chat-completions", "responses"]);
+const API_FORMATS = new Set(["chat-completions", "responses", "sakura"]);
 export const REASONING_EFFORTS = ["default", "none", "low", "medium", "high"];
 export const DEFAULT_MAX_TOKENS = 4096;
 
@@ -94,6 +96,10 @@ export function mockProvider(options = {}) {
  * @param {string} effort
  */
 function requestBody(baseUrl, apiFormat, model, systemPrompt, userPrompt, temperature, maxTokens, effort) {
+  if (apiFormat === "sakura") return {
+    model, temperature, top_p:0.3, max_tokens:maxTokens, stream:false,
+    messages:[{role:"system",content:systemPrompt},{role:"user",content:userPrompt}],
+  };
   const explicit = effort !== "default";
   const deepSeek = isDeepSeekEndpoint(baseUrl);
   const official = /^https:\/\/api\.openai\.com\/v1$/i.test(baseUrl);
@@ -212,32 +218,35 @@ export function openaiProvider(options = {}) {
   // endpoint). Both values must come from a flag, an environment variable or
   // the user config file, so a missing setup fails locally before any request.
   const baseUrl = (options.baseUrl || process.env.YAKUSHA_BASE_URL || DEFAULT_BASE_URL).replace(/\/+$/, "");
-  const apiKey = providerKey(options, baseUrl);
   const model = options.model || process.env.YAKUSHA_MODEL;
   const apiFormat = String(options.apiFormat || "chat-completions").toLowerCase();
+  const sakura = apiFormat === "sakura";
+  if (sakura && !localSakuraUrl(baseUrl)) throw providerError("Sakura requires a loopback URL", "E_CONFIG");
+  const apiKey = sakura ? null : providerKey(options, baseUrl);
   if (!model) {
     throw providerError("no model configured: pass --model or set YAKUSHA_MODEL", "E_CONFIG");
   }
-  if (!apiKey) {
+  if (!sakura && !apiKey) {
     if (isDeepSeekEndpoint(baseUrl)) throw providerError("DEEPSEEK_API_KEY is not configured", "E_CONFIG");
     throw providerError("no API key configured: pass --api-key or set YAKUSHA_API_KEY or OPENAI_API_KEY", "E_CONFIG");
   }
   if (!API_FORMATS.has(apiFormat)) {
-    throw providerError("apiFormat must be chat-completions or responses", "E_CONFIG");
+    throw providerError("apiFormat must be chat-completions or responses or sakura", "E_CONFIG");
   }
-  const temperature = options.temperature === undefined ? 0.3 : options.temperature;
+  const temperature = options.temperature ?? (sakura ? 0.1 : 0.3);
   const timeoutMs = options.timeoutMs || 120000;
-  const maxTokens = options.maxTokens ?? DEFAULT_MAX_TOKENS;
-  const effort = options.reasoningEffort ?? "default";
-  if (!Number.isSafeInteger(maxTokens) || maxTokens < 1 || !REASONING_EFFORTS.includes(effort)) {
+  const maxTokens = sakura ? Math.min(options.maxTokens ?? 512,512) : options.maxTokens ?? DEFAULT_MAX_TOKENS;
+  const effort = sakura ? undefined : options.reasoningEffort ?? "default";
+  if (!Number.isSafeInteger(maxTokens) || maxTokens < 1 || (!sakura && !REASONING_EFFORTS.includes(effort))) {
     throw providerError("Invalid output limit or reasoning effort", "E_CONFIG");
   }
   const fetchImpl = options.fetchImpl || fetch;
 
   return {
     name: "openai:" + model + " (" + apiFormat + ")",
-    metrics: { model, apiFormat, maxTokens, effort, temperature:effort === "default" ? temperature : undefined,
-      service:isDeepSeekEndpoint(baseUrl) ? "DeepSeek" : /^https:\/\/api\.openai\.com\//i.test(baseUrl) ? "OpenAI" :
+    sakura,
+    metrics: { model, apiFormat, maxTokens, effort, temperature:sakura || effort === "default" ? temperature : undefined,
+      service:sakura ? "Sakura" : isDeepSeekEndpoint(baseUrl) ? "DeepSeek" : /^https:\/\/api\.openai\.com\//i.test(baseUrl) ? "OpenAI" :
         /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\]):3425(?:\/|$)/i.test(baseUrl) ? "Magpie" : "compatible" },
     async complete(context) {
       const controller = new AbortController();
@@ -306,8 +315,10 @@ export async function listModels(options = {}) {
   if (provider === "compatible" && !options.baseUrl && !process.env.YAKUSHA_BASE_URL) {
     throw providerError("no base URL configured for provider compatible: pass --base-url or configure baseUrl", "E_CONFIG");
   }
-  const apiKey = providerKey(options, baseUrl);
-  if (!apiKey) {
+  const sakura = String(options.apiFormat).toLowerCase() === "sakura";
+  if (sakura && !localSakuraUrl(baseUrl)) throw providerError("Sakura requires a loopback URL", "E_CONFIG");
+  const apiKey = sakura ? null : providerKey(options, baseUrl);
+  if (!sakura && !apiKey) {
     if (isDeepSeekEndpoint(baseUrl)) throw providerError("DEEPSEEK_API_KEY is not configured", "E_CONFIG");
     throw providerError("no API key configured: pass --api-key or set YAKUSHA_API_KEY or OPENAI_API_KEY", "E_CONFIG");
   }
@@ -319,7 +330,7 @@ export async function listModels(options = {}) {
     const response = await fetchImpl(baseUrl + "/models", {
       redirect:"error",
       method: "GET",
-      headers: { authorization: "Bearer " + apiKey },
+      headers: apiKey ? { authorization: "Bearer " + apiKey } : {},
       signal: controller.signal,
     });
     const text = await response.text();
