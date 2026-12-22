@@ -104,6 +104,7 @@ test("fallback sends only selected pending text and refuses changed profiles or 
     for await (const chunk of req) body += chunk;
     const {items} = JSON.parse(JSON.parse(body).input);
     requests.push(items.map(row => row.text));
+    if (requests.length === 2) return res.writeHead(502).end();
     const translations = items.map(({i}) => ({i,t:"补译"}));
     res.end(JSON.stringify({output_text:requests.length === 1 ? "bad" : JSON.stringify({translations})}));
   });
@@ -125,13 +126,18 @@ test("fallback sends only selected pending text and refuses changed profiles or 
   }
   assert.equal(requests.length, 0);
   assert.equal((await retry(["key001"])).formatRejected, 1);
+  const failed = await retry(["key003","key001"]);
+  assert.equal(failed.failedBatches, 2);
+  assert.deepEqual(failed.retryRequestIndices, [0,1]);
+  assert.equal(failed.filtered || 0, 0);
+  assert.equal(read().entries.key003.error, "E_REQUEST_FAILED");
   assert.equal(read().entries.key001.error, "E_CONTENT_FILTER");
   const result = await retry(["key001","key003"]);
   assert.equal(result.translationMode, "simple");
   assert.equal(result.translated, 2);
   assert.equal(result.progress.pending, 2);
   assert.equal((await retry(["key001"])).error.code, "E_DICTIONARY");
-  assert.deepEqual(requests, [["key001"],["key001","key003"]]);
+  assert.deepEqual(requests, [["key001"],["key001","key003"],["key001","key003"]]);
   const {entries} = read();
   for (const k of ["key000","key002","key004"]) assert.deepEqual(entries[k], data.entries[k]);
   for (const k of ["key001","key003"]) {
@@ -180,6 +186,17 @@ test("GUI counts mixed failures separately, preserves old translations and respe
   const {entries} = JSON.parse(fs.readFileSync(file, "utf8"));
   assert.equal(entries.key004.text, "开始游戏");
   assert.equal(entries.key005.text, "舊譯");
+  // The renderer must be able to select the network failure alone even if
+  // dictionary order differs from selection order and both rows were filtered.
+  entries.key000.error = "E_CONTENT_FILTER";
+  fs.writeFileSync(file, JSON.stringify({...saved, entries}));
+  const mixed = await translate({retryKeys:["key002", "key001", "key000", "key003"]});
+  assert.deepEqual(mixed.retryRequestIndices, [2]);
+  assert.deepEqual([mixed.failedBatches, mixed.filtered, mixed.truncated, mixed.formatRejected], [1,1,1,1]);
+  const latest = JSON.parse(fs.readFileSync(file, "utf8")).entries;
+  assert.equal(latest.key000.error, "E_CONTENT_FILTER");
+  assert.equal(latest.key001.error, "E_CONTENT_FILTER");
+  assert.equal(result.retryRequestIndices, undefined);
 });
 
 test("simple translation seeds exact terms, then sends only relevant names and verifies drift", async t => {

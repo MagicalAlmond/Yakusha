@@ -1107,6 +1107,14 @@ async function commandTranslate(dir, flags, sink, onProgress, opts = {}) {
   if (result.truncated) sink.warn("Output limit reached. " + result.truncated + " entries remain untranslated.");
   const filtered = result.rejected.filter(item => item.reason === "E_CONTENT_FILTER").length;
   const formatRejected = result.rejected.length - result.failed - filtered - result.truncated;
+  // A previous content filter must remain sticky for home-screen resume.
+  // Identify transport failures for this selection by index, never by raw text
+  // or provider messages (the result envelope is written to the desktop log).
+  let retryRequestIndices;
+  if (selectedKeys && result.failed) {
+    const failed = new Set(result.rejected.filter(row => row.requestFailed).map(row => row.key));
+    retryRequestIndices = [...selectedKeys].flatMap((key, i) => failed.has(key) ? [i] : []);
+  }
   if (filtered) sink.warn("Service filtered batches containing " + filtered + " entries. They remain untranslated.");
   if (result.stopReason) sink.warn("Insufficient provider balance (HTTP 402). Progress saved. Top up and resume translation.");
   sink.out("provider  : " + provider.name);
@@ -1137,6 +1145,7 @@ async function commandTranslate(dir, flags, sink, onProgress, opts = {}) {
       translationMode,
       ocr,
       failedBatches: result.failed,
+      ...(retryRequestIndices ? {retryRequestIndices} : {}),
       ...(formatRejected > 0 ? {formatRejected} : {}),
       ...(result.recoveryRequests || result.truncated ? {
         recoveryRequests:result.recoveryRequests, recovered:result.recovered, truncated:result.truncated,

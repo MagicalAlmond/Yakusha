@@ -236,7 +236,9 @@ function visibleDictionaryEntries(ignoreReason = false) {
   const reason = !ignoreReason && dictFilter === "pending" && $("pending-reason")?.value;
   return dictionaryEntries().filter((entry) => {
     if (dictFilter === "pending" && !entry.pending) return false;
-    if (reason && pendingReason(entry) !== reason) return false;
+    if (reason === "lastRequest") {
+      if (!window.retryView?.failedLastTime(entry.key)) return false;
+    } else if (reason && pendingReason(entry) !== reason) return false;
     if (dictFilter === "translated" && entry.pending) return false;
     if (dictFilter === "flagged" && !dictionaryFlagged(entry)) return false;
     if (["marked", "approved"].includes(dictFilter) && entry.review !== dictFilter) return false;
@@ -609,6 +611,7 @@ function summaryFor(command, envelope) {
     const tail = e.pending !== undefined ? t("summary.pending", { pending: e.pending }) : "";
     const details = [];
     if (e.recoveryRequests) details.push(t("player.recovered", {count:e.recovered, requests:e.recoveryRequests}));
+    if (e.filtered) details.push(t("retry.filtered") + " " + e.filtered);
     if (e.truncated) details.push(t("player.truncated", {count:e.truncated}));
     if (e.formatRejected) details.push(t("player.formatRejected", {count:e.formatRejected}));
     if (e.failedBatches) details.push(t("player.requestFailed", {count:e.failedBatches}));
@@ -1467,7 +1470,8 @@ async function executeCommand(command, args, flags) {
   }
   if (cancel) cancel.disabled = true;
   setHidden("progress", true);
-  const toastKind = envelope.cancelled ? "warning" : envelope.ok ? "success" : envelope.outcome === "findings" ? "warning" : "error";
+  const incomplete = command === "translate" && envelope.rejected > 0;
+  const toastKind = envelope.cancelled || incomplete ? "warning" : envelope.ok ? "success" : envelope.outcome === "findings" ? "warning" : "error";
   updateToast(pending, { title: commandLabel(command), detail: envelope.cancelled ? t("player.paused") : summaryFor(command, envelope), kind: toastKind, timeout: envelope.ok ? 4200 : 8000 });
   setLastRunResult(command, envelope);
   if (envelope.error && envelope.error.code === "E_CONFIG") setHidden("service-banner", false);

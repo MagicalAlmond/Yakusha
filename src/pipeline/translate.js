@@ -53,6 +53,7 @@ function wrapOptions(options) {
  * @typedef {object} Rejection
  * @property {string} key
  * @property {string} reason
+ * @property {boolean} [requestFailed] The provider request failed before a usable response.
  * @property {string} [target]
  */
 
@@ -515,7 +516,7 @@ async function runBatch(batch, options, glossaryIndex, billing) {
       const message = error?.message || String(error);
       for (const { key } of pending) {
         rejections.delete(key);
-        failures.push({ key, reason: "request failed: " + message });
+        failures.push({ key, reason: "request failed: " + message, requestFailed:true });
       }
       options.log?.("batch failed: " + message);
       continue;
@@ -746,7 +747,7 @@ export async function translateDictionary(dict, options) {
         failed += batch.length;
         const message = error && error.message ? error.message : String(error);
         for (const item of batch) {
-          rejected.push({ key: item.key, reason: "request failed: " + message });
+          rejected.push({ key: item.key, reason: "request failed: " + message, requestFailed:true });
           const entry = dict.entries[item.key];
           if (!entry.text && entry.error !== "E_CONTENT_FILTER") entry.error = "E_REQUEST_FAILED";
         }

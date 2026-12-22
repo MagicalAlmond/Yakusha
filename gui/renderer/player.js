@@ -182,6 +182,7 @@ window.playerView = (() => {
           t(flags.useFallback ? "retry.backup" : "retry.primary") + " · " +
             t(dictSelection.size ? "retry.selected" : "retry.matches", {count:keys.size}),
           label("send", {count:keys.size, endpoint:destination.baseUrl, model:destination.model}),
+          flags["batch-size"] && label("smallRetry", {count:flags["batch-size"]}),
           filtered && t("retry.filteredNotice", {count:filtered}),
           !flags.useFallback && $("key-use").checked && label("credential"),
         ].filter(Boolean).join("\n");

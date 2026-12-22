@@ -11,6 +11,14 @@ window.retryView = (() => {
   };
   let profile = null, dirty = false, saving = false, sending = false, revision = 0;
   let lastRetry;
+  const failedLastTime = source => lastRetry?.requestKeys.has(source) || false;
+  function describeRetry() {
+    if (!lastRetry) return "";
+    const {done, total, pending, causes, stop} = lastRetry;
+    const detail = Object.entries(causes).filter(([,count]) => count)
+      .map(([type,count]) => label(type) + " " + count);
+    return [label("result", {done,total,pending}), ...detail, stop && t(stop)].filter(Boolean).join(" · ");
+  }
   function reset() {
     service.value = "primary";
     reason.value = "";
@@ -54,10 +62,14 @@ window.retryView = (() => {
     for (const entry of matches) {
       const type = pendingReason(entry);
       counts.set(type, (counts.get(type) || 0) + 1);
+      if (failedLastTime(entry.key)) counts.set("lastRequest", (counts.get("lastRequest") || 0) + 1);
     }
     const selected = reason.value;
     reason.replaceChildren();
-    for (const type of ["", "untouched","filtered","truncated","request","invalid"]) {
+    const types = ["", "untouched","filtered","truncated","request","invalid"];
+    // Keep an emptied result selected so a second click cannot send every row.
+    if (lastRetry?.requestKeys.size || selected === "lastRequest") types.push("lastRequest");
+    for (const type of types) {
       const count = type ? counts.get(type) || 0 : matches.length;
       reason.add(new Option(label(type || "all") + " (" + count + ")", type));
     }
@@ -67,7 +79,7 @@ window.retryView = (() => {
     $("retry-run").disabled = sending || !count;
     const fallback = service.value === "fallback";
     const info = fallback ? (profile && !dirty ? profile.model + " · " + profile.baseUrl : label("needSave")) : "";
-    setText("retry-info", [lastRetry && label("result", lastRetry), info, selected === "filtered" && label("filterHint")].filter(Boolean).join(" · "));
+    setText("retry-info", [describeRetry(), info, selected === "filtered" && label("filterHint")].filter(Boolean).join(" · "));
   }
   function edit(endpointChanged) {
     if (endpointChanged) {
@@ -160,9 +172,20 @@ window.retryView = (() => {
     sending = true;
     refresh();
     try {
-      const result = await run("translate", [root], {retryKeys:keys, useFallback:service.value === "fallback"});
+      const failedOnly = reason.value === "lastRequest";
+      const batchSize = failedOnly ? (lastRetry?.batchSize ? 6 : 16) : undefined;
+      const result = await run("translate", [root], {
+        retryKeys:keys, useFallback:service.value === "fallback",
+        ...(failedOnly ? {"batch-size":batchSize} : {}),
+      });
       if (root === currentDir && Number.isInteger(result?.translated)) {
-        lastRetry = {total:keys.length, done:result.translated, pending:keys.length - result.translated};
+        lastRetry = {
+          batchSize, total:keys.length, done:result.translated, pending:keys.length - result.translated,
+          causes:{filtered:result.filtered, request:result.failedBatches, truncated:result.truncated, invalid:result.formatRejected},
+          requestKeys:new Set((result.retryRequestIndices || []).map(i => keys[i])),
+          stop:result.stopReason === "E_BALANCE" ? "player.balanceSaved" : result.cancelled ? "player.paused" : "",
+        };
+        if (dictFilter === "pending" && reason.value === "lastRequest") changeDictionaryPage();
       }
       if (result?.error?.code === "E_DICTIONARY") notify(label("stale"));
     } catch (error) {
@@ -173,5 +196,5 @@ window.retryView = (() => {
     }
   };
   refresh();
-  return {load, refresh, destination, reset};
+  return {load, refresh, destination, reset, failedLastTime};
 })();

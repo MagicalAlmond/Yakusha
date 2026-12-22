@@ -916,6 +916,7 @@ async function checkFallback(cdp, file, shots, timeout) {
     if (!body.input.startsWith("{")) return response.end(JSON.stringify({output_text:"试译成功"}));
     const {items} = JSON.parse(body.input);
     incoming.push(items.map(row => row.text));
+    if (incoming.length <= 2) return response.writeHead(502).end();
     response.end(JSON.stringify({output_text:JSON.stringify({translations:items.map(({i})=>({i,t:"来自备用模型"}))})}));
   });
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
@@ -963,12 +964,26 @@ async function checkFallback(cdp, file, shots, timeout) {
     await click("#retry-run");
     await wait('$("player-confirm").open', "retry one row");
     await click("#confirm-yes");
-    await wait('!playerView.busy() && ui.pending === 5 && dictRows.length === 1 && $("retry-info").textContent.includes("1/1")', "fallback translated one row");
+    await wait('!playerView.busy() && ui.pending === 6 && dictRows.length === 2 && $("retry-info").textContent.includes("请求失败 1")', "latest failure separate from historical filter");
+    await cdp.evaluate('$("pending-reason").value="lastRequest"; $("pending-reason").dispatchEvent(new Event("change"))');
+    await wait('dictRows.length === 1 && $("retry-run").textContent.includes("1")', "only retry latest request failure");
+    await click("#retry-run");
+    await wait('$("player-confirm").open && $("confirm-info").textContent.includes("16") && $("confirm-info").textContent.includes("过滤")', "smaller request with filter warning");
+    await click("#confirm-yes");
+    await wait('!$("player-confirm").open && !playerView.busy() && !$("retry-run").disabled && dictRows.length === 1 && $("pending-reason").value === "lastRequest"', "retry failure stays scoped");
+    await click("#retry-run");
+    await wait('$("player-confirm").open && $("confirm-info").textContent.includes("最多重试 6 条")', "second reduction after repeated failure");
+    await click("#confirm-yes");
+    await wait('!playerView.busy() && ui.pending === 5 && dictRows.length === 0 && $("retry-run").disabled && $("retry-info").textContent.includes("1/1")', "success leaves retry scope empty");
+    await cdp.evaluate('$("pending-reason").value="filtered"; $("pending-reason").dispatchEvent(new Event("change"))');
+    await wait('dictRows.length === 1', "other filtered row remains");
     await click("#retry-run");
     await wait('$("player-confirm").open && $("confirm-info").textContent.includes("全部筛选结果")', "retry filtered scope");
     await click("#confirm-yes");
     await wait('!playerView.busy() && ui.pending === 4 && dictRows.length === 0', "retry remaining match");
-    if (wrongCredential || incoming.length !== 2 || incoming.flat().sort().join() !== "保留テスト0,保留テスト1") throw new Error("fallback credential or scope mismatch");
+    if (wrongCredential || incoming.length !== 4 || incoming.some(batch => batch.length !== 1) ||
+        incoming.slice(0,3).some(batch => batch[0] !== incoming[0][0]) ||
+        incoming.slice(2).flat().sort().join() !== "保留テスト0,保留テスト1") throw new Error("fallback credential or scope mismatch");
     const config = await cdp.evaluate('window.yakusha.run("config", ["list"], {}, 0, false)');
     if (config.values.model.value !== "acceptance" || JSON.stringify(config).includes(credential)) throw new Error("changed primary or stored credential");
     const updated = JSON.parse(fs.readFileSync(file, "utf8"));
