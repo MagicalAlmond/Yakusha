@@ -236,6 +236,9 @@ export function openaiProvider(options = {}) {
 
   return {
     name: "openai:" + model + " (" + apiFormat + ")",
+    metrics: { model, apiFormat, maxTokens, effort, temperature:effort === "default" ? temperature : undefined,
+      service:isDeepSeekEndpoint(baseUrl) ? "DeepSeek" : /^https:\/\/api\.openai\.com\//i.test(baseUrl) ? "OpenAI" :
+        /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\]):3425(?:\/|$)/i.test(baseUrl) ? "Magpie" : "compatible" },
     async complete(context) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -254,6 +257,7 @@ export function openaiProvider(options = {}) {
           redirect:"error",
           signal: controller.signal,
         });
+        context.onResponse?.(response.status);
         if (response.status === 402) {
           await response.body?.cancel().catch(() => {});
           throw providerError("Insufficient provider balance (HTTP 402)", "E_BALANCE");
@@ -266,6 +270,7 @@ export function openaiProvider(options = {}) {
           if (response.ok) throw providerError("provider returned invalid JSON");
           body = {message:text};
         }
+        context.onResponse?.(response.status, body);
         checkProviderResult(body, response.status, maxTokens);
         if (!response.ok) throw providerError("provider returned HTTP " + response.status);
         const content = extractProviderText(body, apiFormat);

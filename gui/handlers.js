@@ -61,6 +61,7 @@ export async function runGuiCommand(command, args, opts = {}) {
         },
       },
       onProgress: opts.onProgress || null,
+      onMetric:opts.onMetric,
       signal: opts.signal || null,
     });
     const envelope = buildEnvelope(result.command, result.outcome, result.payload);

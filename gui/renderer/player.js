@@ -220,6 +220,7 @@ window.playerView = (() => {
         $("key-use").checked = $("confirm-key").checked;
         if ($("entry-limit").value) flags.limit = Number($("entry-limit").value);
         pricePerMillion = Number($("price").value);
+        if (pricePerMillion > 0) flags.monitorPrice = pricePerMillion;
       }
       return approved;
     } finally { choosing = false; }
@@ -757,5 +758,6 @@ window.playerView = (() => {
     }
     else applyConfig(result);
   }).catch(() => {});
-  return { ready, render, busy, start, finish, progress, confirm, setService, edited, saved, chooseLauncher };
+  const monitorGames = () => [...library.values()].filter(item => item.root).map(({root,title}) => ({root,title:title || baseName(root)}));
+  return { ready, render, busy, start, finish, progress, confirm, setService, edited, saved, chooseLauncher, monitorGames };
 })();

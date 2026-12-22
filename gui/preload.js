@@ -30,6 +30,10 @@ contextBridge.exposeInMainWorld(WORLD, {
   /** Request cancellation of the running translate; cooperative, in-flight
    *  requests finish, already-translated entries are kept. */
   cancel: () => ipcRenderer.invoke("gui:cancel"),
+  monitorList: (root, roots) => ipcRenderer.invoke("gui:monitor-list", root, roots),
+  monitorReport: id => ipcRenderer.invoke("gui:monitor-report", id),
+  monitorClear: () => ipcRenderer.invoke("gui:monitor-clear"),
+  monitorExport: id => ipcRenderer.invoke("gui:monitor-export", id),
 
   /** Open the native directory picker; resolves to a path or null. */
   pickDirectory: () => ipcRenderer.invoke("gui:pick-directory"),

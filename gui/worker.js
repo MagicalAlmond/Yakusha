@@ -26,6 +26,7 @@ try {
   envelope = await runGuiCommand(command, Array.isArray(args) ? args : [], {
     flags: flags && typeof flags === "object" ? flags : {},
     onProgress: (progress) => parentPort.postMessage({ type: "progress", progress }),
+    onMetric: metric => parentPort.postMessage({type:"metric", metric}),
     onWarning: (line) => parentPort.postMessage({ type: "warning", line: String(line) }),
     onCorrections: record => parentPort.postMessage({ type:"corrections", record }),
     signal: controller.signal,

@@ -25,6 +25,7 @@ import { diagnose } from "../services/doctor.js";
 import { detectProject } from "../engines/registry.js";
 import { createProvider } from "../pipeline/provider.js";
 import { translateDictionary } from "../pipeline/translate.js";
+import { createTrace } from "../pipeline/metrics.js";
 import { VERIFY_KINDS, verifyDictionary } from "../pipeline/verify.js";
 import { buildReport, buildSarif, namesNeedingInput } from "../pipeline/report.js";
 import { repairSpeakerNames } from "../pipeline/speaker.js";
@@ -957,7 +958,9 @@ async function commandTranslate(dir, flags, sink, onProgress, opts = {}) {
   let lastSaved = 0;
   const flush = () => dict.saveDictionary(file, data);
   const recoverTruncated = flags.recoverTruncated === true || flags["recover-truncated"] === true;
+  const trace = !dryRun && !glossaryOnly ? createTrace(opts.onMetric, selectedKeys ? "retry" : "text", provider, flags.useFallback) : null;
   const result = await translateDictionary(data, {
+    trace,
     selectedKeys,
     prioritizeTerms: flags.prioritizeTerms === true,
     recoverTruncated,
@@ -1001,6 +1004,17 @@ async function commandTranslate(dir, flags, sink, onProgress, opts = {}) {
     },
   });
 
+  // Commit the text stage independently. An OCR failure cannot lose the
+  // final batch or inflate the text-only latency with image scanning time.
+  let corrections;
+  if (!dryRun) {
+    dict.saveDictionary(file, data);
+    if (correct && result.translated && !result.cancelled && !result.stopReason) {
+      const keys = pendingKeys.filter(key => data.entries[key].text);
+      corrections = opts.afterTranslation({root:project.root, data, keys, glossary, profile:adapter.profile});
+    }
+    trace?.finish(result, data, corrections?.count);
+  }
   let ocr = { mode: translationMode, scanned: 0, recognized: 0, failed: 0, records: [] };
   if (translationMode === "ocr" && !dryRun && !glossaryOnly && !result.stopReason && !result.cancelled) {
     if (project.engine !== "krkr") {
@@ -1048,10 +1062,13 @@ async function commandTranslate(dir, flags, sink, onProgress, opts = {}) {
           if (source) imageSources.get(source).push({ record, segment });
         }
       }
+      let finishTrace;
       if (imageSources.size > 0) {
         const imageDict = dict.emptyDictionary(project.title || null);
         for (const source of imageSources.keys()) imageDict.entries[source] = { text: "", contexts: [] };
+        const imageTrace = createTrace(opts.onMetric, "ocr", provider);
         const imageResult = await translateDictionary(imageDict, {
+          trace:imageTrace,
           provider,
           recoverTruncated,
           profile: adapter.profile,
@@ -1070,6 +1087,7 @@ async function commandTranslate(dir, flags, sink, onProgress, opts = {}) {
           for (const holder of holders) holder.segment.translation = translation;
         }
         ocr.translated = imageResult.translated;
+        finishTrace = () => imageTrace?.finish(imageResult, imageDict);
         ocr.translationRejected = imageResult.rejected.length;
         if (imageResult.stopReason) result.stopReason = imageResult.stopReason;
         if (imageResult.cancelled) result.cancelled = true;
@@ -1081,6 +1099,7 @@ async function commandTranslate(dir, flags, sink, onProgress, opts = {}) {
       fs.mkdirSync(path.dirname(resultsFile), { recursive: true });
       fs.writeFileSync(resultsFile, JSON.stringify(ocr.records, null, 2) + "\n", "utf8");
       ocr.file = resultsFile;
+      finishTrace?.();
     }
   }
 
@@ -1114,13 +1133,7 @@ async function commandTranslate(dir, flags, sink, onProgress, opts = {}) {
     };
   }
 
-  dict.saveDictionary(file, data);
   const s = dictStats(data);
-  let corrections;
-  if (correct && result.translated && !result.cancelled && !result.stopReason) {
-    const keys = pendingKeys.filter(key => data.entries[key].text);
-    corrections = opts.afterTranslation({root:project.root, data, keys, glossary, profile:adapter.profile});
-  }
   if (result.truncated) sink.warn("Output limit reached. " + result.truncated + " entries remain untranslated.");
   const filtered = result.rejected.filter(item => item.reason === "E_CONTENT_FILTER").length;
   const formatRejected = result.rejected.length - result.failed - filtered - result.truncated - result.reasoningBudget;
@@ -1778,7 +1791,7 @@ export async function runCommand(command, args, opts = {}) {
     const result = await commands.config(args, flags, sink);
     return finalize(command, result);
   }
-  const result = await commands[command](args[0], flags, sink, onProgress, { signal, afterTranslation:opts.afterTranslation });
+  const result = await commands[command](args[0], flags, sink, onProgress, { signal, afterTranslation:opts.afterTranslation, onMetric:opts.onMetric });
   return finalize(command, result);
 }
 

@@ -81,6 +81,10 @@ export function runGuiCommandInWorker(command, args, opts = {}) {
         rememberCorrections(message.record);
         return;
       }
+      if (message.type === "metric") {
+        opts.onMetric?.(message.metric);
+        return;
+      }
       if (message.type === "progress") {
         if (opts.onProgress) opts.onProgress(message.progress);
         return;

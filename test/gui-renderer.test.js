@@ -555,7 +555,8 @@ test("every id the renderer looks up exists in the page", () => {
   }
 });
 
-test("the page has four workspace pages, settings tabs and no SmartScreen note", () => {
+test("the workspace includes translation monitoring, settings tabs and no SmartScreen note", () => {
+  assert.match(fs.readFileSync(path.join(ROOT, "gui", "renderer", "index.html"), "utf8"), /id="page-monitor"/);
   const html = fs.readFileSync(path.join(ROOT, "gui", "renderer", "index.html"), "utf8");
   assert.match(html, /id="nav-overview"/);
   assert.match(html, /id="page-workflow"/);

@@ -47,6 +47,10 @@ const IPC_CHANNELS = [
   "gui:list-models",
   "gui:log-path",
   "gui:log-tail",
+  "gui:monitor-list",
+  "gui:monitor-report",
+  "gui:monitor-export",
+  "gui:monitor-clear",
   "gui:ocr-check",
   "gui:ocr-remote-test",
   "gui:ocr-load",
@@ -283,6 +287,26 @@ test("gui-main: gui:test-provider runs a tiny completion through the mock provid
   const missing = await stub.ipcMain.__invoke("gui:test-provider", null, { provider: "openai" });
   assert.equal(missing.ok, false);
   assert.equal(missing.error.code, "E_CONFIG");
+});
+
+test("gui-main: connection metrics export uses the chosen file and excludes raw replies", async () => {
+  const invoke = (key, ...args) => stub.ipcMain.__invoke("gui:monitor-" + key, null, ...args);
+  await stub.ipcMain.__invoke("gui:test-provider", null, {provider:"mock"});
+  const state = stub.__state();
+  const {tasks:[task]} = await invoke("list");
+  assert.equal(task.phase,"connection");
+  assert.equal(task.success,1);
+  assert.equal(await invoke("export",task.id),null);
+  const filePath = path.join(TEST_CONFIG,"exported.json");
+  state.dialogSaveResult = {canceled:false,filePath};
+  try {
+    assert.equal(await invoke("export",task.id),true);
+    const json = fs.readFileSync(filePath,"utf8");
+    assert.doesNotMatch(json,/ping|translations|userPrompt/);
+    assert.equal(JSON.parse(json).rows.length,1);
+    assert.equal(await invoke("clear"),true);
+    assert.equal(await invoke("report",task.id),null);
+  } finally { state.dialogSaveResult = {canceled:true,filePath:""}; }
 });
 
 test("gui-main: the window is created with the hardened security settings", () => {

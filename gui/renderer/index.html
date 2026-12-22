@@ -7,6 +7,7 @@
   <title>Yakusha — Game localization workbench</title>
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="player.css">
+  <link rel="stylesheet" href="monitor.css">
 </head>
 <body data-page="overview">
   <div class="page-shell">
@@ -21,6 +22,7 @@
         <button class="nav-link" id="nav-overview" type="button" data-page-link="overview"><svg class="line-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 6h12q3 0 4 12 0 3-5-2H7q-5 5-5 2Q3 6 6 6ZM6 11h5m-2.5-2.5v5M15 12h.1M18 10h.1"/></svg><span data-i18n="topnav.workspace">Workspace</span></button>
         <button class="nav-link" id="nav-workflow" type="button"><svg class="line-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 7h4m4 0h8M4 17h8m4 0h4M8 4h4v6H8zM12 14h4v6h-4z"/></svg><span data-i18n="player.tools">Advanced</span></button>
         <button class="nav-link" id="nav-dictionary" type="button" data-page-link="dictionary"><svg class="line-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></svg><span data-i18n="nav.dictionary">Dictionary</span></button>
+        <button class="nav-link" id="nav-monitor" type="button" data-page-link="monitor"><svg class="line-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12h5l3-8 4 16 3-8h5"/></svg><span data-i18n="nav.monitor">Monitor</span></button>
         <button class="nav-link" id="nav-settings" type="button" data-page-link="settings"><svg class="line-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M12 2l9 5v10l-9 5-9-5V7zM16 12a4 4 0 1 0-8 0 4 4 0 1 0 8 0"/></svg><span data-i18n="nav.settings">Settings</span></button>
       </nav>
       <div class="top-actions">
@@ -119,6 +121,7 @@
                 <select id="play-lang"><option value="ja" data-i18n="translation.ja">Japanese</option><option value="en" data-i18n="translation.en">English</option></select>
               </label>
               <button id="play-service" type="button"></button>
+              <button id="play-monitor" type="button" data-i18n="nav.monitor"></button>
               <button id="play-terms" type="button" data-i18n="terms.open" hidden></button>
               <button id="play-compare" type="button" data-i18n="player.compare" hidden></button>
               <button id="vx-menu" type="button" data-i18n="player.vxMenu" hidden></button>
@@ -332,6 +335,18 @@
           </div>
         </section>
 
+        <section class="page" id="page-monitor" hidden>
+          <div class="page-head">
+            <div class="page-head-copy"><h1 data-i18n="nav.monitor"></h1><p class="page-note" id="mon-note"></p></div>
+            <div class="page-head-side">
+              <button class="btn" id="mon-clear"></button><button class="btn primary" id="mon-export"></button>
+            </div>
+          </div>
+          <div id="mon-filters"></div>
+          <div id="mon-toolbar"><select id="mon-task"></select><div id="mon-tabs"></div></div>
+          <div id="mon-body"></div>
+          <dialog id="mon-dialog"><p id="mon-warning"></p><form method="dialog"><button class="btn" value="cancel" data-i18n="quality.cancel"></button><button class="btn primary" id="mon-confirm" value="clear"></button></form></dialog>
+        </section>
         <section class="page" id="page-settings">
           <div class="page-head">
             <div class="page-head-copy"><div class="eyebrow" data-i18n="settings.kicker">Settings</div><h1 id="settings-heading" data-i18n="settings.title">Service and preferences</h1><p class="page-note" data-i18n="settings.copy">Connection details stay in your local config. API keys are stored separately with the operating system credential store.</p></div>
@@ -628,6 +643,7 @@
     <div id="quality-review-list"></div>
   </dialog>
   <script src="retry.js"></script>
+  <script src="monitor.js"></script>
   <script src="player.js"></script>
   <script src="term-editor.js"></script>
 </body>

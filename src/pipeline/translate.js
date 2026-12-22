@@ -465,7 +465,7 @@ export function validateTranslation(source, target, options = {}, entry) {
  * @param {{ exhausted: boolean }} billing
  * @returns {Promise<{ accepted: Map<string,string>, rejected: Rejection[], failures: Rejection[], recoveryRequests: number, recovered: number, budgetHits:number }>}
  */
-async function runBatch(batch, options, glossaryIndex, billing) {
+async function runBatch(batch, options, glossaryIndex, billing, queued) {
   const provider = options.provider;
   const accepted = new Map();
   /** @type {Map<string,Rejection>} only the last verdict per key is kept */
@@ -476,9 +476,10 @@ async function runBatch(batch, options, glossaryIndex, billing) {
   let recoveryRequests = 0, recovered = 0, budgetHits = 0;
   // Breadth first so both halves get a turn before deeper splits. Validation
   // retries inside a split also spend the same per-original-batch budget.
-  const queue = [{ pending: batch, attempt: 1, recovery: false }];
+  const group = options.trace?.batch();
+  const queue = [{ pending: batch, attempt: 1, recovery: false, parent:null, queued }];
   while (queue.length && !billing.exhausted && !options.signal?.aborted) {
-    const { pending, attempt, recovery } = queue.shift();
+    const { pending, attempt, recovery, parent, queued:ready } = queue.shift();
     if (recovery && recoveryRequests >= 8) break;
     const request = {
       systemPrompt: systemPrompt({
@@ -494,11 +495,16 @@ async function runBatch(batch, options, glossaryIndex, billing) {
     if (pending.some(isPopup)) {
       request.systemPrompt += "\nFor item and currency notifications, preserve all template tokens in order, including \\I[_icon], _name, _num, _desc1, _desc2, \\G, \\n and colour codes. Translate only the surrounding words.";
     }
+    const trace = options.trace?.attempt(group, parent, pending.length, ready);
+    if (trace) request.onResponse = trace.response;
+    const next = (items, n, split) => queue.push({ pending:items, attempt:n, recovery:split, parent:trace?.seq, queued:Date.now() });
     let reply;
     try {
       if (recovery) recoveryRequests += 1;
       reply = await provider.complete(request);
+      trace?.received();
     } catch (error) {
+      trace?.end(0, error?.code || "E_PROVIDER", options.signal?.aborted);
       if (error?.code === "E_BALANCE") {
         billing.exhausted = true;
         break;
@@ -510,8 +516,8 @@ async function runBatch(batch, options, glossaryIndex, billing) {
         for (const { key } of pending) rejections.set(key, { key, reason: code });
         if (outputLimit && options.recoverTruncated === true && pending.length > 1) {
           const mid = Math.ceil(pending.length / 2);
-          queue.push({ pending: pending.slice(0, mid), attempt: 1, recovery: true },
-                     { pending: pending.slice(mid), attempt: 1, recovery: true });
+          next(pending.slice(0, mid), 1, true);
+          next(pending.slice(mid), 1, true);
         }
         continue;
       }
@@ -530,10 +536,12 @@ async function runBatch(batch, options, glossaryIndex, billing) {
     } catch {
       // Parsing exceptions may contain snippets of game text. Persist only
       // the classification. Do not treat malformed JSON as proof of truncation.
+      trace?.end(0, "E_RESPONSE_FORMAT");
       for (const { key } of pending) rejections.set(key, {key, reason:"E_RESPONSE_FORMAT"});
       continue;
     }
     const stillPending = [];
+    let codes = 0;
     for (let index = 0; index < pending.length; index += 1) {
       const item = pending[index];
       const candidate = parsed[index];
@@ -550,12 +558,14 @@ async function runBatch(batch, options, glossaryIndex, billing) {
         if (recovery) recovered += 1;
         rejections.delete(item.key);
       } else {
+        if (/escape codes|placeholders/.test(verdict.reason)) codes++;
         rejections.set(item.key, { key: item.key, target: candidate, reason: verdict.reason });
         stillPending.push(item);
       }
     }
+    trace?.end(pending.length - stillPending.length, null, false, codes);
     if (stillPending.length && attempt < maxAttempts) {
-      queue.push({ pending: stillPending, attempt: attempt + 1, recovery });
+      next(stillPending, attempt + 1, recovery);
     }
   }
 
@@ -695,7 +705,8 @@ export async function translateDictionary(dict, options) {
     const first = options.prioritizeTerms && plainName(item.key) && categoryOf(dict.entries[item.key]);
     (first ? priority : body).push(item);
   }
-  let glossaryIndex, batches;
+  options.trace?.begin(items, translated, options);
+  let glossaryIndex, batches, queued;
   const rejected = [];
   let failed = 0;
   let recoveryRequests = 0, recovered = 0, budgetHits = 0;
@@ -719,7 +730,7 @@ export async function translateDictionary(dict, options) {
       cursor += 1;
       const batch = batches[index];
       try {
-        const result = await runBatch(batch, options, glossaryIndex, billing);
+        const result = await runBatch(batch, options, glossaryIndex, billing, queued);
         failed += result.failures.length;
         budgetHits += result.budgetHits;
         for (const {key, network} of result.failures) {
@@ -767,6 +778,7 @@ export async function translateDictionary(dict, options) {
     if (options.prioritizeTerms) options = { ...options, glossary:databaseGlossary(dict.entries, glossary) };
     glossaryIndex = buildGlossaryIndex(options.glossary || {});
     batches = buildBatches(phase, options);
+    queued = Date.now();
     cursor = 0;
     await Promise.all(Array.from({ length: Math.min(concurrency, batches.length) }, () => worker()));
   }

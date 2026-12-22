@@ -40,7 +40,7 @@ const ui = {
   delivery: null,
 };
 
-const PAGES = ["overview", "workflow", "dictionary", "settings"];
+const PAGES = ["overview", "workflow", "dictionary", "monitor", "settings"];
 const SETTINGS_TABS = ["service", "fallback", "credentials", "translation", "prompt", "glossary"];
 let savedPrompt = "", defaultPrompt = "", savingPrompt = false;
 const UI_LANG_KEY = "yakusha.lang";
@@ -770,6 +770,7 @@ function showPage(name) {
   const workspace = $("workspace");
   if (workspace && previous !== page) pageOffsets.set(previous, workspace.scrollTop);
   document.body.dataset.page = page;
+  window.monitorView?.open(page);
   for (const id of PAGES) {
     setHidden("page-" + id, id !== page);
     const nav = $("nav-" + id);
@@ -1044,6 +1045,7 @@ function setUiLanguage(lang, persist) {
   setValue("ui-language", uiLanguage);
   if (persist) { try { localStorage.setItem(UI_LANG_KEY, uiLanguage); } catch { /* storage is optional */ } }
   refreshLanguageDependentUi();
+  window.monitorView?.refresh();
   window.playerView?.render();
 }
 

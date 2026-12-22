@@ -435,7 +435,7 @@ async function checkNavigation(cdp, shots, timeout) {
       }).flat()`);
       const initial = await bounds();
       let drift = 0;
-      for (const page of ["settings","dictionary","workflow","overview"]) {
+      for (const page of ["settings","monitor","dictionary","workflow","overview"]) {
         await clickSelector(cdp, "#nav-" + page);
         await waitFor(cdp, 'document.body.dataset.page === ' + JSON.stringify(page), timeout, page);
         if (page === "settings") {
@@ -918,7 +918,9 @@ async function checkFallback(cdp, file, shots, timeout) {
     const {items} = JSON.parse(body.input);
     incoming.push(items.map(row => row.text));
     if (incoming.length <= 2) return response.writeHead(502).end();
-    response.end(JSON.stringify({output_text:JSON.stringify({translations:items.map(({i})=>({i,t:"来自备用模型"}))})}));
+    response.end(JSON.stringify({model:"reported-model", usage:{input_tokens:100,output_tokens:16,
+      input_tokens_details:{cached_tokens:60},output_tokens_details:{reasoning_tokens:8}},
+      output_text:JSON.stringify({translations:items.map(({i})=>({i,t:"来自备用模型"}))})}));
   });
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
   const url = "http://127.0.0.1:" + server.address().port + "/v1";
@@ -1004,7 +1006,28 @@ async function checkFallback(cdp, file, shots, timeout) {
     await wait('!$("fallback-key").value && !$("fallback-url").value', "clear fallback");
     const cleared = await cdp.evaluate('window.yakusha.run("config", ["list"], {}, 0, false)');
     if (cleared.values.fallbackService.value || cleared.values.model.value !== "acceptance") throw new Error("fallback reset damaged service configuration");
-    return {confirmed:incoming.length, cancelled:true, isolated:true};
+    await click("#nav-monitor");
+    await wait('$("mon-body").textContent.includes("reported-model") && $("mon-body").textContent.includes("60%")', "monitor usage");
+    const report = await cdp.evaluate('window.yakusha.monitorReport($("mon-task").value)');
+    if (report.summary.tokens !== 116 || report.summary.phase !== "retry" || report.summary.done !== 1 ||
+        report.summary.maxTokens !== 8192 || report.summary.effort !== "low" ||
+        JSON.stringify(report).includes(credential) || JSON.stringify(report).includes("保留テスト")) throw new Error("monitor report mismatch");
+    await capture(cdp, path.join(shots, "monitor.png"));
+    await click("#mon-tabs button:nth-child(2)");
+    await wait('$("mon-body").textContent.includes("116") && !!$("mon-body").querySelector("table")', "trend buckets");
+    await click("#mon-tabs button:nth-child(3)");
+    await wait('$("mon-body").textContent.includes("#1") && $("mon-body").textContent.includes("200")', "request trace");
+    await click("#mon-tabs button:nth-child(4)");
+    await wait('$("mon-body").textContent.includes("术语匹配")', "model comparison");
+    await cdp.evaluate('$("mon-phase").value="retry"; $("mon-phase").dispatchEvent(new Event("change"))');
+    await wait('$("mon-task").options.length === 4', "connection test separated");
+    await click("#mon-clear");
+    await click("#mon-dialog [value=cancel]");
+    await wait('!$("mon-dialog").open && $("mon-task").options.length === 4', "history clear cancelled");
+    await click("#mon-clear");
+    await click("#mon-confirm");
+    await wait('$("mon-export").disabled && $("mon-body").textContent.includes("尚无任务")', "history cleared");
+    return {confirmed:incoming.length, cancelled:true, isolated:true, monitor:true};
   } finally { server.close(); }
 }
 
@@ -1126,6 +1149,9 @@ async function checkPlayer(cdp, root, shots, timeout) {
     await wait('$("live-example").textContent.includes("译:")', "live preview");
     await wait('$("live-source").textContent.length && $("live-target").textContent.includes("译:")', "live comparison");
     await capturePage("player-translate");
+    await click("#nav-monitor");
+    await wait('$("mon-body").textContent.includes("进行中") && $("mon-body").textContent.includes("已通过校验")', "live monitoring");
+    await click("#nav-overview");
     await click("#cancel");
     await wait('!playerView.busy() && ui.translatedCount > 0 && ui.pending > 0', "pause");
     const pausedAt = await cdp.evaluate("ui.translatedCount");

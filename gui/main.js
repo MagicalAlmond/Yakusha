@@ -41,6 +41,8 @@ import { readDictionary, writeEntries, writeEntry } from "./dictionary.js";
 import { termTools } from "./term-tools.js";
 import { readGlossary, saveGlossary } from "./glossary.js";
 import { translateDictionary } from "../src/pipeline/translate.js";
+import { createTrace } from "../src/pipeline/metrics.js";
+import { monitorHistory } from "./monitor.js";
 import { getAdapter } from "../src/engines/registry.js";
 import { dictionaryPath, loadDictionary } from "../src/core/dict.js";
 import { databaseGlossary } from "../src/pipeline/lexicon.js";
@@ -58,6 +60,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 
 /** Long translate runs: one at a time, cancelled through this controller. */
 let activeRun = null;
+let monitor;
 /** Remembered directory so the dialog reopens where the user last was. */
 let currentDir = null;
 
@@ -105,9 +108,11 @@ async function runInWindow(win, command, args, flags, runId, signal) {
     flags: sanitizeFlags(flags),
     runId,
   });
+  const session = command === "translate" ? monitor.session(args[0], flags.monitorPrice) : null;
   try {
     const envelope = await runGuiCommandInWorker(command, args, {
       flags,
+      onMetric:session?.emit,
       onProgress: (progress) => send("gui:progress", { runId, command, progress }),
       onWarning: (line) => {
         appendGuiLog(logFile, { event: "run.warning", command, line, runId });
@@ -143,6 +148,8 @@ async function runInWindow(win, command, args, flags, runId, signal) {
     });
     send("gui:result", { runId, command, envelope });
     return envelope;
+  } finally {
+    session?.close();
   }
 }
 
@@ -151,6 +158,22 @@ async function runInWindow(win, command, args, flags, runId, signal) {
  * closed set — a renderer asking for anything else gets an error envelope.
  */
 function registerIpc() {
+  const log = logFilePath();
+  monitor = monitorHistory(log && path.join(path.dirname(log), "monitor"));
+  ipcMain.handle("gui:monitor-list", (_, root, roots) => monitor.list(typeof root === "string" ? root : null,
+    Array.isArray(roots) ? roots.map(s => typeof s === "string" ? s : null) : []));
+  ipcMain.handle("gui:monitor-report", (_, id) => monitor.report(id));
+  ipcMain.handle("gui:monitor-clear", () => monitor.clear());
+  ipcMain.handle("gui:monitor-export", async (_, id) => {
+    const report = monitor.report(id);
+    if (!report) return false;
+    const result = await dialog.showSaveDialog({defaultPath:"yakusha-monitor.json", filters:[{name:"JSON", extensions:["json"]}]});
+    if (result.canceled || !result.filePath) return null;
+    try {
+      await fs.promises.writeFile(result.filePath, JSON.stringify(report, null, 2), {mode:0o600});
+      return true;
+    } catch { return false; }
+  });
   ipcMain.handle("gui:run", (_event, request) => {
     const command = request && typeof request.command === "string" ? request.command : "";
     const args = Array.isArray(request && request.args) ? request.args.map(String) : [];
@@ -444,6 +467,8 @@ function registerIpc() {
   // the base URL, API format, model and stored key all work together.
   ipcMain.handle("gui:test-provider", async (_event, request) => {
     const started = Date.now();
+    const session = monitor.session(typeof request?.entry?.root === "string" ? request.entry.root : null);
+    let probe, trace;
     try {
       const input = request && typeof request === "object" ? request : {};
       const provider = String(input.provider || "openai").toLowerCase();
@@ -474,6 +499,7 @@ function registerIpc() {
         reasoningEffort: input.reasoningEffort || "default",
         timeoutMs: 20000,
       });
+      trace = createTrace(session.emit, input.entry ? "trial" : "connection", instance, !!input.useFallback);
       // A suggestion uses the engine's normal validation in a disposable dictionary.
       // It becomes a project edit only when the player saves the draft.
       if (input.entry) {
@@ -490,10 +516,12 @@ function registerIpc() {
         // Don't use the discarded translation itself as an inferred exact match.
         delete existing[source];
         const result = await translateDictionary(dictionary, {
+          trace,
           translationPrompt:loadConfig().config.translationPrompt ?? DEFAULT_TRANSLATION_PROMPT,
           glossary:databaseGlossary(existing, Object.fromEntries(terms.filter(t => t.target.trim()).map(t => [t.source, t.target]))),
           provider:instance, profile:adapter.profile, sourceLanguage:input.lang === "en" ? "en" : "ja",
         });
+        trace.finish(result, dictionary);
         if (result.stopReason) return { ok:false, error:{ code:result.stopReason, message:"Insufficient provider balance (HTTP 402)" } };
         if (!entry.text) {
           const reason = result.rejected[0]?.reason;
@@ -505,15 +533,21 @@ function registerIpc() {
       const userPrompt = provider === "mock"
         ? JSON.stringify({ items: [{ i: 0, text: "ping" }] })
         : "今日はいい天気ですね。";
+      trace.begin([{key:"probe"}], 0, {batchSize:1, concurrency:1});
+      probe = trace.attempt(1, null, 1, Date.now());
       const reply = await instance.complete({
+        onResponse:probe.response,
         systemPrompt: 'Translate Japanese to Simplified Chinese. Reply as JSON: {"translation":"..."}',
         userPrompt,
       });
+      probe.received();
       let sample = String(reply || "").trim();
       if (provider !== "mock" && sample.startsWith("{")) {
         sample = JSON.parse(sample).translation;
       }
       if (typeof sample !== "string" || !sample.trim()) throw new Error("Empty translation sample");
+      probe.end(1);
+      trace.finish({translated:1,total:1});
       return {
         ok: true,
         latencyMs: Date.now() - started,
@@ -522,11 +556,17 @@ function registerIpc() {
         model: model || "mock",
       };
     } catch (error) {
+      if (probe) {
+        probe.end(0, error.code || "E_RESPONSE_FORMAT");
+        trace.finish({translated:0,total:1,stopReason:error.code === "E_BALANCE" ? error.code : null});
+      }
       return {
         ok: false,
         latencyMs: Date.now() - started,
         error: { code: error && error.code ? error.code : "E_PROVIDER", message: String(error && error.message ? error.message : error) },
       };
+    } finally {
+      session.close();
     }
   });
   // Project glossary: the same yakusha/glossary/1 document translate --glossary
