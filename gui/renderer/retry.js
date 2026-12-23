@@ -5,7 +5,7 @@ window.retryView = (() => {
   const url = $("fallback-url"), model = $("fallback-model"), format = $("fallback-format");
   const key = $("fallback-key"), reason = $("pending-reason"), service = $("retry-service");
   const form = () => ({baseUrl:url.value.trim().replace(/\/+$/, ""), model:model.value.trim(), apiFormat:format.value, ...outputOptions("fallback")});
-  const inputs = [url, model, format, key, $("fallback-magpie"), $("fallback-sakura"), $("fallback-max-tokens"), $("fallback-reasoning")];
+  const inputs = [url, model, format, key, $("fallback-magpie"), $("fallback-sakura"), $("fallback-strata"), $("fallback-max-tokens"), $("fallback-reasoning")];
   const local = address => {
     try { return ["127.0.0.1","localhost","[::1]"].includes(new URL(address).hostname); }
     catch { return false; }
@@ -55,9 +55,10 @@ window.retryView = (() => {
   function refresh() {
     const sakura = format.value === "sakura";
     $("fallback-sakura-tip").hidden = !sakura;
-    $("fallback-key-tip").hidden = sakura;
-    key.closest("label").hidden = $("fallback-options").hidden = sakura;
-    if (sakura) key.value = "";
+    $("fallback-strata-tip").hidden = format.value !== "strata";
+    $("fallback-key-tip").hidden = key.closest("label").hidden = localFormat(format.value);
+    $("fallback-options").hidden = sakura;
+    if (localFormat(format.value)) key.value = "";
     setText("fallback-status", t(dirty ? "prompt.draft" : profile ? "service.state.configured" : "settings.status.notConfigured"));
     $("fallback-back").hidden = !currentDir;
     $("fallback-clear").disabled = saving || (!profile && !dirty && !key.value);
@@ -111,9 +112,10 @@ window.retryView = (() => {
     edit(true);
     model.focus();
   };
-  $("fallback-sakura").onclick = () => {
-    url.value = SAKURA_URL;
-    format.value = "sakura";
+  for (const name of ["sakura","strata"]) $("fallback-"+name).onclick = () => {
+    url.value = LOCAL_MODEL_URL;
+    format.value = name;
+    if (name === "strata") $("fallback-reasoning").value = "default";
     model.value = "";
     edit(true);
     url.focus();
@@ -122,7 +124,7 @@ window.retryView = (() => {
     if (saving) return;
     if (!clear && !validOutputOptions("fallback")) return;
     const value = form();
-    if (!clear && !validSakura({...value,provider:"compatible"})) return status(t("service.sakuraLocal"));
+    if (!clear && !validLocalModel({...value,provider:"compatible"})) return status(t("service.localUrl"));
     if (!clear && (!value.model || !value.baseUrl)) return status(label("needSave"));
     saving = true;
     revision++;
@@ -147,7 +149,7 @@ window.retryView = (() => {
   async function probe(list) {
     if (!list && !validOutputOptions("fallback")) return;
     const value = form();
-    if (!validSakura({...value,provider:"compatible"})) return status(t("service.sakuraLocal"));
+    if (!validLocalModel({...value,provider:"compatible"})) return status(t("service.localUrl"));
     if (!value.baseUrl || !list && !value.model) return status(label("needSave"));
     if (!local(value.baseUrl) && !key.value.trim()) return status(label("needKey"));
     const seq = ++revision;
@@ -162,8 +164,11 @@ window.retryView = (() => {
       if (list) {
         const options = $("fallback-models");
         options.replaceChildren();
+        if (result.models.length === 1 && mismatchedLocalModel(value.apiFormat,result.models[0])) {
+          return status(t("service.localMismatch"));
+        }
         for (const name of result.models) options.appendChild(new Option(name, name));
-        if (value.apiFormat === "sakura" && result.models.length === 1 && !model.value) {
+        if (localFormat(value.apiFormat) && result.models.length === 1 && !model.value) {
           model.value = result.models[0];
           edit(false);
         }

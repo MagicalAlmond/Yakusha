@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import path from "node:path";
-import { localSakuraUrl } from "./sakura.js";
+import { localFormat, localServiceUrl } from "./local-service.js";
 
 /**
  * Translation providers.
@@ -14,6 +14,7 @@ import { localSakuraUrl } from "./sakura.js";
  *
  *   chat-completions   any OpenAI compatible /chat/completions endpoint
  *   responses          the OpenAI Responses API (/responses)
+ *   strata             local Qwen4 JSON over chat completions
  *   sakura             local Sakura v1 numbered lines over chat completions
  *
  * The names openai and compatible both build the same provider; the configured
@@ -41,7 +42,7 @@ import { localSakuraUrl } from "./sakura.js";
  * @property {string} [baseUrl]
  * @property {string} [apiKey]
  * @property {string} [model]
- * @property {string} [apiFormat] "chat-completions", "responses" or "sakura"
+ * @property {string} [apiFormat] "chat-completions", "responses", "strata" or "sakura"
  * @property {number} [temperature]
  * @property {number} [timeoutMs]
  * @property {number} [maxTokens]
@@ -50,7 +51,7 @@ import { localSakuraUrl } from "./sakura.js";
  */
 
 const DEFAULT_BASE_URL = "https://api.openai.com/v1";
-const API_FORMATS = new Set(["chat-completions", "responses", "sakura"]);
+const API_FORMATS = new Set(["chat-completions", "responses", "sakura", "strata"]);
 export const REASONING_EFFORTS = ["default", "none", "low", "medium", "high"];
 export const DEFAULT_MAX_TOKENS = 4096;
 
@@ -103,7 +104,7 @@ function requestBody(baseUrl, apiFormat, model, systemPrompt, userPrompt, temper
   const explicit = effort !== "default";
   const deepSeek = isDeepSeekEndpoint(baseUrl);
   const official = /^https:\/\/api\.openai\.com\/v1$/i.test(baseUrl);
-  const sampling = explicit ? {} : {temperature};
+  const sampling = explicit && apiFormat !== "strata" ? {} : {temperature};
   if (apiFormat === "responses") {
     return {
       model,
@@ -221,22 +222,25 @@ export function openaiProvider(options = {}) {
   const model = options.model || process.env.YAKUSHA_MODEL;
   const apiFormat = String(options.apiFormat || "chat-completions").toLowerCase();
   const sakura = apiFormat === "sakura";
-  if (sakura && !localSakuraUrl(baseUrl)) throw providerError("Sakura requires a loopback URL", "E_CONFIG");
-  const apiKey = sakura ? null : providerKey(options, baseUrl);
+  const local = localFormat(apiFormat);
+  if (local && !localServiceUrl(baseUrl)) throw providerError(apiFormat + " requires a loopback URL", "E_CONFIG");
+  const apiKey = local ? null : providerKey(options, baseUrl);
   if (!model) {
     throw providerError("no model configured: pass --model or set YAKUSHA_MODEL", "E_CONFIG");
   }
-  if (!sakura && !apiKey) {
+  if (!local && !apiKey) {
     if (isDeepSeekEndpoint(baseUrl)) throw providerError("DEEPSEEK_API_KEY is not configured", "E_CONFIG");
     throw providerError("no API key configured: pass --api-key or set YAKUSHA_API_KEY or OPENAI_API_KEY", "E_CONFIG");
   }
   if (!API_FORMATS.has(apiFormat)) {
-    throw providerError("apiFormat must be chat-completions or responses or sakura", "E_CONFIG");
+    throw providerError("apiFormat must be chat-completions or responses or sakura or strata", "E_CONFIG");
   }
   const temperature = options.temperature ?? (sakura ? 0.1 : 0.3);
   const timeoutMs = options.timeoutMs || 120000;
   const maxTokens = sakura ? Math.min(options.maxTokens ?? 512,512) : options.maxTokens ?? DEFAULT_MAX_TOKENS;
-  const effort = sakura ? undefined : options.reasoningEffort ?? "default";
+  const strata = apiFormat === "strata";
+  const preferred = options.reasoningEffort ?? "default";
+  const effort = sakura ? undefined : strata && preferred === "default" ? "none" : preferred;
   if (!Number.isSafeInteger(maxTokens) || maxTokens < 1 || (!sakura && !REASONING_EFFORTS.includes(effort))) {
     throw providerError("Invalid output limit or reasoning effort", "E_CONFIG");
   }
@@ -244,9 +248,9 @@ export function openaiProvider(options = {}) {
 
   return {
     name: "openai:" + model + " (" + apiFormat + ")",
-    sakura,
-    metrics: { model, apiFormat, maxTokens, effort, temperature:sakura || effort === "default" ? temperature : undefined,
-      service:sakura ? "Sakura" : isDeepSeekEndpoint(baseUrl) ? "DeepSeek" : /^https:\/\/api\.openai\.com\//i.test(baseUrl) ? "OpenAI" :
+    sakura, strata,
+    metrics: { model, apiFormat, maxTokens, effort, temperature:local || effort === "default" ? temperature : undefined,
+      service:sakura ? "Sakura" : strata ? "Strata" : isDeepSeekEndpoint(baseUrl) ? "DeepSeek" : /^https:\/\/api\.openai\.com\//i.test(baseUrl) ? "OpenAI" :
         /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\]):3425(?:\/|$)/i.test(baseUrl) ? "Magpie" : "compatible" },
     async complete(context) {
       const controller = new AbortController();
@@ -315,10 +319,11 @@ export async function listModels(options = {}) {
   if (provider === "compatible" && !options.baseUrl && !process.env.YAKUSHA_BASE_URL) {
     throw providerError("no base URL configured for provider compatible: pass --base-url or configure baseUrl", "E_CONFIG");
   }
-  const sakura = String(options.apiFormat).toLowerCase() === "sakura";
-  if (sakura && !localSakuraUrl(baseUrl)) throw providerError("Sakura requires a loopback URL", "E_CONFIG");
-  const apiKey = sakura ? null : providerKey(options, baseUrl);
-  if (!sakura && !apiKey) {
+  const apiFormat = String(options.apiFormat).toLowerCase();
+  const local = localFormat(apiFormat);
+  if (local && !localServiceUrl(baseUrl)) throw providerError(apiFormat + " requires a loopback URL", "E_CONFIG");
+  const apiKey = local ? null : providerKey(options, baseUrl);
+  if (!local && !apiKey) {
     if (isDeepSeekEndpoint(baseUrl)) throw providerError("DEEPSEEK_API_KEY is not configured", "E_CONFIG");
     throw providerError("no API key configured: pass --api-key or set YAKUSHA_API_KEY or OPENAI_API_KEY", "E_CONFIG");
   }

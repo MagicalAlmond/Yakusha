@@ -33,14 +33,15 @@ window.playerView = (() => {
     deepseek: { provider:"compatible", baseUrl:"https://api.deepseek.com", model:"deepseek-flash" },
     cloud: { provider:"openai", baseUrl:"https://api.openai.com/v1" },
     magpie: { provider:"compatible", baseUrl:"http://127.0.0.1:3425/v1" },
-    sakura: { provider:"compatible", baseUrl:SAKURA_URL, apiFormat:"sakura" },
+    sakura: { provider:"compatible", baseUrl:LOCAL_MODEL_URL, apiFormat:"sakura" },
+    strata: { provider:"compatible", baseUrl:LOCAL_MODEL_URL, apiFormat:"strata" },
     local: { provider:"compatible", baseUrl:"http://127.0.0.1:11434/v1" },
     custom: { provider:"compatible", baseUrl:"" },
   };
   function presetFor(values) {
-    if (values.apiFormat === "sakura") return "sakura";
+    if (localFormat(values.apiFormat)) return values.apiFormat;
     if (values.provider === "compatible" && values.baseUrl && values.baseUrl === read("yakusha.magpieEndpoint", "")) return "magpie";
-    return Object.keys(presets).find(id => id !== "sakura" && presets[id].provider === values.provider && presets[id].baseUrl === values.baseUrl) || "";
+    return Object.keys(presets).find(id => !localFormat(id) && presets[id].provider === values.provider && presets[id].baseUrl === values.baseUrl) || "";
   }
   function expandService(expanded) {
     $("service-technical").hidden = !expanded;
@@ -62,11 +63,13 @@ window.playerView = (() => {
     }
     details.hidden = !simple;
     if (reset || !simple) expandService(!simple);
-    const sakura = $("config-api-format").value === "sakura";
-    $("config-options").hidden = $("play-key").hidden = sakura;
-    $("manage-key").closest("section").hidden = sakura;
-    $("config-api-format").parentElement.querySelector("small").hidden = sakura;
-    setText("setup-tip", label(sakura ? "sakura" : deepseek ? "deepseek" : servicePreset === "magpie" ? "magpie" : "setup"));
+    const format = $("config-api-format").value;
+    const local = localFormat(format);
+    $("config-options").hidden = format === "sakura";
+    $("play-key").hidden = local;
+    $("manage-key").closest("section").hidden = local;
+    $("config-api-format").parentElement.querySelector("small").hidden = local;
+    setText("setup-tip", label(local ? format : deepseek ? "deepseek" : servicePreset === "magpie" ? "magpie" : "setup"));
   }
   function setService(envelope, reset = true, savedPreset) {
     const values = envelope.values || {};
@@ -93,8 +96,8 @@ window.playerView = (() => {
     setText("confirm-title", title);
     setText("confirm-info", message);
     setText("confirm-yes", action);
-    $("price-row").hidden = !lengths || service.apiFormat === "sakura";
-    $("confirm-key-row").hidden = !lengths || $("key-use").disabled || service.apiFormat === "sakura";
+    $("price-row").hidden = !lengths || localFormat(service.apiFormat);
+    $("confirm-key-row").hidden = !lengths || $("key-use").disabled || localFormat(service.apiFormat);
     $("confirm-key").checked = !$("key-use").disabled && $("key-use").checked;
     const limit = $("entry-limit");
     $("limit-row").hidden = !lengths;
@@ -107,7 +110,7 @@ window.playerView = (() => {
       const tokens = lengths ? Math.ceil(lengths.slice(0, Number(limit.value) || lengths.length).reduce((a, b) => a+b, 0)) : 0;
       if (lengths) plannedTokens = tokens;
       const cost = price.value ? (Number(price.value) * tokens / 1e6).toFixed(3) : label("unknown");
-      setText("estimate", tokens && service.apiFormat !== "sakura" ? label("cost", { tokens: tokens.toLocaleString(), cost }) : "");
+      setText("estimate", tokens && !localFormat(service.apiFormat) ? label("cost", { tokens: tokens.toLocaleString(), cost }) : "");
     };
     limit.oninput = price.oninput = update;
     update();
@@ -191,10 +194,10 @@ window.playerView = (() => {
         const detail = [
           t(flags.useFallback ? "retry.backup" : "retry.primary") + " · " +
             t(dictSelection.size ? "retry.selected" : "retry.matches", {count:keys.size}),
-          label(destination.apiFormat === "sakura" ? "sakuraSend" : "send", {count:keys.size, endpoint:destination.baseUrl, model:destination.model}),
+          label(localFormat(destination.apiFormat) ? destination.apiFormat+"Send" : "send", {count:keys.size, endpoint:destination.baseUrl, model:destination.model}),
           destination.apiFormat !== "sakura" && flags["batch-size"] && label("smallRetry", {count:flags["batch-size"]}),
           filtered && t("retry.filteredNotice", {count:filtered}),
-          destination.apiFormat !== "sakura" && !flags.useFallback && $("key-use").checked && label("credential"),
+          !localFormat(destination.apiFormat) && !flags.useFallback && $("key-use").checked && label("credential"),
         ].filter(Boolean).join("\n");
         return await ask(t("retry.title"), detail, label("start"));
       }
@@ -228,9 +231,9 @@ window.playerView = (() => {
       const ratio = sourceLang() === "ja" ? 2 : 0.85;
       const lengths = pending.map(e => e.key.length * ratio).sort((a,b) => b-a);
       const sakura = service.apiFormat === "sakura";
-      const approved = await ask(label("confirm"), label(sakura ? "sakuraSend" : "send", {
+      const approved = await ask(label("confirm"), label(localFormat(service.apiFormat) ? service.apiFormat+"Send" : "send", {
         count: pending.length, endpoint: service.baseUrl || "https://api.openai.com/v1", model: service.model,
-      }) + (!sakura && flags["batch-size"] ? "\n" + label("smallRetry", {count:flags["batch-size"]}) : "") + (!sakura && $("key-use").checked ? "\n" + label("credential") : ""), label("start"), lengths);
+      }) + (!sakura && flags["batch-size"] ? "\n" + label("smallRetry", {count:flags["batch-size"]}) : "") + (!localFormat(service.apiFormat) && $("key-use").checked ? "\n" + label("credential") : ""), label("start"), lengths);
       if (approved) {
         $("key-use").checked = $("confirm-key").checked;
         if ($("entry-limit").value) flags.limit = Number($("entry-limit").value);
@@ -679,11 +682,11 @@ window.playerView = (() => {
       showToast({title:"Sakura",detail:t("service.sakuraLang"),kind:"warning"});
       return;
     }
-    if (!await ask(label("suggest"), label(sakura ? "sakuraSingle" : "single", { model:service.model, endpoint:service.baseUrl || "https://api.openai.com/v1" }), label("suggest"))) return;
+    if (!await ask(label("suggest"), label(localFormat(service.apiFormat) ? "localSingle" : "single", { model:service.model, endpoint:service.baseUrl || "https://api.openai.com/v1" }), label("suggest"))) return;
     $("suggest").disabled = true;
     try {
       const reply = await window.yakusha.testProvider({
-        ...service, ...(sakura ? {maxTokens:"512"} : {}), useStoredKey:!sakura && $("key-use").checked,
+        ...service, ...(sakura ? {maxTokens:"512"} : {}), useStoredKey:!localFormat(service.apiFormat) && $("key-use").checked,
         engine:ui.engine, lang:sourceLang(), entry:{key:source, root},
       });
       if (source !== dictSelectedKey || currentDir !== root || draft !== $("dict-text").value) return;
@@ -741,6 +744,7 @@ window.playerView = (() => {
       servicePreset = id;
       $("config-provider").value = provider;
       $("config-api-format").value = apiFormat || "chat-completions";
+      if (id === "strata") $("config-reasoning").value = "default";
       $("config-base-url").value = url;
       $("config-model").value = model || "";
       $("key-use").checked = false;
@@ -759,9 +763,9 @@ window.playerView = (() => {
   for (const id of ["config-base-url", "config-provider", "config-api-format"]) {
     $(id).addEventListener("input", () => {
       $("key-use").checked = false;
-      if (id !== "config-api-format" || servicePreset === "sakura" || $("config-api-format").value === "sakura") clearModelChoices();
+      if (id !== "config-api-format" || localFormat(servicePreset) || localFormat($("config-api-format").value)) clearModelChoices();
       const detected = presetFor(readConfigForm());
-      if (id === "config-provider" || servicePreset !== "magpie" || ["deepseek","sakura"].includes(detected)) servicePreset = detected;
+      if (id === "config-provider" || servicePreset !== "magpie" || ["deepseek","sakura","strata"].includes(detected)) servicePreset = detected;
       serviceTip();
       resetProbe();
     });

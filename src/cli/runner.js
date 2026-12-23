@@ -23,6 +23,7 @@ import { stats as dictStats, translatedOnly } from "../core/dict.js";
 import { writeFileAtomic } from "../core/atomic.js";
 import { diagnose } from "../services/doctor.js";
 import { detectProject } from "../engines/registry.js";
+import { localFormat } from "../pipeline/local-service.js";
 import { createProvider } from "../pipeline/provider.js";
 import { translateDictionary } from "../pipeline/translate.js";
 import { createTrace } from "../pipeline/metrics.js";
@@ -884,7 +885,7 @@ async function commandTranslate(dir, flags, sink, onProgress, opts = {}) {
   if (flags.useFallback) {
     if (!saved || flags.provider !== "compatible" || saved.baseUrl !== flags["base-url"] ||
         saved.model !== flags.model || saved.apiFormat !== flags["api-format"] ||
-        (saved.apiFormat !== "sakura" && (typeof flags["api-key"] !== "string" || !flags["api-key"].trim()))) {
+        (!localFormat(saved.apiFormat) && (typeof flags["api-key"] !== "string" || !flags["api-key"].trim()))) {
       throw new CliError("E_CONFIG", "Check the saved fallback service and its separate credential.");
     }
   }
@@ -906,7 +907,7 @@ async function commandTranslate(dir, flags, sink, onProgress, opts = {}) {
   if (!API_FORMATS.includes(effective.apiFormat.value)) {
     throw new CliError(
       "E_USAGE",
-      "--api-format must be chat-completions or responses or sakura, not " + effective.apiFormat.value
+      "--api-format must be chat-completions or responses or sakura or strata, not " + effective.apiFormat.value
     );
   }
   if (providerKey === "compatible" && !effective.baseUrl.value) {

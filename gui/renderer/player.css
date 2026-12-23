@@ -69,7 +69,10 @@ body[data-page="overview"] .workspace { padding: 28px clamp(24px,5vw,90px) 44px;
 #live-example,#live-time { font-size:13px; grid-column:1/-1; overflow-wrap:anywhere; white-space:pre-line; }
 #live-example:empty,#live-time:empty { display:none; }
 .service-presets { margin-bottom:16px; gap:6px; }
-.service-presets button { border:1px solid var(--line); }
+.service-presets button { border:1px solid var(--line); padding-inline:6px; flex-grow:1; }
+#fallback-url { min-width:160px; flex:1 1 190px; }
+#settings-fallback .input-with-action { flex-wrap:wrap; }
+#settings-fallback .inline-action { min-height:32px; }
 body[data-theme=dark] {
   color-scheme:dark; --bg:#101c24; --surface:#192933; --surface-2:#1b313c; --surface-3:#223a44;
   --ink:#f1f6f6; --ink-soft:#d7e7e8; --muted:#b3c6cb; --faint:#a6bec5;

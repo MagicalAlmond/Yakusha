@@ -883,6 +883,27 @@ test("the rail switches between independent pages and settings tabs", async () =
   assert.equal(dom.elements.get("tab-glossary").classList.has("is-active"), true);
 });
 
+test("local model discovery warns when the other launcher occupies the same port", async () => {
+  for (const [format,model] of [["strata","sakura-14b"],["sakura","qwen4-35b-a3b-compact"]]) {
+    const dom = makeDom();
+    const el = id => dom.elements.get(id);
+    el("config-provider").value = "compatible";
+    el("config-api-format").value = format;
+    el("config-base-url").value = "http://127.0.0.1:8080/v1";
+    el("key-use").checked = true;
+    dom.window.yakusha.listModels = async request => {
+      dom.request = request;
+      return {ok:true, models:[model]};
+    };
+    await el("config-query-models").click();
+    await flush();
+    assert.equal(dom.request.apiFormat,format);
+    assert.equal(dom.request.useStoredKey,false);
+    assert.equal(el("config-model").value,"");
+    assert.match(el("config-model-status").textContent,/different model/);
+  }
+});
+
 test("fetch models lists clickable models and fills the model field", async () => {
   const dom = makeDom();
   dom.elements.get("config-provider").value = "compatible";

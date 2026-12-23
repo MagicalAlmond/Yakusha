@@ -2,8 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { resolveEffective, validateConfigValue } from "../src/cli/config.js";
 import { createProvider, listModels } from "../src/pipeline/provider.js";
-import { sakuraHasText, sakuraPlan, localSakuraUrl } from "../src/pipeline/sakura.js";
+import { sakuraHasText, sakuraPlan } from "../src/pipeline/sakura.js";
 import { translateDictionary } from "../src/pipeline/translate.js";
+import { localServiceUrl } from "../src/pipeline/local-service.js";
 import { createTrace } from "../src/pipeline/metrics.js";
 
 const config = {apiFormat:"sakura", baseUrl:"http://127.0.0.1:9876/v1", model:"sakura-v1"};
@@ -12,7 +13,7 @@ const local = complete => ({sakura:true, complete});
 
 test("Sakura accepts loopback only, including model discovery and stored fallback", async () => {
   for (const host of ["localhost","127.0.0.1","[::1]"]) {
-    assert.ok(localSakuraUrl("http://" + host + ":8080/v1"));
+    assert.ok(localServiceUrl("http://" + host + ":8080/v1"));
   }
   assert.ok(validateConfigValue("fallbackService",JSON.stringify(config)).ok);
   const effective = resolveEffective({config},{env:{YAKUSHA_API_KEY:"unused"},flags:{"api-key":"ignored"}});

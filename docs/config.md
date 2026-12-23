@@ -56,7 +56,7 @@ Windows 上无法满足 0600。0.10 的配置里没有秘密，分享游戏目�
 | `provider` | 字符串 | 无（必填） | `openai` / `compatible` / `mock`；`compatible` 是 OpenAI 兼容端点的别名 |
 | `model` | 字符串 | 无（必填） | 非空、≤200 字符、不含控制字符 |
 | `baseUrl` | 字符串 | `https://api.openai.com/v1`（仅 `provider=openai`）；`compatible` 必填 | 绝对 `http(s)` URL；不含 userinfo、query、fragment；≤2000 字符；去掉结尾 `/` |
-| `apiFormat` | 字符串 | `chat-completions` | `chat-completions` / `responses` / `sakura`，写盘前规范成小写 |
+| `apiFormat` | 字符串 | `chat-completions` | `chat-completions` / `responses` / `sakura` / `strata`，写盘前规范成小写 |
 | `maxTokens` | 正整数 | `4096` | 每次请求可用的输出 Token 上限，含推理消耗。服务可能另有限制 |
 | `reasoningEffort` | 字符串 | `default` | `default`、`none`、`low`、`medium`、`high`，支持范围取决于模型和网关 |
 | `fallbackService` | JSON 字符串 | 未设置 | 必填 `baseUrl`、`model`、`apiFormat`。可选 `maxTokens` 和 `reasoningEffort`，缺省时使用软件默认值，独立于主服务 |
@@ -73,15 +73,25 @@ Windows 上无法满足 0600。0.10 的配置里没有秘密，分享游戏目�
 
 批量翻译可通过 `--max-tokens 8192 --reasoning-effort low` 临时覆盖主服务配置。命令行添加 `--recover-truncated` 才允许在触及输出上限时自动缩小批次，桌面端默认启用。每个原始批次最多追加 8 次恢复请求，可能产生额外费用。
 
-默认沿用原有服务参数，不发送推理强度。显式选择推理强度后省略温度参数。Chat Completions 使用 `reasoning_effort`，兼容服务使用 `max_tokens`，OpenAI 官方端点显式指定强度时改用 `max_completion_tokens`。Responses 使用 `reasoning.effort` 和 `max_output_tokens`。DeepSeek 官方 Chat 端点默认关闭思考，选择 `none` 也会关闭，选择其他具体强度则启用。服务可能拒绝、忽略或映射不支持的档位，建议先试译。参见 [OpenAI 推理说明](https://developers.openai.com/api/docs/guides/reasoning)和 [DeepSeek 思考模式](https://api-docs.deepseek.com/guides/thinking_mode/)。
+通用服务默认不发送推理强度，显式选择推理强度后省略温度参数。下文的 Strata 和 Sakura 预设分别使用本地服务专用参数。Chat Completions 使用 `reasoning_effort`，兼容服务使用 `max_tokens`，OpenAI 官方端点显式指定强度时改用 `max_completion_tokens`。Responses 使用 `reasoning.effort` 和 `max_output_tokens`。DeepSeek 官方 Chat 端点默认关闭思考，选择 `none` 也会关闭，选择其他具体强度则启用。服务可能拒绝、忽略或映射不支持的档位，建议先试译。参见 [OpenAI 推理说明](https://developers.openai.com/api/docs/guides/reasoning)和 [DeepSeek 思考模式](https://api-docs.deepseek.com/guides/thinking_mode/)。
 
 使用 `yakusha config get translationPrompt` 查看当前提示词，用 `yakusha config set translationPrompt "忠实翻译原文，菜单简短，保留角色语气。"` 自定义，用 `yakusha config unset translationPrompt` 恢复默认。自定义内容替换内置本地化说明，程序仍会提供引擎、源语言、目标语言、术语和输出规则。提示词以明文保存在本机，随每批文本发送给翻译模型，请勿写入凭据。桌面运行日志会隐藏提示词正文，命令行查看配置和导出 JSON 时可见。
 
 没有内置模型：不配置 `model` 时不会替你假设 `gpt-4o-mini`，而是直接 `E_CONFIG`。
-除本机 Sakura 外，真实调用（`openai` / `compatible`）必须同时具备 provider、model 和密钥。缺任何一项都在
+除本机 Sakura 和 Strata 外，真实调用（`openai` / `compatible`）必须同时具备 provider、model 和密钥。缺任何一项都在
 发请求前失败，不会带着默认值去试。`mock`、`--dry-run`、`--glossary-only` 不需要这三项。
 
 `chat-completions`（默认）向 `<baseUrl>/chat/completions` POST `messages`，读回 `choices[0].message.content`。`responses` 向 `<baseUrl>/responses` POST `instructions` + `input`，读回 `output_text`（缺失时回退拼接 `output[].content[].text`）。`mock` 忽略该键。GUI 的 `Fetch models` 走 `GET <baseUrl>/models`。
+
+### 本机 Strata · Qwen4
+
+使用本机无鉴权的 Strata 服务。与 Sakura 相同，只允许 HTTP(S) 回环地址，不跟随重定向，不使用环境变量或保存的 API 密钥。以实际 `GET /v1/models` 上报的模型名和启动时指定的端口为准。
+
+```sh
+node bin/yakusha.js translate "<游戏目录>" --provider compatible --api-format strata --base-url http://127.0.0.1:8080/v1 --model qwen4-35b-a3b-compact --source-lang ja
+```
+
+采用非流式 Chat Completions，发送 `response_format.type=json_object`、`max_tokens` 和温度参数。Strata 将默认推理强度映射为 `reasoning_effort=none`，可显式指定强度。实测 `none` 与 `low` 的推理用量不同。默认每批 16 条、并发 1，可用 `--batch-size` 和 `--concurrency` 调整。Strata 支持流式返回，本版翻译仍等待完整 JSON 后再校验写入。
 
 ### 本机 Sakura v1
 

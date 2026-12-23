@@ -22,6 +22,7 @@ import { categoryOf, plainName, databaseGlossary } from "./lexicon.js";
 import { buildGlossaryIndex, matchGlossary } from "./glossary.js";
 import { wrapText } from "./wrap.js";
 import { isPopup, validPopup } from "../core/popups.js";
+import { popupAction } from "./popup-action.js";
 import { sakuraHasText, sakuraPlan } from "./sakura.js";
 
 // Popup layouts have their own line break syntax and dynamic field widths.
@@ -483,7 +484,11 @@ async function runBatch(batch, options, glossaryIndex, billing, queued) {
     const { pending, attempt, recovery, parent, queued:ready } = queue.shift();
     if (recovery && recoveryRequests >= 8) break;
     const terms = selectGlossary(options.glossary, pending, glossaryIndex);
-    const plan = provider.sakura ? sakuraPlan(pending, terms) : null;
+    const actions = (provider.sakura || provider.strata) && (!options.sourceLanguage || options.sourceLanguage === "ja") &&
+      (!options.targetLang || ["Simplified Chinese","zh","zh-CN"].includes(options.targetLang))
+      ? pending.map(popupAction) : [];
+    const inputs = actions.some(Boolean) ? pending.map((item,i) => actions[i] ? {...item,key:actions[i].source} : item) : pending;
+    const plan = provider.sakura ? sakuraPlan(inputs, terms) : null;
     const request = plan ? {
       systemPrompt:plan.system, userPrompt:plan.prompt, signal:options.signal,
     } : {
@@ -494,10 +499,10 @@ async function runBatch(batch, options, glossaryIndex, billing, queued) {
         maxColumns: options.maxColumns,
         profile: options.profile,
       }),
-      userPrompt: userPrompt(pending),
+      userPrompt: userPrompt(inputs),
       signal: options.signal,
     };
-    if (!plan && pending.some(isPopup)) {
+    if (!plan && inputs.some((item,i) => !actions[i] && isPopup(item))) {
       request.systemPrompt += "\nFor item and currency notifications, preserve all template tokens in order, including \\I[_icon], _name, _num, _desc1, _desc2, \\G, \\n and colour codes. Translate only the surrounding words.";
     }
     const trace = options.trace?.attempt(group, parent, pending.length, ready);
@@ -551,7 +556,8 @@ async function runBatch(batch, options, glossaryIndex, billing, queued) {
     let codes = 0;
     for (let index = 0; index < pending.length; index += 1) {
       const item = pending[index];
-      const candidate = parsed[index];
+      const raw = parsed[index];
+      const candidate = actions[index] && typeof raw === "string" ? actions[index].restore(raw) : raw;
       if (candidate === undefined) {
         rejections.set(item.key, { key: item.key, reason: "missing from reply" });
         stillPending.push(item);
@@ -589,6 +595,11 @@ async function runBatch(batch, options, glossaryIndex, billing, queued) {
 export async function translateDictionary(dict, options) {
   const provider = options.provider;
   if (!provider || typeof provider.complete !== "function") throw new Error("no provider given");
+  if (provider.strata) {
+    // Strata's default launcher starts one slot. Avoid parallel long prompts
+    // competing for its KV cache unless the user chose parallel serving.
+    options = {...options, batchSize:options.batchSize || 16, concurrency:options.concurrency || 1};
+  }
   if (provider.sakura) {
     if ((options.sourceLanguage && options.sourceLanguage !== "ja") ||
         (options.targetLang && !["Simplified Chinese","zh","zh-CN"].includes(options.targetLang))) {

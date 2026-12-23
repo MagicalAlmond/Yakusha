@@ -3,14 +3,6 @@
  * engine tokens on this side of the wire. Reject a malformed sequence before
  * handing even the first translation to the normal dictionary validator.
  */
-export function localSakuraUrl(value) {
-  try {
-    const url = new URL(value);
-    return /^https?:$/.test(url.protocol) && ["127.0.0.1","localhost","[::1]"].includes(url.hostname) &&
-      !url.username && !url.password && !url.search && !url.hash;
-  } catch { return false; }
-}
-
 const system = "你是一个轻小说翻译模型，可以流畅通顺地以轻小说的风格将日文翻译成简体中文，并联系上下文正确使用人称代词，不擅自添加原文中没有的代词。";
 // Keep literal numeric labels out of the same namespace as our line numbers.
 // Don't treat arbitrary underscore words or backslash-prefixed kana as codes.

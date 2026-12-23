@@ -42,7 +42,7 @@ import { termTools } from "./term-tools.js";
 import { readGlossary, saveGlossary } from "./glossary.js";
 import { translateDictionary } from "../src/pipeline/translate.js";
 import { createTrace } from "../src/pipeline/metrics.js";
-import { localSakuraUrl } from "../src/pipeline/sakura.js";
+import { localFormat, localServiceUrl } from "../src/pipeline/local-service.js";
 import { monitorHistory } from "./monitor.js";
 import { getAdapter } from "../src/engines/registry.js";
 import { dictionaryPath, loadDictionary } from "../src/core/dict.js";
@@ -206,8 +206,8 @@ function registerIpc() {
       });
     }
     if (command === "translate") {
-      if (flags["api-format"] === "sakura") {
-        if (!localSakuraUrl(flags["base-url"])) return Promise.resolve(buildErrorEnvelope("translate","E_CONFIG","Sakura requires a loopback URL"));
+      if (localFormat(flags["api-format"])) {
+        if (!localServiceUrl(flags["base-url"])) return Promise.resolve(buildErrorEnvelope("translate","E_CONFIG","Local models require a loopback URL"));
         flags = {...flags};
         delete flags["api-key"];
       } else if (flags.useFallback) {
@@ -278,8 +278,8 @@ function registerIpc() {
     const provider = request && typeof request.provider === "string" ? request.provider.trim().toLowerCase() : "openai";
     const baseUrl = request && typeof request.baseUrl === "string" && request.baseUrl.trim() ? request.baseUrl.trim() : undefined;
     let apiKey;
-    if (request?.apiFormat === "sakura") {
-      if (!localSakuraUrl(baseUrl)) return {ok:false,error:{code:"E_CONFIG",message:"Sakura requires a loopback URL"}};
+    if (localFormat(request?.apiFormat)) {
+      if (!localServiceUrl(baseUrl)) return {ok:false,error:{code:"E_CONFIG",message:"Local models require a loopback URL"}};
     } else if (request?.useFallback) {
       apiKey = fallbackKey(baseUrl, request.apiKey);
       if (!apiKey || request.useStoredKey || provider !== "compatible") return {ok:false, error:{code:"E_CONFIG", message:"Check the fallback URL and credential."}};
@@ -481,11 +481,11 @@ function registerIpc() {
       const provider = String(input.provider || "openai").toLowerCase();
       const model = typeof input.model === "string" ? input.model.trim() : "";
       const baseUrl = typeof input.baseUrl === "string" ? input.baseUrl.trim() : "";
-      const apiFormat = ["responses","sakura"].includes(input.apiFormat) ? input.apiFormat : "chat-completions";
+      const apiFormat = ["responses","sakura","strata"].includes(input.apiFormat) ? input.apiFormat : "chat-completions";
       let apiKey = "";
-      if (apiFormat === "sakura") {
-        if (!localSakuraUrl(baseUrl) || !model || provider !== "compatible" || input.useFallback && input.entry) {
-          return {ok:false,error:{code:"E_CONFIG",message:"Check Sakura local URL and model"}};
+      if (localFormat(apiFormat)) {
+        if (!localServiceUrl(baseUrl) || !model || provider !== "compatible" || input.useFallback && input.entry) {
+          return {ok:false,error:{code:"E_CONFIG",message:"Check local URL and model"}};
         }
       } else if (input.useFallback) {
         apiKey = fallbackKey(baseUrl, input.apiKey);
@@ -508,7 +508,7 @@ function registerIpc() {
         apiKey: apiKey || undefined,
         maxTokens: input.maxTokens ? Number(input.maxTokens) : undefined,
         reasoningEffort: input.reasoningEffort || "default",
-        timeoutMs: apiFormat === "sakura" ? 90000 : 20000,
+        timeoutMs: localFormat(apiFormat) ? 90000 : 20000,
       });
       trace = createTrace(session.emit, input.entry ? "trial" : "connection", instance, !!input.useFallback);
       // A suggestion uses the engine's normal validation in a disposable dictionary.
@@ -541,12 +541,12 @@ function registerIpc() {
         }
         return { ok:true, reply:entry.text };
       }
-      if (instance.sakura) {
+      if (localFormat(apiFormat)) {
         const entry = {text:"",contexts:[]};
         const dictionary = {entries:{"今日はいい天気ですね。":entry}};
         const result = await translateDictionary(dictionary,{provider:instance,trace,batchSize:1,concurrency:1});
         trace.finish(result,dictionary);
-        if (!entry.text) return {ok:false,error:{code:result.networkFailed ? "E_NETWORK" : "E_PROVIDER",message:"No valid Sakura translation"}};
+        if (!entry.text) return {ok:false,error:{code:result.networkFailed ? "E_NETWORK" : "E_PROVIDER",message:"No valid local translation"}};
         return {ok:true,latencyMs:Date.now()-started,reply:entry.text,provider,model};
       }
       const userPrompt = provider === "mock"
