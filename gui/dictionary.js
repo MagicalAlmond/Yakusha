@@ -40,6 +40,8 @@ export function readDictionary(projectRoot) {
       key,
       text: entry.text,
       contexts: entry.contexts,
+      ...(entry.origin ? {origin:entry.origin} : {}),
+      ...(entry.incremental ? {incremental:true} : {}),
       error: entry.error,
       pending: entry.text === "",
       ...(entry.review ? { review: entry.review === "marked" ? "marked" : "approved" } : {}),
@@ -110,6 +112,7 @@ export function writeEntries(projectRoot, updates) {
     else if (update.review === "") delete entry.review;
     else {
       entry.text = update.text;
+      entry.origin = "manual";
       if (entry.text) delete entry.error;
     }
   }

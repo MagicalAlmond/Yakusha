@@ -2,6 +2,7 @@ window.monitorView = (() => {
   const api = window.yakusha;
   const tr = (zh, en) => uiLanguage === "zh" ? zh : en;
   const names = {
+    memory:["翻译记忆","Translation memory"],
     alignment:["行号不匹配","Line mismatch"],
     text:["正文","Text"], retry:["补译","Retry"], trial:["单条试译","Suggestion"], connection:["连接测试","Connection test"], ocr:["图片文字","OCR"],
     partial:["部分完成","Partial"], done:["完成","Complete"], running:["进行中","Running"], error:["中断","Interrupted"],
@@ -97,6 +98,24 @@ window.monitorView = (() => {
     select.dispatchEvent(new Event("change"));
   }
   function overview(task) {
+    if (task.memory) {
+      const m = task.memory, grid = el("div",null,"mon-grid");
+      grid.append(panel(tr("离线复用","Offline reuse"),[
+        [tr("复用率","Reuse rate"),pct(task.completion)],
+        [tr("已复用 / 原空缺","Reused / originally empty"),n(m.reused)+" / "+n(m.eligible)],
+        [tr("保留译文","Kept"),n(m.kept)],
+        [tr("其中人工编辑","Manually edited"),n(m.manual)],
+        [tr("待译","Pending"),n(m.pending)],
+      ]),panel(tr("版本变化","Version changes"),[
+        [tr("同位置原文变化","Changed at same location"),n(m.changed)],
+        [tr("已归档","Archived"),n(m.archived)],
+        [tr("跳过冲突","Skipped conflicts"),n(m.conflicts)],
+        [tr("模型请求","Model requests"),"0"],
+        [tr("应用耗时","Apply time"),ms(task.duration)],
+      ]));
+      body.append(grid,el("p",tr("按应用时的空缺计算复用率。此记录保留当次结果，不随撤销或后续翻译改变。","Reuse is measured against empty entries at apply time. Undo and later translations do not change this record.")));
+      return;
+    }
     const cards = el("div", null, "mon-cards");
     const finished = task.ended || ["trial","connection"].includes(task.phase);
     const stats = [
@@ -234,17 +253,21 @@ window.monitorView = (() => {
   async function draw() {
     const revision = ++ticket;
     const task = selected();
+    $("mon-tabs").hidden = Boolean(task?.memory);
     for (const [i,b] of [...$("mon-tabs").children].entries()) b.setAttribute("aria-pressed",String(tab===tabs[i]));
     if (!task) {
       body.replaceChildren(el("p",all.length ? tr("没有符合条件的任务，请调整筛选。","No matches. Try other filters.") :
         tr("尚无任务。完成一次翻译或测试连接后，指标会显示在这里。","Run a translation or connection test to see metrics here."),"mon-empty"));
       return;
     }
-    const report = ["trend","requests"].includes(tab) ? await api.monitorReport(task.id) : null;
+    const report = !task.memory && ["trend","requests"].includes(tab) ? await api.monitorReport(task.id) : null;
     if (revision !== ticket || !visible()) return;
     const info = el("div",null,"mon-meta");
-    info.append(el("b", name(task.state)), el("span",[gameLabel(task.game),serviceLabel(task),name("requested")+" "+(task.requested || na()),name("actual")+" "+(task.actual.join(", ") || na())].join("  ·  ")));
+    const details = task.memory ? [gameLabel(task.game),name("memory")] :
+      [gameLabel(task.game),serviceLabel(task),name("requested")+" "+(task.requested || na()),name("actual")+" "+(task.actual.join(", ") || na())];
+    info.append(el("b", name(task.state)), el("span",details.join("  ·  ")));
     body.replaceChildren(info);
+    if (task.memory) return overview(task);
     if (tab==="overview") overview(task);
     if (tab==="requests" && report) requests(report.rows);
     if (tab==="trend" && report) trend(report.summary,report.rows);

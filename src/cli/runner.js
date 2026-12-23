@@ -1482,6 +1482,7 @@ async function commandImport(dir, flags, sink) {
         ? row.contexts
         : [];
     const entry = { ...base, text: row.target, contexts };
+    if (base.origin) entry.origin = "import";
     if (typeof entry.engine !== "string" && typeof row.engine === "string") entry.engine = row.engine;
     if (!Array.isArray(entry.locator) && Array.isArray(row.locator) && row.locator.length > 0) {
       entry.locator = row.locator.slice();

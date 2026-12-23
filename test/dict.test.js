@@ -142,7 +142,7 @@ test("mergeExtracted: a fresh extraction adds keys and reports keys it no longer
   };
   const result = mergeExtracted(entries, [{ text: "kept", contexts: new Set(["Map001.json:402"]), locators: new Set() }, { text: "new", contexts: new Set(["Map001.json:403"]), locators: new Set() }], "mz");
   assert.deepEqual(result, { added: 1, stale: 1, pruned: 0 });
-  assert.deepEqual(entries.new, { text: "", contexts: ["Map001.json:403"], engine: "mz" });
+  assert.deepEqual(entries.new, { text: "", contexts: ["Map001.json:403"], engine: "mz", incremental:true });
   assert.equal(entries.gone.text, "译", "without prune the stale key survives with its translation");
 });
 

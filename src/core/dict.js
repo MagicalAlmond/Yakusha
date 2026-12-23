@@ -67,7 +67,7 @@ export const DICT_DIR = "yakusha";
 export const DICT_FILE = "dictionary.json";
 
 /**
- * @typedef {{ text: string, contexts: string[], seeded?: boolean, engine?: string, locator?: string[], error?: string, review?: string }} Entry
+ * @typedef {{ text: string, contexts: string[], seeded?: boolean, engine?: string, locator?: string[], error?: string, review?: string, origin?: string }} Entry
  * @typedef {{ format: string, game: string|null, updatedAt: string, entries: Record<string, Entry> }} Dictionary
  */
 
@@ -99,11 +99,22 @@ function validReview(entry) {
  */
 export function loadDictionary(file) {
   const raw = JSON.parse(fs.readFileSync(file, "utf8"));
-  if (!raw || typeof raw !== "object" || typeof raw.entries !== "object") {
+  if (!raw || !raw.entries || typeof raw.entries !== "object" || Array.isArray(raw.entries)) {
     throw new Error("not a yakusha dictionary: " + file);
   }
+  return {
+    format: typeof raw.format === "string" ? raw.format : FORMAT,
+    game: typeof raw.game === "string" ? raw.game : null,
+    updatedAt: typeof raw.updatedAt === "string" ? raw.updatedAt : new Date().toISOString(),
+    entries: readEntries(raw.entries),
+    ...(raw.retired && typeof raw.retired === "object" && !Array.isArray(raw.retired)
+      ? {retired:readEntries(raw.retired)} : {}),
+  };
+}
+
+function readEntries(values) {
   const entries = {};
-  for (const [key, value] of Object.entries(raw.entries)) {
+  for (const [key, value] of Object.entries(values)) {
     if (typeof value === "string") defineEntry(entries, key, { text: value, contexts: [] });
     else if (value && typeof value.text === "string") {
       const entry = { text: value.text, contexts: Array.isArray(value.contexts) ? value.contexts : [] };
@@ -112,6 +123,7 @@ export function loadDictionary(file) {
       if (typeof value.engine === "string" && value.engine.length > 0) entry.engine = value.engine;
       if (Array.isArray(value.speakers)) entry.speakers = value.speakers.filter(s => typeof s === "string");
       if (value.seeded === true) entry.seeded = true;
+      if (!entry.text && value.incremental === true) entry.incremental = true;
       if (Array.isArray(value.locator)) {
         const locator = value.locator.filter((item) => typeof item === "string" && item.length > 0);
         if (locator.length > 0) entry.locator = locator;
@@ -120,15 +132,11 @@ export function loadDictionary(file) {
       // it so `status` can report it without guessing.
       if (typeof value.error === "string" && value.error.length > 0) entry.error = value.error;
       if (typeof value.review === "string" && validReview(value)) entry.review = value.review;
+      if (typeof value.origin === "string" && /^(?:model|manual|glossary|import|layout|memory:[a-f0-9]{12})$/.test(value.origin)) entry.origin = value.origin;
       defineEntry(entries, key, entry);
     }
   }
-  return {
-    format: typeof raw.format === "string" ? raw.format : FORMAT,
-    game: typeof raw.game === "string" ? raw.game : null,
-    updatedAt: typeof raw.updatedAt === "string" ? raw.updatedAt : new Date().toISOString(),
-    entries,
-  };
+  return entries;
 }
 
 /**
@@ -138,6 +146,7 @@ export function loadDictionary(file) {
 export function saveDictionary(file, dict) {
   for (const entry of Object.values(dict.entries)) {
     if (entry.review && !validReview(entry)) delete entry.review;
+    if (entry.text) delete entry.incremental;
   }
   dict.updatedAt = new Date().toISOString();
   writeFileAtomic(file, JSON.stringify(dict, null, 2) + "\n");
@@ -214,9 +223,13 @@ export function recordExtracted(entries, source, engine) {
  */
 export function mergeExtracted(entries, extracted, engine, options = {}) {
   const found = [...extracted];
+  const updating = Object.values(entries).some(e=>!e.seeded && e.text);
   let added = 0;
   for (const entry of found) {
-    if (recordExtracted(entries, entry, engine)) added += 1;
+    if (recordExtracted(entries, entry, engine)) {
+      added += 1;
+      if (updating) entries[entry.text].incremental = true;
+    }
   }
   const current = new Set(found.map((entry) => entry.text));
   const stale = Object.keys(entries).filter((key) => !current.has(key) && !entries[key].seeded);

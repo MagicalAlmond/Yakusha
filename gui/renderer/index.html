@@ -123,6 +123,7 @@
               <button id="play-service" type="button"></button>
               <button id="play-monitor" type="button" data-i18n="nav.monitor"></button>
               <button id="play-terms" type="button" data-i18n="terms.open" hidden></button>
+              <button id="play-memory" type="button" data-i18n="memory.title" hidden></button>
               <button id="play-compare" type="button" data-i18n="player.compare" hidden></button>
               <button id="vx-menu" type="button" data-i18n="player.vxMenu" hidden></button>
               <button id="play-check" type="button" data-i18n="player.check">Check for new text</button>
@@ -252,7 +253,7 @@
         <section class="page" id="page-dictionary">
           <div class="page-head">
             <div class="page-head-copy"><div class="eyebrow" data-i18n="dictionary.kicker">Dictionary</div><h1 id="dictionary-heading" data-i18n="dictionary.title">Edit the game text</h1><p class="page-note" data-i18n="dictionary.copy">Review pending entries one at a time, or import a table produced by another tool.</p></div>
-            <div class="page-head-side"><button class="btn" id="dict-load" type="button"><span data-i18n="dictionary.load">Load dictionary</span></button></div>
+            <div class="page-head-side"><button class="btn" id="dict-memory" type="button" data-i18n="memory.title"></button><button class="btn" id="dict-load" type="button"><span data-i18n="dictionary.load">Load dictionary</span></button></div>
           </div>
           <div class="dict-stats">
             <div class="stat-card"><span class="stat-label" data-i18n="dictionary.stats.all">All terms</span><b class="stat-value" id="dict-stat-total">—</b></div>
@@ -648,6 +649,25 @@
     <p class="small" id="quality-review-info"></p>
     <div id="quality-review-list"></div>
   </dialog>
+  <dialog id="memory-dialog" aria-labelledby="memory-title">
+    <header><h2 id="memory-title" data-i18n="memory.title"></h2>
+      <button class="btn" id="memory-pick" data-i18n="memory.pick"></button>
+      <button class="btn ghost" id="memory-reset" hidden data-i18n="memory.reset"></button>
+      <button class="btn ghost" id="memory-close" data-i18n="memory.close"></button></header>
+    <p id="memory-hint"></p>
+    <div id="memory-counts"></div>
+    <div class="memory-bar">
+      <select id="memory-filter" class="native-select" data-i18n-aria-label="memory.filter"></select>
+      <input id="memory-search" type="search" data-i18n-placeholder="memory.search" data-i18n-aria-label="memory.search">
+      <button class="btn small" id="memory-prev" data-i18n="memory.prev"></button><span id="memory-page"></span>
+      <button class="btn small" id="memory-next" data-i18n="memory.next"></button>
+    </div>
+    <div id="memory-list"></div>
+    <footer><span id="memory-status" role="status"></span>
+      <button class="btn" id="memory-undo" data-i18n="memory.undo" hidden></button>
+      <button class="btn primary" id="memory-apply" data-i18n="memory.apply" disabled></button></footer>
+  </dialog>
+  <script src="memory.js"></script>
   <script src="retry.js"></script>
   <script src="monitor.js"></script>
   <script src="player.js"></script>

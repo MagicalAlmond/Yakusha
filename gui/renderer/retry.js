@@ -71,11 +71,13 @@ window.retryView = (() => {
     for (const entry of matches) {
       const type = pendingReason(entry);
       counts.set(type, (counts.get(type) || 0) + 1);
+      if (entry.incremental) counts.set("incremental",(counts.get("incremental") || 0)+1);
       if (failedLastTime(entry.key)) counts.set("lastRequest", (counts.get("lastRequest") || 0) + 1);
     }
     const selected = reason.value;
     reason.replaceChildren();
     const types = ["", "untouched","filtered","budget","truncated","network","request","invalid"];
+    if (counts.has("incremental") || selected === "incremental") types.splice(1,0,"incremental");
     // Keep an emptied result selected so a second click cannot send every row.
     if (lastRetry?.requestKeys.size || selected === "lastRequest") types.push("lastRequest");
     for (const type of types) {

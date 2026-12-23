@@ -286,7 +286,9 @@ function visibleDictionaryEntries(ignoreReason = false) {
   const reason = !ignoreReason && dictFilter === "pending" && $("pending-reason")?.value;
   return dictionaryEntries().filter((entry) => {
     if (dictFilter === "pending" && !entry.pending) return false;
-    if (reason === "lastRequest") {
+    if (reason === "incremental") {
+      if (!entry.incremental) return false;
+    } else if (reason === "lastRequest") {
       if (!window.retryView?.failedLastTime(entry.key)) return false;
     } else if (reason && pendingReason(entry) !== reason) return false;
     if (dictFilter === "translated" && entry.pending) return false;
@@ -336,7 +338,9 @@ function refreshDictionarySelection() {
 function refreshReview(entry) {
   const status = entry ? (dictionaryFlagged(entry) ? "flagged" : entry.pending ? "pending" : "translated") : "";
   const label = entry?.pending ? t("retry." + pendingReason(entry)) : status ? t("dictionary.status." + status) : "";
-  setText("dict-selected-meta", entry?.review ? label + " · " + t("quality." + entry.review) : label);
+  const [origin,source] = entry?.origin?.split(":") || [];
+  setText("dict-selected-meta", [label,entry?.review && t("quality."+entry.review),
+    origin && t("memory.origin."+origin,{source})].filter(Boolean).join(" · "));
   for (const [id, value, action] of [["dict-mark", "marked", "mark"], ["dict-approve", "approved", "approve"]]) {
     const button = $(id);
     const active = entry?.review === value;

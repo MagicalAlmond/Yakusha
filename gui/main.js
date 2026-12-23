@@ -39,6 +39,7 @@ import {
 } from "./credentials.js";
 import { readDictionary, writeEntries, writeEntry } from "./dictionary.js";
 import { termTools } from "./term-tools.js";
+import { memoryTools } from "./memory.js";
 import { readGlossary, saveGlossary } from "./glossary.js";
 import { translateDictionary } from "../src/pipeline/translate.js";
 import { createTrace } from "../src/pipeline/metrics.js";
@@ -591,6 +592,17 @@ function registerIpc() {
   // Project glossary: the same yakusha/glossary/1 document translate --glossary
   // reads. Reading a missing default file is an empty glossary; saving writes
   // atomically and validates every source/target pair first.
+  ipcMain.handle("gui:memory", (_event, root, request) => {
+    if (activeRun) return {ok:false, reason:"busy"};
+    const started = Date.now();
+    try {
+      const result = memoryTools(String(root),request);
+      if (request.action === "apply") monitor.recordMemory(root,result.counts,started);
+      return {ok:true,...result};
+    } catch (error) {
+      return {ok:false,reason:["stale","invalid","incomplete","unchanged"].includes(error.message)?error.message:"failed"};
+    }
+  });
   ipcMain.handle("gui:term-tools", (_event, root, request) => {
     if (activeRun) return {ok:false, reason:"busy"};
     try { return {ok:true, ...termTools(String(root), request)}; }

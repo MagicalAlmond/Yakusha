@@ -76,6 +76,7 @@ contextBridge.exposeInMainWorld(WORLD, {
 
   /** Project glossary: the yakusha/glossary/1 file translate --glossary reads. */
   termTools: (root, request) => ipcRenderer.invoke("gui:term-tools", root, request),
+  memory: (root, request) => ipcRenderer.invoke("gui:memory", root, request),
   loadGlossary: (root, file) => ipcRenderer.invoke("gui:glossary-load", root, file),
   saveGlossary: (root, entries, file) => ipcRenderer.invoke("gui:glossary-save", root, entries, file),
   loadOcr: (file, index) => index === undefined ? ipcRenderer.invoke("gui:ocr-load", file) : ipcRenderer.invoke("gui:ocr-load", file, index),

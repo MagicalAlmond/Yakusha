@@ -210,6 +210,26 @@ body[data-theme=dark] input::placeholder, body[data-theme=dark] textarea::placeh
 #terms-status { font-size:13px; overflow-wrap:anywhere; }
 #terms-dialog [hidden] { display:none !important; }
 #quality-review-dialog { width:min(900px,94vw); max-height:90vh; padding:24px; background:var(--surface); color:var(--ink); border:1px solid var(--line); border-radius:18px; box-shadow:var(--shadow); }
+#memory-dialog { width:min(900px,94vw); max-height:92vh; border:1px solid var(--line); padding:24px; border-radius:18px; box-shadow:var(--shadow); background:var(--surface); color:var(--ink); }
+#memory-dialog::backdrop { background:#061f2c88; }
+#memory-dialog header,#memory-dialog footer,.memory-bar { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+#memory-title { margin:0 auto 0 0; font-size:21px; }
+#memory-hint,#memory-status,#memory-page { font-size:13px; color:var(--muted); line-height:1.6; overflow-wrap:anywhere; }
+#memory-status { flex:1; }
+#memory-counts { display:grid; grid-template-columns:repeat(6,1fr); gap:8px; margin:14px 0; }
+#memory-counts div { background:var(--surface-2); padding:10px 12px; border-radius:10px; font-size:12px; color:var(--muted); }
+#memory-counts b { display:block; margin-top:4px; font-size:20px; color:var(--ink); }
+#memory-counts div:nth-child(2) b,#memory-list strong { color:var(--teal); }
+#memory-search,#memory-filter { font:inherit; font-size:13px; color:var(--ink); background:var(--surface); border:1px solid var(--line); border-radius:8px; padding:8px 12px; }
+#memory-search { flex:1; min-width:120px; }
+#memory-list { overflow:auto; max-height:37vh; margin:14px 0; font-size:13px; line-height:1.6; }
+#memory-list > :is(label,div) { padding:10px; display:grid; gap:10px; grid-template-columns:120px 1fr; border-bottom:1px solid var(--line); }
+#memory-list label { cursor:pointer; }
+#memory-list label:hover { background:var(--teal-soft); }
+#memory-list input { accent-color:var(--teal); margin-right:8px; }
+#memory-list > * > div { display:grid; white-space:pre-wrap; overflow-wrap:anywhere; }
+#memory-list small,#memory-list em { font-size:12px; color:var(--muted); }
+#memory-dialog [hidden] { display:none !important; }
 #quality-review-dialog::backdrop { background:#061f2c88; }
 #quality-review-dialog header { display:flex; align-items:center; gap:12px; }
 #quality-review-dialog h2 { margin:0 auto 0 0; font-size:20px; }

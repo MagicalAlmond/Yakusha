@@ -172,6 +172,7 @@ export function termTools(root, request) {
   for (const row of changes) {
     const entry = data.entries[row.key];
     entry.text = row.next;
+    entry.origin = "manual";
     delete entry.error;
     if (entry.review !== "marked") delete entry.review;
   }

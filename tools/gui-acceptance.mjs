@@ -599,6 +599,58 @@ async function checkQuality(cdp, logFile, artifacts, timeout) {
 }
 
 /** Use only the private fixture prepared under this run's artifact directory. */
+async function checkMemory(cdp, root, shots, timeout) {
+  const wait = (expr,label)=>waitFor(cdp,expr,timeout,label);
+  const click = selector=>clickJs(cdp,selector);
+  const file = path.join(root,"yakusha","dictionary.json");
+  await setLanguage(cdp,"zh",timeout);
+  await cdp.evaluate('run("scan",['+JSON.stringify(root)+'])');
+  await wait('ui.extracted && !playerView.busy()', "memory baseline");
+  const data = JSON.parse(fs.readFileSync(file,"utf8"));
+  data.retired = {
+    "アリア":{text:"艾莉雅",contexts:[]},
+    "アリ":{text:"小雅",contexts:[]},
+    "プロフィール":{text:"历史介绍",contexts:[]},
+  };
+  data.entries["プロフィール"].text="当前介绍";
+  data.entries["プロフィール"].origin="manual";
+  data.entries["旧台詞"]={text:"旧台词",contexts:[]};
+  const gap = Object.keys(data.entries).find(key=>!data.retired[key] && key!=="旧台詞");
+  delete data.entries[gap];
+  fs.writeFileSync(file,JSON.stringify(data));
+  await cdp.evaluate('run("extract")');
+  await wait('!playerView.busy() && $("play-action").dataset.action==="update"', "update shortcut");
+  const before = fs.readFileSync(file,"utf8");
+  await click("#play-action");
+  await wait('$("memory-dialog").open && !$("memory-apply").disabled', "memory preview");
+  await cdp.evaluate('$("memory-filter").value="reuse"; $("memory-filter").dispatchEvent(new Event("change"))');
+  await wait('$("memory-list").querySelectorAll("input").length===2', "two reusable entries");
+  await click("#memory-list input");
+  await cdp.evaluate('$("memory-filter").value=""; $("memory-filter").dispatchEvent(new Event("change"))');
+  await capture(cdp,path.join(shots,"memory.png"));
+  await click("#memory-apply");
+  await wait('!$("memory-dialog").open', "apply memory");
+  const saved = JSON.parse(fs.readFileSync(file,"utf8"));
+  if (Object.values(saved.entries).filter(e=>e.origin?.startsWith("memory:")).length!==1 ||
+      saved.entries["プロフィール"].text!=="当前介绍" || !saved.retired["旧台詞"] || saved.entries["旧台詞"]) {
+    throw new Error("memory selection or protection failed");
+  }
+  await click("#nav-monitor");
+  await wait('document.querySelector(".mon-grid")?.innerText.includes("复用率")', "memory metrics");
+  await click("#nav-dictionary");
+  await click("#dict-filter-pending");
+  await cdp.evaluate('$("pending-reason").value="incremental"; $("pending-reason").dispatchEvent(new Event("change"))');
+  await wait('visibleDictionaryEntries().length===1 && visibleDictionaryEntries()[0].key==='+JSON.stringify(gap),"only new source selected");
+  await cdp.evaluate('setDictionaryFilter("all")');
+  await click("#dict-memory");
+  await wait('!$("memory-undo").hidden && !$("memory-undo").disabled', "memory undo");
+  await click("#memory-undo");
+  await click("#memory-undo");
+  await wait('!$("memory-dialog").open', "undo memory");
+  if (fs.readFileSync(file,"utf8")!==before) throw new Error("memory undo did not restore exact bytes");
+  return {reused:1,excluded:1,protected:1,archived:1,monitor:true,undo:true};
+}
+
 async function checkLargeDictionary(cdp, root, shots, timeout) {
   const file = path.join(root, "yakusha", "dictionary.json");
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -1203,9 +1255,15 @@ async function checkPlayer(cdp, root, shots, timeout) {
     await wait('$("prompt-status").textContent === "自定义" && $("prompt-save").disabled', "persisted custom prompt");
     await click("#tab-service");
     await click("#setup-back");
-    const dict = JSON.parse(fs.readFileSync(file, "utf8"));
-    for (let i = 0; i < 480; i++) dict.entries["村の人" + i] = { text:"", contexts:[] };
-    fs.writeFileSync(file, JSON.stringify(dict));
+    // Simulate a game update in the source database. Dictionary-only entries
+    // would be obsolete and correctly trigger the archive preview.
+    const addLines = lines => {
+      const itemsFile = path.join(root,"data","Items.json");
+      const items = JSON.parse(fs.readFileSync(itemsFile,"utf8"));
+      for (const description of lines) items.push({id:items.length,name:"",description});
+      fs.writeFileSync(itemsFile,JSON.stringify(items));
+    };
+    addLines(Array.from({length:480},(_,i)=>"村の人"+i));
     await click("#play-check");
     await wait('ui.pending > 480 && !playerView.busy()', "incremental scan");
     await click("#play-action");
@@ -1316,9 +1374,7 @@ async function checkPlayer(cdp, root, shots, timeout) {
     await wait('!ui.installed && !playerView.busy()', "restore original");
     if (wrongKey || !calls || !fs.existsSync(file)) throw new Error("credentials or dictionary not isolated");
     const total = await cdp.evaluate("ui.total");
-    const filtered = JSON.parse(fs.readFileSync(file, "utf8"));
-    filtered.entries["町からの手紙"] = {text:"",contexts:[]};
-    fs.writeFileSync(file, JSON.stringify(filtered));
+    addLines(["町からの手紙"]);
     await click("#play-check");
     await wait('!playerView.busy() && ui.pending === 1', "one newly added line");
     filterNext = true;
@@ -1334,9 +1390,7 @@ async function checkPlayer(cdp, root, shots, timeout) {
     await wait('!ui.pending && !ui.filtered && !dictionaryEntries().some(row => row.error === "E_CONTENT_FILTER")', "manual review clears rejection");
     if (calls !== beforeFilter + 1) throw new Error("filtered batch was submitted again");
     await click("#nav-overview");
-    const recovery = JSON.parse(fs.readFileSync(file, "utf8"));
-    for (const key of recoveryFixture.keys()) recovery.entries[key] = {text:"",contexts:[]};
-    fs.writeFileSync(file, JSON.stringify(recovery));
+    addLines(recoveryFixture.keys());
     await click("#play-check");
     await wait('!playerView.busy() && ui.pending === 2', "two pending for recovery");
     await click("#play-action");
@@ -1468,6 +1522,7 @@ async function main() {
       return;
     }
     if (options.qualityOnly) {
+      summary.memory = await checkMemory(cdp, prepared[0].dir, shots, options.timeout);
       summary.quality = await checkLargeDictionary(cdp, prepared[0].dir, shots, options.timeout);
       summary.ok = true;
       return;

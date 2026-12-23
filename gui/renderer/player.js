@@ -431,9 +431,11 @@ window.playerView = (() => {
   const verify = () => run("verify", undefined, { "source-lang": sourceLang() });
   const translate = () => run("translate", undefined, { "source-lang": sourceLang(), "save-every": 50 });
   const prepare = () => run("extract");
+  let outdated = false;
   function nextAction() {
     if (!currentDir) return ["choose", () => $("pick").click()];
     if (!ui.readable) return ["details", () => showPage("workflow")];
+    if (outdated) return ["update", () => window.memoryView.open()];
     if (ui.installed && ui.translatedCount > 0 && !ui.pending && !record().dirty && !ui.repair && ui.capabilities?.launch) return ["play", () => launchCurrent(false)];
     if (!ui.extracted || !ui.total) return ["prepare", prepare];
     if (ui.pending > 0 && ui.filtered === ui.pending) return ["reviewPending", reviewPending];
@@ -479,6 +481,7 @@ window.playerView = (() => {
     $("pick").disabled = busy();
     $("expert").hidden = $("game-controls").hidden = !has;
     $("play-terms").hidden = !ui.readable || !ui.extracted;
+    $("play-memory").hidden = !ui.readable || !ui.extracted;
     setText("play-terms", ui.termCount ? t("terms.total", {count:ui.termCount}) : t("terms.open"));
     $("play-compare").hidden = !ui.readable || !(ui.translatedCount > 0);
     $("play-restore").hidden = !ui.installed && !ui.repair;
@@ -592,6 +595,7 @@ window.playerView = (() => {
         return;
       }
       if (command === "scan") {
+        outdated = false;
         $("find-game").value = "";
         $("play-lang").value = $("source-lang").value = record().lang || sourceLang();
         const locale = $("launch-locale"); if (locale) locale.value = record().locale === "japanese" ? "japanese" : "native";
@@ -613,6 +617,7 @@ window.playerView = (() => {
         }
         if (command === "import" && ui.installed) patch({ dirty:true });
         if (command === "extract") ui.termCount = result.termCount;
+        if (command === "extract") outdated = result.stale > 0;
         if (command === "extract" && !ui.total) note = label("noText");
         if (command === "extract" && result.added) {
           note = label("added", {count:result.added});
@@ -782,5 +787,11 @@ window.playerView = (() => {
     else applyConfig(result);
   }).catch(() => {});
   const monitorGames = () => [...library.values()].filter(item => item.root).map(({root,title}) => ({root,title:title || baseName(root)}));
-  return { ready, render, busy, start, finish, progress, confirm, setService, edited, saved, chooseLauncher, monitorGames };
+  function memoryChanged(undo, counts, stale) {
+    outdated = undo && Boolean(stale);
+    patch({done:ui.translatedCount,total:ui.total});
+    note = t(undo ? "memory.undone" : "memory.done",counts);
+    render();
+  }
+  return { ready, render, busy, start, finish, progress, confirm, setService, edited, saved, chooseLauncher, monitorGames, memoryChanged };
 })();

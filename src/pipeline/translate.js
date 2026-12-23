@@ -667,6 +667,7 @@ export async function translateDictionary(dict, options) {
       }
       if (entry.text && entry.text !== fixed) overwritten += 1;
       entry.text = fitTranslation(entry, fixed, options);
+      entry.origin = "glossary";
       delete entry.error;
       applied += 1;
     }
@@ -709,6 +710,7 @@ export async function translateDictionary(dict, options) {
     if (item.key.length && (!item.key.trim() || provider.sakura && !sakuraHasText(item.key))) {
       const entry = dict.entries[item.key];
       entry.text = item.key;
+      delete entry.origin;
       delete entry.error;
       translated += 1;
       continue;
@@ -717,6 +719,7 @@ export async function translateDictionary(dict, options) {
     if (typeof fixed === "string" && fixed.length > 0) {
       if (validateTranslation(item.key, fixed, options, item).ok) {
         dict.entries[item.key].text = fitTranslation(item, fixed, options);
+        dict.entries[item.key].origin = "glossary";
         delete dict.entries[item.key].error;
         translated += 1;
         continue;
@@ -773,6 +776,7 @@ export async function translateDictionary(dict, options) {
           const entry = dict.entries[key];
           if (entry) {
             entry.text = value;
+            entry.origin = "model";
             preview = { source: key.slice(0, 140), target: value.slice(0, 140) };
             delete entry.error;
             translated += 1;

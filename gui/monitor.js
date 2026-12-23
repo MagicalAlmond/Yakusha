@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import {randomUUID} from "node:crypto";
 import path from "node:path";
 import { fingerprint } from "../src/pipeline/metrics.js";
 
@@ -102,6 +103,12 @@ export function monitorHistory(dir, limit = 60) {
   }
   return {
     session,
+    recordMemory(root, counts, started) {
+      const {emit} = session(root);
+      const id = randomUUID();
+      emit({id,type:"begin",phase:"memory",service:"Offline",started,total:counts.eligible,local:counts.reused});
+      emit({id,type:"finish",ended:Date.now(),completed:counts.reused,state:"done",memory:counts});
+    },
     list(root, roots = []) {
       return {current:gameId(root), games:roots.map(gameId), storageError, tasks:[...Array.from(live.values(), task => summarize(task)), ...saved.values()]
         .sort((a,b) => b.started - a.started)};
