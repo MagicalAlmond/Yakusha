@@ -8,7 +8,9 @@ import {detectProject} from "../src/engines/registry.js";
 import {planMemory} from "../src/pipeline/memory.js";
 import {approvalFor, dictionaryPath, loadDictionary, saveDictionary, stats} from "../src/core/dict.js";
 import {translateDictionary, selectPending} from "../src/pipeline/translate.js";
-import {memoryTools} from "../gui/memory.js";
+import {memoryTools, passVersion} from "../gui/memory.js";
+import {runGuiCommand} from "../gui/handlers.js";
+import {writeRgssProject} from "./rgss-fixture.js";
 import {writeEntry} from "../gui/dictionary.js";
 import {monitorHistory} from "../gui/monitor.js";
 
@@ -29,6 +31,71 @@ function game(t) {
 }
 
 const e = (text,extra={})=>({text,contexts:["map"],...extra});
+
+function approve(root,source) {
+  const params={guided:true,source};
+  const preview=memoryTools(root,{...params,action:"preview"});
+  const approval=memoryTools(root,{...params,action:"apply",signature:preview.signature});
+  return {preview,...approval};
+}
+
+test("first pass estimates gaps after reuse, excludes filtered text and binds the approved files",async t=>{
+  const {root,file,source}=game(t);
+  const prior=loadDictionary(source);
+  prior.entries["プロフィール"].error="E_CONTENT_FILTER";
+  saveDictionary(source,prior);
+  const pass=approve(root,source);
+  assert.equal(pass.preview.counts.reused,2);
+  assert.equal(pass.preview.lengths.length,pass.stats.pending-1);
+  assert.equal(pass.preview.rows,undefined);
+  assert.equal(pass.passVersion,passVersion(root));
+  const tx=await runGuiCommand("translate",[root],{flags:{passVersion:pass.passVersion,provider:"mock",skipFiltered:true,limit:1}});
+  assert.equal(tx.translated,1);
+  assert.equal(tx.passVersion,passVersion(root));
+  const d=loadDictionary(file);
+  assert.equal(d.entries["プロフィール"].error,"E_CONTENT_FILTER");
+  assert.equal(d.entries["アリア"].text,"艾莉雅");
+  assert.equal((await runGuiCommand("verify",[root],{flags:{passVersion:pass.passVersion}})).error.code,"E_PASS_STALE");
+  fs.writeFileSync(path.join(root,"yakusha","glossary.json"),"{}");
+  const stale=await runGuiCommand("install",[root],{flags:{passVersion:tx.passVersion,sourceVersion:pass.sourceVersion}});
+  assert.equal(stale.error.code,"E_PASS_STALE");
+});
+
+test("a complete first pass works offline and a later source change blocks installation",async t=>{
+  const {root,file}=game(t);
+  const d=loadDictionary(file);
+  for (const [key,entry] of Object.entries(d.entries)) entry.text="译:"+key;
+  saveDictionary(file,d);
+  const pass=approve(root);
+  assert.deepEqual(pass.preview.lengths,[]);
+  const tx=await runGuiCommand("translate",[root],{flags:{passVersion:pass.passVersion,provider:"openai","translation-mode":"simple"}});
+  assert.equal(tx.provider,"memory");
+  assert.equal(tx.translated,0);
+  const actor=path.join(root,"data","Actors.json");
+  fs.writeFileSync(actor,fs.readFileSync(actor,"utf8").replace("アリア","リナ"));
+  const stale=await runGuiCommand("install",[root],{flags:{passVersion:tx.passVersion,sourceVersion:pass.sourceVersion}});
+  assert.equal(stale.error.code,"E_PASS_STALE");
+  assert.throws(()=>approve(root),/stale/);
+});
+
+test("guided VX adds missing menu labels only, respecting saved terminology and existing edits",async t=>{
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),"yakusha-first-vx-"));
+  t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+  writeRgssProject(root,{version:2});
+  assert.equal((await runGuiCommand("extract",[root])).ok,true);
+  const file=dictionaryPath(root);
+  const data=loadDictionary(file);
+  data.entries["ニューゲーム"]={text:"新的旅程",contexts:[],seeded:true,origin:"manual"};
+  saveDictionary(file,data);
+  fs.writeFileSync(path.join(root,"yakusha","glossary.json"),JSON.stringify({"コンティニュー":"读取存档"}));
+  const pass=approve(root);
+  const tx=await runGuiCommand("translate",[root],{flags:{passVersion:pass.passVersion,provider:"mock","source-lang":"ja"}});
+  assert.equal(tx.menuTerms,2);
+  const {entries}=loadDictionary(file);
+  assert.equal(entries["ニューゲーム"].text,"新的旅程");
+  assert.equal(entries["コンティニュー"].text,"读取存档");
+  assert.equal(entries["シャットダウン"].seeded,true);
+});
 const plan = (entries,previous,terms=[],skip=[]) => planMemory({
   current:{entries},history:{entries:previous},engine:"mz",sourceId:"123456789abc",terms,
   skip:new Set(skip),extracted:{entries:new Map(Object.keys(entries).map(text=>[text,{text,contexts:new Set(["map"])}]))},

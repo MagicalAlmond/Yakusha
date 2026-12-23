@@ -13,6 +13,24 @@ const undo = new Map();
 const hash = text => createHash("sha256").update(text).digest("hex");
 const version = file => fs.existsSync(file) ? hash(fs.readFileSync(file)) : null;
 
+// A guided approval is valid for one project and one exact set of translations
+// and term rules. Recheck across worker boundaries, especially before install.
+export function passVersion(root) {
+  return hash(JSON.stringify([path.resolve(root),version(dictionaryPath(root)),version(glossaryPath(root))]));
+}
+
+function fingerprint(adapter,project,extracted) {
+  return hash(JSON.stringify([adapter.id,project.version,
+    [...extracted.entries.values()].map(s=>[s.text,[...s.contexts],[...(s.locators||[])],[...(s.speakers||[])]])]));
+}
+
+export function unchangedSources(root, expected) {
+  const {ok,project,adapter} = detectProject(root);
+  if (!ok || path.resolve(root) !== path.resolve(project.root)) return false;
+  const extracted = adapter.diagnostics(project).extract();
+  return !extracted.undecodable?.length && fingerprint(adapter,project,extracted) === expected;
+}
+
 // Rebuild the preview from trusted files on apply. The renderer may exclude
 // matches, never supply replacement text, locations or a destination path.
 export function memoryTools(root, request) {
@@ -44,17 +62,30 @@ export function memoryTools(root, request) {
     sourceId:sourceId?.slice(0,12),archiveId:id.slice(0,12),
     skip:new Set(action === "apply" ? request.skip : []),
   });
-  const signature = hash(JSON.stringify([id,glossId,sourceId,adapter.id,
-    [...extracted.entries.values()].map(s=>[s.text,[...s.contexts],[...(s.locators||[])],[...(s.speakers||[])]])]));
+  const sourceVersion = fingerprint(adapter,project,extracted);
+  const signature = hash(JSON.stringify([path.resolve(root),id,glossId,sourceId,sourceVersion]));
+  if (request.guided) {
+    // Added/removed sources require a new scan, never silently archive them
+    // or increase the approved request set when the game has changed.
+    if (counts.archived || [...extracted.entries.values()].some(s=>!Object.hasOwn(current.entries,s.text))) throw Error("stale");
+    if (action === "preview") {
+      const lengths = Object.entries(next.entries).flatMap(([key,e]) =>
+        !e.text && e.error !== "E_CONTENT_FILTER" ? [key.length] : []);
+      return {counts,signature,lengths,sourceId:sourceId?.slice(0,12)};
+    }
+  }
   if (action === "preview") {
     return {rows,counts,signature,undoId:canUndo?id:null,sourceId:sourceId?.slice(0,12),
       modified:!isDeepStrictEqual(current,next)};
   }
   if (signature !== request.signature || id !== version(file) || glossId !== version(glossary) ||
       source && version(source) !== sourceId) throw Error("stale");
-  if (isDeepStrictEqual(current,next)) throw Error("unchanged");
+  if (isDeepStrictEqual(current,next)) {
+    if (request.guided) return {counts,stats:stats(current),passVersion:passVersion(root),sourceVersion};
+    throw Error("unchanged");
+  }
   const bytes = gzipSync(original);
   saveDictionary(file,next);
   undo.set(file,{id:version(file),glossId,bytes,archived:counts.archived});
-  return {counts,stats:stats(next),undoId:undo.get(file).id};
+  return {counts,stats:stats(next),undoId:undo.get(file).id,...(request.guided ? {passVersion:passVersion(root),sourceVersion} : {})};
 }

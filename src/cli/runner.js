@@ -916,11 +916,12 @@ async function commandTranslate(dir, flags, sink, onProgress, opts = {}) {
       "no base URL configured for provider compatible: pass --base-url, set YAKUSHA_BASE_URL, or run: yakusha config set baseUrl <url>"
     );
   }
-  // Glossary only mode never talks to a model, so do not even build a provider.
+  // A complete offline reuse needs neither a provider connection nor credentials.
+  const memoryOnly = flags.passVersion && translationMode === "simple" && !dictStats(data).pending;
   let provider;
   try {
-    provider = glossaryOnly
-      ? { name: "glossary", complete: () => Promise.reject(new Error("glossary only mode makes no requests")) }
+    provider = glossaryOnly || memoryOnly
+      ? { name: glossaryOnly ? "glossary" : "memory", complete: () => Promise.reject(new Error("offline mode makes no requests")) }
       : createProvider(providerName, {
           baseUrl: effective.baseUrl.value || undefined,
           model: effective.model.value || undefined,
@@ -940,6 +941,18 @@ async function commandTranslate(dir, flags, sink, onProgress, opts = {}) {
   }
 
   const glossary = projectGlossary(project, flags);
+
+  // Stock VX draws these labels in Ruby, outside the extractor. Only seed
+  // missing keys for a guided Japanese first pass. User terms take priority.
+  let menuTerms = 0;
+  if (flags.passVersion && !selectedKeys && !dryRun && !glossaryOnly &&
+      adapter.id === "rgss" && project.version === "2" && flags["source-lang"] === "ja") {
+    for (const [key, text] of Object.entries({"ニューゲーム":"新游戏","コンティニュー":"继续游戏","シャットダウン":"退出游戏"})) {
+      if (Object.hasOwn(data.entries,key)) continue;
+      dict.addEntry(data,key,glossary[key] || text);
+      menuTerms++;
+    }
+  }
 
   const contextFilter = normalizeContexts(flags.context);
   // An optional desktop pass may edit newly translated rows only. Do not
@@ -1173,6 +1186,7 @@ async function commandTranslate(dir, flags, sink, onProgress, opts = {}) {
       elapsedMs: Date.now() - started,
       total: result.total,
       translated: result.translated,
+      ...(flags.passVersion ? {menuTerms, preparedTerms:Object.keys(databaseGlossary(data.entries,glossary)).length} : {}),
       seeded,
       overwritten,
       rejected: result.rejected.length,

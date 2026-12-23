@@ -15,6 +15,7 @@ import { runCommand } from "../src/cli/runner.js";
 import { buildErrorEnvelope, buildEnvelope, failureFor } from "../src/cli/envelope.js";
 import { GUI_COMMANDS } from "./commands.js";
 import { correctNewTranslations, rememberCorrections } from "./term-tools.js";
+import { passVersion, unchangedSources } from "./memory.js";
 
 /**
  * Commands the renderer may invoke. The list doubles as the IPC allowlist:
@@ -44,6 +45,10 @@ export async function runGuiCommand(command, args, opts = {}) {
       return buildErrorEnvelope(command, "E_USAGE", "unknown command: " + command);
     }
     const flags = { ...opts.flags };
+    if (flags.passVersion && ((command === "install" && !unchangedSources(args[0],flags.sourceVersion)) ||
+        passVersion(args[0]) !== flags.passVersion)) {
+      return buildErrorEnvelope(command, "E_PASS_STALE", "Project files changed. Review the game again.");
+    }
     if (command === "verify" || (command === "translate" && !flags["glossary-only"])) {
       flags.useProjectTerms = true;
       flags.prioritizeTerms = true;
@@ -65,6 +70,10 @@ export async function runGuiCommand(command, args, opts = {}) {
       signal: opts.signal || null,
     });
     const envelope = buildEnvelope(result.command, result.outcome, result.payload);
+    if (flags.passVersion && command === "verify" && passVersion(args[0]) !== flags.passVersion) {
+      return buildErrorEnvelope(command, "E_PASS_STALE", "Project files changed during verification.");
+    }
+    if (flags.passVersion && command === "translate") envelope.passVersion = passVersion(args[0]);
     if (warnings.length > 0) envelope.warnings = warnings;
     return envelope;
   } catch (error) {

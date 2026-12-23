@@ -90,7 +90,9 @@ function freePort() {
     server.on("error", reject);
     server.listen(0, "127.0.0.1", () => {
       const address = server.address();
-      server.close(() => resolve(address.port));
+      // Windows may assign an IRC port even on loopback. Fetch blocks
+      // 6665–6669 before the CDP discovery request reaches Electron.
+      server.close(() => resolve(address.port >= 6665 && address.port <= 6669 ? freePort() : address.port));
     });
   });
 }
@@ -1275,12 +1277,16 @@ async function checkPlayer(cdp, root, shots, timeout) {
     if (calls !== 0) throw new Error("translation began before confirmation");
     await click("#play-action");
     await wait('$("player-confirm").open', "limit dialog");
+    if (await cdp.evaluate('$("pass-install").checked || $("pass-options").hidden')) throw new Error("automatic installation must be opt-in");
+    await click("#pass-install");
     await cdp.evaluate('$("entry-limit").value = "10"; $("entry-limit").dispatchEvent(new Event("input"))');
     await wait('$("player-confirm").open', "confirmation dialog");
     await click("#confirm-yes");
     await wait('!playerView.busy() && ui.translatedCount === 10', "translation limit");
+    if (await cdp.evaluate('ui.installed || !$("pass-report").textContent.includes("未自动安装")')) throw new Error("installed after a limited run");
     await click("#play-action");
     await wait('$("player-confirm").open', "confirmation dialog");
+    if (await cdp.evaluate('$("pass-install").checked')) throw new Error("approval leaked to resume");
     await click("#confirm-yes");
     await wait('$("live-example").textContent.includes("译:")', "live preview");
     await wait('$("live-source").textContent.length && $("live-target").textContent.includes("译:")', "live comparison");
@@ -1381,8 +1387,10 @@ async function checkPlayer(cdp, root, shots, timeout) {
     const beforeFilter = calls;
     await click("#play-action");
     await wait('$("player-confirm").open', "filter confirmation");
+    await click("#pass-install");
     await click("#confirm-yes");
     await wait('!playerView.busy() && $("play-action").dataset.action === "reviewPending" && $("player-hint").textContent.includes("过滤")', "filtered batch review");
+    if (await cdp.evaluate("ui.installed")) throw new Error("filtered text did not block installation");
     await click("#play-action");
     await wait('document.body.dataset.page === "dictionary" && dictFilter === "pending" && visibleDictionaryEntries()[0]?.error === "E_CONTENT_FILTER"', "filtered line selected");
     await cdp.evaluate('$("dict-text").value = "城里寄来的信"');
@@ -1407,6 +1415,67 @@ async function checkPlayer(cdp, root, shots, timeout) {
     await wait('$("terms-undo").hidden && $("glossary-state").textContent.includes("校正前")', "undo automatic corrections");
     const undone = JSON.parse(fs.readFileSync(file, "utf8")).entries;
     for (const [key, value] of recoveryFixture) if (undone[key].text !== value) throw new Error("lost provider results during undo");
+    await click("#nav-overview");
+    const historyFile = path.join(root,"previous.json");
+    const oldLine = "空の宝箱", newLine = "川辺の村";
+    addLines([oldLine,newLine]);
+    await click("#play-check");
+    await wait('!playerView.busy() && ui.pending === 2',"first pass fixture");
+    const current = JSON.parse(fs.readFileSync(file,"utf8"));
+    const history = JSON.stringify({...current,entries:{[oldLine]:{...current.entries[oldLine],text:"空宝箱"}}});
+    fs.writeFileSync(historyFile,history);
+    const selectHistory = async () => {
+      await click("#play-action");
+      await wait('$("player-confirm").open && !$("pass-install").checked',"single-use consent");
+      const {root:doc} = await cdp.send("DOM.getDocument");
+      const {nodeId} = await cdp.send("DOM.querySelector",{nodeId:doc.nodeId,selector:"#pass-file"});
+      await cdp.send("DOM.setFileInputFiles",{nodeId,files:[historyFile]});
+      await wait('$("pass-counts").textContent.includes("复用 1 条") && $("entry-limit").max==="1" && !$("confirm-yes").disabled',"exact reuse estimate");
+      await click("#pass-install");
+      await wait('!$("pass-delivery").hidden && $("pass-delivery").textContent.length>0',"delivery details");
+    };
+    const beforePass = calls;
+    await selectHistory();
+    fs.appendFileSync(historyFile," ");
+    await click("#confirm-yes");
+    await wait('!playerView.busy() && !$("player-confirm").open',"outdated history blocked");
+    if (calls !== beforePass || JSON.parse(fs.readFileSync(file,"utf8")).entries[oldLine].text) throw new Error("stale confirmation applied");
+    await selectHistory();
+    await capturePage("pass-confirm");
+    await click("#confirm-yes");
+    await wait('!playerView.busy() && ui.installed && ui.verified && !ui.pending && !$("player-confirm").open',"one-click verify and install");
+    await capturePage("pass-result");
+    const automated = JSON.parse(fs.readFileSync(file,"utf8")).entries;
+    if (calls !== beforePass+1 || automated[oldLine].text !== "空宝箱" || automated[newLine].text !== "译:"+newLine ||
+        !await cdp.evaluate('$("pass-report").textContent.includes("已安装中文补丁")')) throw new Error("unexpected first pass result");
+    await click("#play-restore");
+    await wait('$("player-confirm").open && $("pass-options").hidden',"restore after first pass");
+    await click("#confirm-yes");
+    await wait('!ui.installed && !playerView.busy()', "first pass rollback");
+    // Exercise a fully offline pass with a pre-existing malformed manual
+    // translation. No service call or install is allowed, even with consent.
+    const good = fs.readFileSync(file,"utf8");
+    const broken = JSON.parse(good);
+    broken.entries[oldLine].text = "";
+    broken.entries[newLine].text = "村庄\\C[3]";
+    fs.writeFileSync(file,JSON.stringify(broken));
+    await click("#play-check");
+    await wait('!playerView.busy() && ui.pending === 1',"one offline gap");
+    await click("#play-action");
+    await wait('$("player-confirm").open', "offline first pass");
+    const {root:doc} = await cdp.send("DOM.getDocument");
+    const {nodeId} = await cdp.send("DOM.querySelector",{nodeId:doc.nodeId,selector:"#pass-file"});
+    await cdp.send("DOM.setFileInputFiles",{nodeId,files:[historyFile]});
+    await wait('$("confirm-info").textContent.includes("本机复用") && $("entry-limit").disabled && $("price-row").hidden', "offline confirmation");
+    await click("#pass-install");
+    await click("#confirm-yes");
+    await wait('!playerView.busy() && !ui.pending && !ui.installed && verifyState.errors && $("pass-report").textContent.includes("未自动安装")',"verification blocked automatic installation");
+    if (calls !== beforePass+1) throw new Error("offline pass contacted service");
+    fs.writeFileSync(file,good);
+    await click("#nav-overview");
+    await click("#play-check");
+    await wait('!playerView.busy() && ui.verified',"restored verification");
+    await click("#nav-settings");
     if (!guidedBatches || guidedBatches !== calls) throw new Error("requests with prompt and formatting rules: " + guidedBatches + "/" + calls);
     await click("#tab-prompt");
     await click("#prompt-reset");
@@ -1425,7 +1494,8 @@ async function checkPlayer(cdp, root, shots, timeout) {
     if (fs.readFileSync(file,"utf8") !== "{invalid") throw new Error("damaged dictionary overwritten");
     fs.writeFileSync(file, original);
     if (retryBatch !== 16) throw new Error("retry did not reduce the batch size");
-    return { calls, guidedBatches, fallback, promptReset:true, pausedAt, retryBatch, total, restored:true, recoverySizes, corrected:2, correctionUndo:true };
+    return { calls, guidedBatches, fallback, promptReset:true, pausedAt, retryBatch, total, restored:true, recoverySizes, corrected:2, correctionUndo:true,
+      firstPass:{reused:1,translated:1,staleBlocked:true,installed:true,rolledBack:true,offline:true,verifyBlocked:true} };
   } finally {
     server.close();
   }

@@ -1521,6 +1521,12 @@ async function run(command, args, flags) {
   if (window.playerView?.busy()) return { ok: false, error: { code: "E_BUSY" } };
   if (command === "translate") flags = { ...flags };
   if (window.playerView && !(await window.playerView.confirm(command, flags))) return { ok: false, cancelled: true };
+  const firstPass = flags?.firstPass;
+  if (firstPass) {
+    delete flags.firstPass;
+    if (firstPass.root !== currentDir) return {ok:false,cancelled:true};
+    if (!firstPass.counts.pending && flags["translation-mode"] === "simple") flags.memoryOnly = true;
+  }
   if (window.playerView?.busy()) return { ok: false, error: { code: "E_BUSY" } };
   window.playerView?.start(command);
   let result;
@@ -1528,7 +1534,7 @@ async function run(command, args, flags) {
     result = await executeCommand(command, args, flags);
     return result;
   } finally {
-    await window.playerView?.finish(command, result);
+    await window.playerView?.finish(command, result, firstPass);
   }
 }
 
@@ -1543,7 +1549,7 @@ async function executeCommand(command, args, flags) {
     }
   }
   const cancel = $("cancel"); if (cancel) cancel.disabled = false;
-  const useStoredKey = command === "translate" && !localFormat(flags?.["api-format"]) && !flags?.useFallback && !flags?.["glossary-only"] && $("key-use") && $("key-use").checked;
+  const useStoredKey = command === "translate" && !localFormat(flags?.["api-format"]) && !flags?.useFallback && !flags?.memoryOnly && !flags?.["glossary-only"] && $("key-use") && $("key-use").checked;
   const target = requestArgs[0] ? baseName(requestArgs[0]) : "";
   setLastRunBusy(command, target);
   const pending = showToast({ title: commandLabel(command), detail: target ? t("toast.workingOn", { target }) : t("toast.working"), kind: "busy", timeout: 0 });

@@ -116,6 +116,7 @@
               </div>
               <div class="hero-art" aria-hidden="true"></div>
             </section>
+            <div id="pass-report" role="status" hidden></div>
             <div id="game-controls" hidden>
               <label><span data-i18n="player.from">Game language</span>
                 <select id="play-lang"><option value="ja" data-i18n="translation.ja">Japanese</option><option value="en" data-i18n="translation.en">English</option></select>
@@ -603,6 +604,17 @@
   <dialog id="player-confirm" aria-labelledby="confirm-title">
     <form method="dialog">
       <h2 id="confirm-title"></h2><p id="confirm-info"></p>
+      <section id="pass-options" hidden>
+        <div class="pass-source">
+          <button type="button" class="btn small" id="pass-pick" data-i18n="memory.pick"></button>
+          <input type="file" id="pass-file" accept=".json" hidden>
+          <span id="pass-name"></span>
+          <button type="button" class="btn small ghost" id="pass-clear" data-i18n="player.passClear" hidden></button>
+        </div>
+        <div id="pass-counts" role="status"></div>
+        <label class="check-row" id="pass-install-row"><input type="checkbox" id="pass-install"><span data-i18n="player.passInstall"></span></label>
+        <div id="pass-delivery" hidden></div>
+      </section>
       <label id="price-row"><span data-i18n="player.price"></span><input type="number" step="any" min="0" id="price" placeholder="—"></label>
       <label id="confirm-key-row" class="check-row"><input type="checkbox" id="confirm-key"><span data-i18n="player.useKey"></span></label>
       <p id="estimate"></p>

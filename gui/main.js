@@ -597,7 +597,7 @@ function registerIpc() {
     const started = Date.now();
     try {
       const result = memoryTools(String(root),request);
-      if (request.action === "apply") monitor.recordMemory(root,result.counts,started);
+      if (request.action === "apply" && (!request.guided || result.counts.reused)) monitor.recordMemory(root,result.counts,started);
       return {ok:true,...result};
     } catch (error) {
       return {ok:false,reason:["stale","invalid","incomplete","unchanged"].includes(error.message)?error.message:"failed"};

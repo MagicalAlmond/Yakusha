@@ -73,7 +73,7 @@ window.playerView = (() => {
   }
   function setService(envelope, reset = true, savedPreset) {
     const values = envelope.values || {};
-    service = Object.fromEntries(["provider", "baseUrl", "model", "apiFormat", "maxTokens", "reasoningEffort"].map(k => [k, configEntry(values[k])]));
+    service = Object.fromEntries(["provider", "baseUrl", "model", "apiFormat", "maxTokens", "reasoningEffort", "translationMode"].map(k => [k, configEntry(values[k])]));
     if (savedPreset === "magpie" && service.provider === "compatible") write("yakusha.magpieEndpoint", service.baseUrl);
     if (reset) servicePreset = presetFor(service);
     serviceTip(reset);
@@ -91,16 +91,16 @@ window.playerView = (() => {
     theme();
   };
 
-  function ask(title, message, action, lengths) {
+  function ask(title, message, action, lengths, plan) {
     const dialog = $("player-confirm");
     setText("confirm-title", title);
     setText("confirm-info", message);
     setText("confirm-yes", action);
-    $("price-row").hidden = !lengths || localFormat(service.apiFormat);
+    $("price-row").hidden = $("price").disabled = !lengths || localFormat(service.apiFormat);
     $("confirm-key-row").hidden = !lengths || $("key-use").disabled || localFormat(service.apiFormat);
     $("confirm-key").checked = !$("key-use").disabled && $("key-use").checked;
     const limit = $("entry-limit");
-    $("limit-row").hidden = !lengths;
+    $("limit-row").hidden = limit.disabled = !lengths;
     limit.value = "";
     limit.max = String(lengths?.length || 1);
     limit.placeholder = String(lengths?.length || 1);
@@ -113,11 +113,74 @@ window.playerView = (() => {
       setText("estimate", tokens && !localFormat(service.apiFormat) ? label("cost", { tokens: tokens.toLocaleString(), cost }) : "");
     };
     limit.oninput = price.oninput = update;
+    $("pass-options").hidden = !plan;
+    $("confirm-yes").disabled = false;
+    $("pass-install").checked = false;
+    $("pass-delivery").hidden = true;
+    if (plan) {
+      $("pass-install-row").hidden = !plan.canInstall;
+      $("pass-install").onchange = () => { $("pass-delivery").hidden = !$("pass-install").checked; };
+      setText("pass-delivery",plan.delivery);
+      let closed = false;
+      dialog.addEventListener("close",()=>{ closed = true; },{once:true});
+      $("pass-pick").disabled = $("pass-clear").disabled = false;
+      const show = (source,preview) => {
+        plan.source = source;
+        plan.signature = preview.signature;
+        setText("pass-name",source ? baseName(source)+" · "+preview.sourceId : label("passOptional"));
+        $("pass-name").title = source;
+        $("pass-clear").hidden = !source;
+        setText("pass-counts",label("passCounts",{...preview.counts,count:preview.lengths.length}));
+        lengths = plan.lengths(preview);
+        limit.max = limit.placeholder = String(lengths.length || 1);
+        if (limit.value && lengths.length && Number(limit.value)>lengths.length) limit.value = String(lengths.length);
+        $("limit-row").hidden = limit.disabled = !lengths.length;
+        const offline = !preview.counts.pending && plan.simple;
+        $("price-row").hidden = price.disabled = offline || localFormat(service.apiFormat);
+        $("confirm-key-row").hidden = offline || $("key-use").disabled || localFormat(service.apiFormat);
+        setText("confirm-info",offline ? label("passOffline") : plan.message(lengths.length));
+        update();
+      };
+      const select = async source => {
+        for (const id of ["confirm-yes","pass-pick","pass-clear"]) $(id).disabled = true;
+        try {
+          const preview = await window.yakusha.memory(plan.root,{action:"preview",source,guided:true});
+          if (closed || !dialog.open || plan.root !== currentDir) return;
+          if (preview.ok) show(source,preview);
+          else setText("pass-counts",t("memory."+preview.reason));
+          plan.invalid = !preview.ok;
+          $("pass-clear").hidden = !source && !plan.invalid;
+        } catch {
+          if (closed) return;
+          plan.invalid = true;
+          setText("pass-counts",t("memory.failed"));
+          $("pass-clear").hidden = false;
+        } finally {
+          if (!closed) {
+            $("confirm-yes").disabled = Boolean(plan.invalid);
+            $("pass-pick").disabled = $("pass-clear").disabled = false;
+          }
+        }
+      };
+      const file = $("pass-file");
+      file.value = "";
+      file.onchange = () => {
+        if (file.files[0]) select(window.yakusha.pathForFile(file.files[0]));
+        file.value = "";
+      };
+      $("pass-pick").onclick = () => file.click();
+      $("pass-clear").onclick = () => select("");
+      show("",plan.preview);
+    }
     update();
     dialog.returnValue = "";
     dialog.showModal();
+    dialog.scrollTop = 0;
     return new Promise(resolve => {
-      dialog.onclose = () => resolve(dialog.returnValue === "yes");
+      dialog.onclose = () => {
+        $("pass-file").onchange = $("pass-pick").onclick = $("pass-clear").onclick = null;
+        resolve(dialog.returnValue === "yes" && !$("confirm-yes").disabled);
+      };
     });
   }
 
@@ -220,28 +283,64 @@ window.playerView = (() => {
       if (record().retry && [16, 6].includes(retrySize) && document.body.dataset.page === "overview") {
         flags["batch-size"] = retrySize;
       }
-      const dict = await window.yakusha.loadDictionary(currentDir);
-      if (!dict?.entries) {
-        showToast({ title: label("prepare"), detail: dict?.error?.message || label("failed"), kind: "warning" });
-        return false;
-      }
-      if (document.body.dataset.page === "overview") flags.skipFiltered = true;
-      const pending = dict.entries.filter(e => e.pending && !(flags.skipFiltered && e.error === "E_CONTENT_FILTER"));
+      const root = currentDir;
       // The pipeline processes the longest entries first, including when limited.
       const ratio = sourceLang() === "ja" ? 2 : 0.85;
-      const lengths = pending.map(e => e.key.length * ratio).sort((a,b) => b-a);
+      const lengths = preview => preview.lengths.map(n => n * ratio).sort((a,b) => b-a);
       const sakura = service.apiFormat === "sakura";
-      const approved = await ask(label("confirm"), label(localFormat(service.apiFormat) ? service.apiFormat+"Send" : "send", {
-        count: pending.length, endpoint: service.baseUrl || "https://api.openai.com/v1", model: service.model,
-      }) + (!sakura && flags["batch-size"] ? "\n" + label("smallRetry", {count:flags["batch-size"]}) : "") + (!localFormat(service.apiFormat) && $("key-use").checked ? "\n" + label("credential") : ""), label("start"), lengths);
+      const message = count => label(localFormat(service.apiFormat) ? service.apiFormat+"Send" : "send", {
+        count, endpoint: flags["base-url"], model: flags.model,
+      }) + (!sakura && flags["batch-size"] ? "\n" + label("smallRetry", {count:flags["batch-size"]}) : "") + (!localFormat(service.apiFormat) && $("key-use").checked ? "\n" + label("credential") : "");
+      let plan, preview;
+      if (document.body.dataset.page === "overview") {
+        flags.skipFiltered = true;
+        setText("play-action",label("working"));
+        $("play-action").disabled = true;
+        preview = await window.yakusha.memory(root,{action:"preview",guided:true});
+        if (!preview.ok) {
+          showToast({title:label("prepare"),detail:t("memory."+preview.reason),kind:"warning"});
+          return false;
+        }
+        plan = {root,preview,lengths,message,delivery:info,canInstall:Boolean(ui.capabilities?.runtime && !ui.repair),
+          simple:service.translationMode !== "ocr"};
+      } else {
+        const dict = await window.yakusha.loadDictionary(root);
+        if (!dict?.entries) {
+          showToast({title:label("prepare"),detail:dict?.error?.message || label("failed"),kind:"warning"});
+          return false;
+        }
+        preview = {lengths:dict.entries.filter(e=>e.pending).map(e=>e.key.length)};
+      }
+      if (root !== currentDir) return false;
+      const approved = await ask(label("confirm"),message(preview.lengths.length),label("start"),lengths(preview),plan);
       if (approved) {
+        if (root !== currentDir) return false;
+        if (plan) {
+          const memory = await window.yakusha.memory(root,{action:"apply",guided:true,source:plan.source,signature:plan.signature});
+          if (!memory.ok || root !== currentDir) {
+            showToast({title:label("prepare"),detail:t("memory."+(memory.reason || "stale")),kind:"warning"});
+            return false;
+          }
+          flags.passVersion = memory.passVersion;
+          flags.firstPass = {root,counts:memory.counts,install:plan.canInstall && $("pass-install").checked,
+            sourceVersion:memory.sourceVersion,lang:flags["source-lang"]};
+          flags["translation-mode"] = plan.simple ? "simple" : "ocr";
+          if (memory.counts.reused) {
+            invalidateVerification();
+            if (ui.installed) patch({dirty:true});
+            await refreshProjectState(root,ui.engine);
+          }
+        }
         $("key-use").checked = $("confirm-key").checked;
-        if ($("entry-limit").value) flags.limit = Number($("entry-limit").value);
-        pricePerMillion = Number($("price").value);
+        if (!$("entry-limit").disabled && $("entry-limit").value) flags.limit = Number($("entry-limit").value);
+        pricePerMillion = $("price").disabled ? 0 : Number($("price").value);
         if (pricePerMillion > 0) flags.monitorPrice = pricePerMillion;
       }
       return approved;
-    } finally { choosing = false; }
+    } finally {
+      choosing = false;
+      if (flags?.skipFiltered) render();
+    }
   }
 
   function chooseGame(entry) {
@@ -494,6 +593,7 @@ window.playerView = (() => {
   }
 
   function start(command) {
+    if (["scan","extract","translate","import","install","uninstall"].includes(command)) setHidden("pass-report",true);
     active = command;
     guided = document.body.dataset.page === "overview";
     started = Date.now();
@@ -580,7 +680,53 @@ window.playerView = (() => {
     if (entry) await jumpToProblem(entry);
   };
 
-  async function finish(command, result) {
+  function failureNote(result) {
+    if (result?.error?.code === "E_PASS_STALE") return t("memory.stale");
+    if (result?.error?.code === "E_IO" && /\b(?:EPERM|EACCES)\b/.test(result.error.message)) return label("passAccess");
+    return result?.error?.message || label("failed");
+  }
+
+  // Keep the player busy across the entire approved chain. Do not recurse
+  // through run(), which would open a second modal or change the target.
+  async function completePass(plan,result,state) {
+    const {root,counts,install,lang} = plan;
+    if (root !== currentDir) return;
+    const summary = [label("passResult",{
+      ...counts,translated:result.translated || 0,terms:result.preparedTerms || 0,
+      menu:result.menuTerms || 0,recovered:result.recovered || 0,
+      corrected:result.corrections?.count || 0,pending:ui.pending,
+    })];
+    let installed = false;
+    try {
+      if (!state.ok || !result.ok || result.stopReason || result.cancelled || !result.passVersion ||
+          result.rejected || result.progress?.pending !== 0 || ui.pending || !ui.translated) return;
+      active = "verify";
+      render();
+      const passVersion = result.passVersion;
+      const check = await executeCommand("verify",[root],{"source-lang":lang,"require-complete":true,passVersion});
+      if (check.ok || check.outcome === "findings") summary.push(label("issues",check));
+      else { note = failureNote(check); return; }
+      if (!install || !check.ok || check.errors !== 0 || check.pending !== 0 ||
+          check.translated !== ui.total || root !== currentDir || ui.repair ||
+          result.corrections?.failed || result.ocr?.failed || result.ocr?.translationRejected) return;
+      active = "install";
+      render();
+      const delivery = await executeCommand("install",[root],{passVersion,sourceVersion:plan.sourceVersion});
+      if (!delivery.ok) { note = failureNote(delivery); return; }
+      installed = true;
+      patch({dirty:false});
+    } catch (error) {
+      note = error.message || label("failed");
+    } finally {
+      if (result.corrections?.failed) summary.push(label("passCorrectionFailed"));
+      if (result.ocr?.failed || result.ocr?.translationRejected) summary.push(label("passOcrFailed"));
+      if (install) summary.push(label(installed ? "passInstalled" : "passStopped"));
+      setText("pass-report",summary.join("\n"));
+      setHidden("pass-report",false);
+    }
+  }
+
+  async function finish(command, result, firstPass) {
     const home = guided;
     let next;
     try {
@@ -591,7 +737,11 @@ window.playerView = (() => {
           note = result?.error?.code === "E_LOCALE"
             ? label("localeMissing")
             : label(Array.isArray(names) && !names.length ? "noExe" : "launchFailed");
-        } else note = result?.error?.message || label("failed");
+        } else note = failureNote(result);
+        if (firstPass) {
+          setText("pass-report",label("passInterrupted",firstPass.counts));
+          setHidden("pass-report",false);
+        }
         return;
       }
       if (command === "scan") {
@@ -641,7 +791,8 @@ window.playerView = (() => {
           if (result.stopReason === "E_BALANCE") note = label("balanceSaved");
           else if (result.cancelled) note = label("paused");
         }
-        if (home && ui.translated && !result.stopReason && !result.cancelled && !ui.pending && (!ui.installed || record().dirty)) next = verify;
+        if (firstPass) await completePass(firstPass,result,state);
+        else if (home && ui.translated && !result.stopReason && !result.cancelled && !ui.pending && (!ui.installed || record().dirty)) next = verify;
       }
       if (command === "launch") {
         lastLaunch = {root:currentDir, time:Date.now()};
