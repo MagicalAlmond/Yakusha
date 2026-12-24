@@ -37,6 +37,25 @@ function load(context, name, src, data) {
   context.DataManager.onXhrLoad({ status: 200 }, name, src, "data/" + src);
 }
 
+test("embedded scene edits require matching document, position, command, source and codes", () => {
+  const loc = "CommonEvents.json#/1/list/0/parameters/0";
+  const {context} = runPlugin({
+    "はい":{text:"是",sceneText:{[loc]:"好"}},
+    "いいえ":"否",
+    "\\C[1]はい":{text:"\\C[1]是",sceneText:{[loc]:"坏"}},
+  });
+  function read(key,code=401,src="CommonEvents.json") {
+    const list = [key,key].map(text=>({code,parameters:[text]}));
+    load(context,"$dataCommonEvents",src,[null,{list}]);
+    return list.map(c=>c.parameters[0]);
+  }
+  assert.deepEqual(read("はい"),["好","是"]);
+  assert.deepEqual(read("はい",405),["是","是"]);
+  assert.deepEqual(read("はい",401,"Troops.json"),["是","是"]);
+  assert.deepEqual(read("いいえ"),["否","否"]);
+  assert.deepEqual(read("\\C[1]はい"),["\\C[1]是","\\C[1]是"]);
+});
+
 test("the plugin installs its hook and exposes window.__YAKUSHA", () => {
   const { context, api } = runPlugin({});
   assert.ok(api, "window.__YAKUSHA missing");

@@ -21,7 +21,7 @@ export function passVersion(root) {
 
 function fingerprint(adapter,project,extracted) {
   return hash(JSON.stringify([adapter.id,project.version,
-    [...extracted.entries.values()].map(s=>[s.text,[...s.contexts],[...(s.locators||[])],[...(s.speakers||[])]])]));
+    [...extracted.entries.values()].map(s=>[s.text,[...s.contexts],[...(s.locators||[])],[...(s.speakers||[])],[...(s.headers||[])]])]));
 }
 
 export function unchangedSources(root, expected) {

@@ -140,19 +140,21 @@ export function extractProject(projectRoot, plan) {
   const result = { entries: new Map(), perFile: {}, totalStrings: 0, commandCounts: {}, undecodable: [], encodings: {} };
   const dataDir = path.join(projectRoot, enginePlan.dataDir);
 
-  const add = (text, context, locator) => {
+  const add = (text, context, locator, header = false) => {
     if (typeof text !== "string" || text.length === 0) return;
     result.totalStrings += 1;
     const existing = result.entries.get(text);
     if (existing) {
       existing.count += 1;
       existing.contexts.add(context);
+      if (header) (existing.headers ??= new Set()).add(locator);
       if (typeof locator === "string" && locator.length > 0) existing.locators.add(locator);
       return;
     }
     const locators = new Set();
     if (typeof locator === "string" && locator.length > 0) locators.add(locator);
-    result.entries.set(text, { text, contexts: new Set([context]), locators, count: 1 });
+    result.entries.set(text, { text, contexts: new Set([context]), locators, count: 1,
+      ...(header ? {headers:new Set([locator])} : {}) });
   };
 
   for (const file of readDataDir(dataDir)) {
@@ -219,12 +221,15 @@ export function listJsonFiles(dataDir) {
  * @param {Record<string, number>} counts
  */
 function extractCommands(data, name, add, counts) {
+  let header;
   walkCommands(data, ({ code, params, pointer, paramKey }) => {
+    const followsHeader = code === 401 && pointer === header;
+    header = code === 101 ? pointer.replace(/\d+$/, n=>String(Number(n)+1)) : null;
     counts[code] = (counts[code] || 0) + 1;
     const spec = COMMAND_PATHS[String(code)];
     if (!spec) return;
     for (const hit of pickParamsWithSlots(params, spec)) {
-      add(hit.value, name + ":" + code, name + "#" + pointer + "/" + paramKey + "/" + hit.path);
+      add(hit.value, name + ":" + code, name + "#" + pointer + "/" + paramKey + "/" + hit.path, followsHeader);
     }
   });
 }

@@ -7,6 +7,8 @@ import { characterHints } from "../src/pipeline/characters.js";
 import { plainName, sourceTerms } from "../src/pipeline/lexicon.js";
 import { reviewContext } from "../src/pipeline/context-review.js";
 import { planCorrections } from "../src/pipeline/corrections.js";
+import { dialogueRows, voiceHint } from "../src/pipeline/dialogue.js";
+import { validateTranslation } from "../src/pipeline/translate.js";
 import { getAdapter } from "../src/engines/registry.js";
 import { buildGlossaryIndex, mentionedKeys } from "../src/pipeline/glossary.js";
 import { readGlossary, saveGlossary, glossaryPath } from "./glossary.js";
@@ -140,6 +142,42 @@ export function termTools(root, request) {
       automatic:history.get(file)?.automatic || false };
   }
   const state = snapshot(root);
+  if (action === "dialogue" || action === "sceneText") {
+    const data = loadDictionary(file);
+    const rows = dialogueRows(data.entries);
+    if (action === "dialogue") {
+      const {groups} = reviewContext(data.entries,readGlossary(root).entries);
+      const issues = new Map(), local = new Map();
+      for (const [kind,findings] of Object.entries(groups)) {
+        for (const finding of findings) {
+          const index = finding.sceneLocation ? local : issues;
+          for (const key of finding.names || [finding.sceneLocation || finding.key || finding.source]) {
+            if (!index.has(key)) index.set(key,new Set());
+            index.get(key).add(kind);
+          }
+        }
+      }
+      for (const row of rows) {
+        row.issues = [...((row.custom ? local.get(row.loc) : issues.get(row.key)) || [])];
+        const hint = voiceHint(row.key,row.text);
+        if (hint) row.issues.push(hint);
+      }
+      return {rows,version:state.version};
+    }
+    if (request.version !== state.version) throw new Error("stale");
+    const row = rows.find(r=>r.loc===request.loc && r.key===request.key);
+    const text = request.text;
+    if (!row?.editable || typeof text !== "string" ||
+        (text && !validateTranslation(row.key,text).ok)) throw new Error("invalid");
+    const entry = data.entries[row.key];
+    const overrides = entry.sceneText ??= {};
+    if (!text || text===entry.text) delete overrides[row.loc];
+    else overrides[row.loc] = text;
+    if (!Object.keys(overrides).length) delete entry.sceneText;
+    if (entry.review?.startsWith("approved:")) delete entry.review;
+    saveDictionary(file,data);
+    return {version:snapshot(root).version,text:overrides[row.loc] || entry.text,custom:!!overrides[row.loc]};
+  }
   if (action === "undo") {
     const last = history.get(file);
     if (!last || state.version !== last.version) throw new Error("stale");

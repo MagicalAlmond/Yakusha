@@ -723,7 +723,55 @@ async function checkLargeDictionary(cdp, root, shots, timeout) {
   await waitFor(cdp, '$("quality-review-dialog").open && $("quality-review-list").textContent.includes("アリスの友達")', timeout, "context review");
   const contextReviewText = await cdp.evaluate('$("quality-review-list").textContent');
   await click("#quality-review-close");
-  return { total: 40002, pages: 401, cleared: 2, renamed:2, undo:true, roleCards:roleCardText.includes("アリス"), contextReview:contextReviewText.includes("アリスの友達"), screenshot };
+  await checkDialogue(cdp,file,shots,timeout);
+  return { total: 40002, pages: 401, cleared: 2, renamed:2, undo:true, roleCards:roleCardText.includes("アリス"), contextReview:contextReviewText.includes("アリスの友達"), dialogue:true, screenshot };
+}
+
+async function checkDialogue(cdp,file,shots,timeout) {
+  const click = selector => clickJs(cdp,selector);
+  const wait = (condition,name) => waitFor(cdp,condition,timeout,name);
+  const loc = (i,p=0) => "Map001.json#/events/1/pages/0/list/"+i+"/parameters/"+p;
+  const line = (text,...indices)=>({text,contexts:["Map001.json:401"],engine:"mz",locator:indices.map(i=>loc(i))});
+  const entries = {
+    "ミナ":{text:"米娜",contexts:["Map001.json:101"],locator:[loc(1,4)]},
+    "はい。":line("好的。",10,2),
+    "先生、待って！":line("等等！",3),
+    "明日も来ますか？":line("明天还来吗？",4),
+  };
+  for (let i=0;i<21;i++) entries["手紙 "+i] = line("信件 "+i,20+i);
+  fs.writeFileSync(file,JSON.stringify({format:"yakusha/1",entries}));
+  await click("#nav-dictionary");
+  await cdp.evaluate('loadDictionary("はい。").then(()=>true)');
+  await cdp.evaluate('$("dict-text").value="draft"; $("dict-dialogue").click()');
+  if (await cdp.evaluate('$("scene-dialog").open || $("dict-text").value!=="draft"')) throw Error("scene review lost unsaved text");
+  await cdp.evaluate('$("dict-text").value="好的。"');
+  await click("#dict-dialogue");
+  await wait('$("scene-dialog").open && document.querySelectorAll(".scene-row").length===20',"scene page");
+  await cdp.evaluate('$("scene-search").value="地图 1 · 事件 1 · 第 1 页"; $("scene-search").dispatchEvent(new Event("input"))');
+  await wait('document.querySelectorAll(".scene-row").length===20 && document.querySelector("#scene-list h3").title.includes("Map001.json")',"readable scene locations");
+  await cdp.evaluate('$("scene-search").value=""; $("scene-search").dispatchEvent(new Event("input"))');
+  await click("#scene-next");
+  await wait('document.querySelectorAll(".scene-row").length===5',"next scene page");
+  await cdp.evaluate('$("scene-filter").value="issues"; $("scene-filter").dispatchEvent(new Event("change"))');
+  await wait('document.querySelectorAll(".scene-row").length===1 && $("scene-list").textContent.includes("核对称谓")',"address cue");
+  await click(".scene-near");
+  await wait('document.querySelectorAll(".scene-row").length===3 && document.querySelector(".scene-row strong").textContent.startsWith("#2 · ミナ")',"scene order and speaker");
+  await capture(cdp,path.join(shots,"dialogue.png"));
+  await click(".scene-back");
+  await cdp.evaluate('$("scene-filter").value="uses"; $("scene-filter").dispatchEvent(new Event("change"))');
+  await wait('document.querySelectorAll(".scene-row").length===2',"shared dialogue");
+  await click(".scene-edit");
+  await cdp.evaluate('document.querySelector(".scene-row textarea").value="是的。"');
+  await click(".scene-save");
+  await wait('!$("scene-close").disabled && $("scene-list").textContent.includes("是的。")',"local translation");
+  const saved = JSON.parse(fs.readFileSync(file,"utf8")).entries["はい。"];
+  if (saved.text!=="好的。" || saved.sceneText[loc(2)]!=="是的。" || Object.keys(saved.sceneText).length!==1) throw Error("scene edit scope");
+  await click(".scene-edit");
+  await click(".scene-reset");
+  await wait('!$("scene-close").disabled && !$("scene-list").textContent.includes("是的。")',"restore shared translation");
+  if (JSON.parse(fs.readFileSync(file,"utf8")).entries["はい。"].sceneText) throw Error("scene reset");
+  await click(".scene-common");
+  await wait('!$("scene-dialog").open && $("dict-selected-source").textContent==="はい。" && $("dict-text").value==="好的。"',"jump to shared line");
 }
 
 // No external accounts or billed calls. Exercise the real HTTP adapter, worker,

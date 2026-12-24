@@ -168,9 +168,9 @@ window.termEditor = (() => {
           el("div", label("roleCardRelations", {aliases:aliases.join(" · ") || "—", variants:variants.join(" · ") || "—"})));
         item.onclick = () => { dialog.close(); open({source:row.source,target:row.target,locked:true}); };
       } else {
-        item.append(el("strong", label("finding." + row.kind)), el("div", row.key || row.source || ""),
+        item.append(el("strong", label("finding." + row.kind)), el("div", row.kind === "sameName" ? row.source : row.key || row.source || ""),
           el("div", row.expected ? row.text + " → " + row.expected : row.text || ""));
-        item.onclick = () => { dialog.close(); window.jumpToProblem?.({key:row.key || row.source}); };
+        item.onclick = () => { dialog.close(); window.jumpToProblem?.({key:row.key || row.source,sceneLocation:row.sceneLocation}); };
       }
       list.append(item);
     }

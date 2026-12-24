@@ -127,6 +127,8 @@ function readEntries(values) {
       if (Array.isArray(value.locator)) {
         const locator = value.locator.filter((item) => typeof item === "string" && item.length > 0);
         if (locator.length > 0) entry.locator = locator;
+        if (Array.isArray(value.headers)) entry.headers = value.headers.filter(s=>typeof s==="string");
+        copySceneText(entry,value);
       }
       // A previous run may have recorded why a translation was rejected; keep
       // it so `status` can report it without guessing.
@@ -187,6 +189,7 @@ export function recordExtracted(entries, source, engine) {
   const before = Object.hasOwn(entries, source.text) ? entries[source.text] : undefined;
   if (!before) {
     const entry = { text: "", contexts: [...source.contexts].sort(), engine };
+    if (source.headers?.size) entry.headers = [...source.headers].sort();
     if (locator.length > 0) entry.locator = locator;
     if (source.speakers?.size) entry.speakers = [...source.speakers].sort();
     defineEntry(entries, source.text, entry);
@@ -195,12 +198,27 @@ export function recordExtracted(entries, source, engine) {
   if (source.speakers?.size) before.speakers = [...source.speakers].sort();
   else delete before.speakers;
   delete before.seeded;
+  if (source.headers?.size) before.headers = [...source.headers].sort();
+  else delete before.headers;
   for (const context of source.contexts) {
     if (!before.contexts.includes(context)) before.contexts.push(context);
   }
   if (typeof before.engine !== "string" || before.engine.length === 0) before.engine = engine;
   if (locator.length > 0) before.locator = locator;
+  if (before.sceneText) copySceneText(before, before, locator);
   return false;
+}
+
+// A local exception belongs to this exact source at this exact event slot.
+// Never carry it to a different position or import it from another project.
+export function copySceneText(entry, previous, locations = entry.locator) {
+  if (!previous?.sceneText || typeof previous.sceneText !== "object") return;
+  const overrides = Object.fromEntries((locations || []).flatMap(loc => {
+    const text = previous.sceneText[loc];
+    return typeof text === "string" && text.trim() ? [[loc,text]] : [];
+  }));
+  if (Object.keys(overrides).length) entry.sceneText = overrides;
+  else delete entry.sceneText;
 }
 
 /**
@@ -243,15 +261,19 @@ export function mergeExtracted(entries, extracted, engine, options = {}) {
   return { added, stale: stale.length, pruned };
 }
 /**
- * Only translated entries, as a plain source→target map.
+ * Only translated entries. RPG Maker embedded builds can opt into per-location
+ * exceptions. Other exports and engine adapters retain a flat string map.
  *
  * @param {Dictionary} dict
- * @returns {Record<string, string>}
+ * @param {{scenes?: boolean}} [options]
+ * @returns {Record<string, string | {text:string,sceneText:Record<string,string>}>}
  */
-export function translatedOnly(dict) {
+export function translatedOnly(dict, { scenes = false } = {}) {
   const out = {};
   for (const [key, value] of Object.entries(dict.entries)) {
-    if (value && typeof value.text === "string" && value.text.length > 0) defineEntry(out, key, value.text);
+    if (value && typeof value.text === "string" && value.text.length > 0) {
+      defineEntry(out, key, scenes && value.sceneText ? {text:value.text,sceneText:value.sceneText} : value.text);
+    }
   }
   return out;
 }

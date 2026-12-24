@@ -254,7 +254,7 @@
         <section class="page" id="page-dictionary">
           <div class="page-head">
             <div class="page-head-copy"><div class="eyebrow" data-i18n="dictionary.kicker">Dictionary</div><h1 id="dictionary-heading" data-i18n="dictionary.title">Edit the game text</h1><p class="page-note" data-i18n="dictionary.copy">Review pending entries one at a time, or import a table produced by another tool.</p></div>
-            <div class="page-head-side"><button class="btn" id="dict-memory" type="button" data-i18n="memory.title"></button><button class="btn" id="dict-load" type="button"><span data-i18n="dictionary.load">Load dictionary</span></button></div>
+            <div class="page-head-side"><button class="btn" id="dict-dialogue" type="button" data-i18n="scene.title"></button><button class="btn" id="dict-memory" type="button" data-i18n="memory.title"></button><button class="btn" id="dict-load" type="button"><span data-i18n="dictionary.load">Load dictionary</span></button></div>
           </div>
           <div class="dict-stats">
             <div class="stat-card"><span class="stat-label" data-i18n="dictionary.stats.all">All terms</span><b class="stat-value" id="dict-stat-total">—</b></div>
@@ -679,6 +679,24 @@
       <button class="btn" id="memory-undo" data-i18n="memory.undo" hidden></button>
       <button class="btn primary" id="memory-apply" data-i18n="memory.apply" disabled></button></footer>
   </dialog>
+  <dialog id="scene-dialog" aria-labelledby="scene-title">
+    <header><h2 id="scene-title" data-i18n="scene.title"></h2><button class="btn small ghost" id="scene-close" data-i18n="terms.close"></button></header>
+    <div class="scene-tools">
+      <label class="search-field"><input type="search" id="scene-search" data-i18n-placeholder="scene.search" data-i18n-aria-label="scene.search"></label>
+      <select id="scene-filter" class="native-select" data-i18n-aria-label="scene.filter">
+        <option value="all" data-i18n="scene.all"></option><option value="uses" data-i18n="scene.shared"></option>
+        <option value="voice" data-i18n="scene.voice"></option><option value="issues" data-i18n="scene.issues"></option>
+        <option value="custom" data-i18n="scene.custom"></option>
+      </select>
+    </div>
+    <p class="small" data-i18n="scene.hint"></p>
+    <div id="scene-list"></div>
+    <footer><span id="scene-status" role="status"></span>
+      <button class="btn small" id="scene-prev" data-i18n="scene.prev"></button>
+      <button class="btn small" id="scene-next" data-i18n="scene.next"></button>
+    </footer>
+  </dialog>
+  <script src="dialogue.js"></script>
   <script src="memory.js"></script>
   <script src="retry.js"></script>
   <script src="monitor.js"></script>

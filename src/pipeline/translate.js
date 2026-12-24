@@ -15,6 +15,7 @@
  * @module pipeline/translate
  */
 
+import { orderDialogue, promptItems } from "./dialogue.js";
 import { addEntry } from "../core/dict.js";
 import { controlCodes, visibleText } from "../core/textkey.js";
 import { sourceProfile } from "../engines/language-pair.js";
@@ -255,7 +256,8 @@ export function selectGlossary(glossary, items, index) {
  */
 export function userPrompt(batch) {
   return JSON.stringify({
-    items: batch.map((item, index) => ({ i: index, text: item.key })),
+    items: promptItems(batch),
+    ...(batch.some(item=>item.sequence) ? {context:"Same scene = consecutive dialogue in order. Keep each speaker’s voice, pronouns and forms of address consistent. Speaker IDs are anonymous. Translate each i separately; never merge lines or output IDs in the translation."} : {}),
   });
 }
 
@@ -808,7 +810,7 @@ export async function translateDictionary(dict, options) {
     if (!phase.length || billing.exhausted || options.signal?.aborted) continue;
     if (options.prioritizeTerms) options = { ...options, glossary:databaseGlossary(dict.entries, glossary) };
     glossaryIndex = buildGlossaryIndex(options.glossary || {});
-    batches = buildBatches(phase, options);
+    batches = buildBatches(phase === body ? orderDialogue(phase, dict.entries) : phase, options);
     queued = Date.now();
     cursor = 0;
     await Promise.all(Array.from({ length: Math.min(concurrency, batches.length) }, () => worker()));

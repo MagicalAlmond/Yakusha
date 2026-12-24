@@ -1,4 +1,4 @@
-import { recordExtracted } from "../core/dict.js";
+import { recordExtracted, copySceneText } from "../core/dict.js";
 import { buildGlossaryIndex, mentionedKeys } from "./glossary.js";
 import { validateTranslation } from "./translate.js";
 
@@ -61,6 +61,7 @@ export function planMemory({current, history, extracted, engine, profile, terms,
     }
     const present = own(current.entries,key);
     if (present) {
+      copySceneText(entry,present);
       for (const k of ["text","review","origin","error","incremental"]) if (present[k]) entry[k] = present[k];
     }
     if (entry.text) counts.kept++;

@@ -236,12 +236,15 @@ function collectFields(document, file, fields, add) {
  * @param {Record<string, number>} counts occurrences per command code
  */
 function collectCommands(document, file, add, counts) {
+  let header;
   walkCommands(document, (parameters, code, pointer) => {
+    const followsHeader = code === 401 && pointer === header;
+    header = code === 101 && parameters.length >= 4 ? pointer.replace(/\d+$/, n=>String(Number(n)+1)) : null;
     counts[code] = (counts[code] || 0) + 1;
     const spec = COMMAND_PATHS[String(code)];
     if (spec === undefined) return;
     for (const hit of pickParamsWithSlots(parameters, spec)) {
-      add(text(hit.value), contextOf(file, String(code)), file + "#" + pointer + "/@parameters/" + hit.path);
+      add(text(hit.value), contextOf(file, String(code)), file + "#" + pointer + "/@parameters/" + hit.path, followsHeader);
     }
   });
 }
@@ -385,7 +388,7 @@ export function extractRgssProject(projectRoot) {
   let documents = 0;
   let currentFile = "";
 
-  const add = (value, context, locator) => {
+  const add = (value, context, locator, header = false) => {
     if (typeof value !== "string" || value.length === 0) return;
     totalStrings += 1;
     perFile[currentFile] = (perFile[currentFile] || 0) + 1;
@@ -393,12 +396,14 @@ export function extractRgssProject(projectRoot) {
     if (known !== undefined) {
       known.count += 1;
       known.contexts.add(context);
+      if (header) (known.headers ??= new Set()).add(locator);
       if (typeof locator === "string" && locator.length > 0) known.locators.add(locator);
       return;
     }
     const locators = new Set();
     if (typeof locator === "string" && locator.length > 0) locators.add(locator);
-    entries.set(value, { text: value, contexts: new Set([context]), locators, count: 1 });
+    entries.set(value, { text: value, contexts: new Set([context]), locators, count: 1,
+      ...(header ? {headers:new Set([locator])} : {}) });
   };
 
   try {

@@ -493,6 +493,7 @@ function setDictionaryFilter(filter, page = 1) {
 }
 
 async function jumpToProblem(problem) {
+  if (problem.sceneLocation && window.openDialogue) return window.openDialogue(problem.sceneLocation);
   if (!dictState && !(await loadDictionary())) return;
   const entries = dictionaryEntries();
   const index = entries.findIndex((entry) => entry.key === problem.key);

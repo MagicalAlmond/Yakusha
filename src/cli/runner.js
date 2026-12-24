@@ -1255,7 +1255,7 @@ async function commandInstall(dir, flags, sink) {
     if (!fs.existsSync(file)) {
       throw new CliError("E_NO_DICTIONARY", "--embed needs a dictionary, run: yakusha extract \"" + project.root + "\"");
     }
-    embed = translatedOnly(dict.loadDictionary(file));
+    embed = translatedOnly(dict.loadDictionary(file), {scenes:true});
     if (Object.keys(embed).length === 0) throw new CliError("E_NO_DICTIONARY", "--embed found no translated entries");
   }
   const result = await pluginStep(() => adapter.installRuntime(project, { embed, native, dryRun: flags["dry-run"] === true }));

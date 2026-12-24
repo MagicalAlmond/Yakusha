@@ -252,6 +252,7 @@
         }
         const entries = parsed && typeof parsed === "object" && parsed.entries ? parsed.entries : parsed;
         const dict = Object.create(null);
+        state.scenes = Object.create(null);
         let count = 0;
         if (entries && typeof entries === "object") {
             for (const key of Object.keys(entries)) {
@@ -259,6 +260,7 @@
                 const text = typeof value === "string" ? value : value && typeof value.text === "string" ? value.text : "";
                 if (text) {
                     dict[key] = text;
+                    if (value.sceneText) state.scenes[key] = value.sceneText;
                     count += 1;
                 }
             }
@@ -361,18 +363,18 @@
         }
     }
 
-    function walkCommands(node, visit) {
+    function walkCommands(node, visit, path) {
         if (Array.isArray(node)) {
-            for (const item of node) walkCommands(item, visit);
+            for (let i = 0; i < node.length; i++) walkCommands(node[i], visit, path + "/" + i);
             return;
         }
         if (node === null || typeof node !== "object") return;
         if (typeof node.code === "number") {
             const parameters = Array.isArray(node.parameters) ? node.parameters : null;
-            if (parameters) visit(node.code, parameters);
+            if (parameters) visit(node.code, parameters, path);
             return;
         }
-        for (const key of Object.keys(node)) walkCommands(node[key], visit);
+        for (const key of Object.keys(node)) walkCommands(node[key], visit, path + "/" + key);
     }
 
     function translateParams(parameters, spec) {
@@ -388,11 +390,22 @@
         if (typeof parameters[index] === "string") parameters[index] = translateString(parameters[index]);
     }
 
-    function translateCommands(root) {
-        walkCommands(root, (code, parameters) => {
+    function translateCommands(root, base) {
+        walkCommands(root, (code, parameters, path) => {
+            if (code === 401 && state.scenes) {
+                const source = parameters[0];
+                const overrides = state.scenes[source];
+                const target = overrides && overrides[path + "/parameters/0"];
+                if (typeof target === "string" && target.trim() && sameCodes(source, target)) {
+                    parameters[0] = target;
+                    state.lookups += 1;
+                    state.translated += 1;
+                    return;
+                }
+            }
             const spec = RULES.commands[String(code)];
             if (spec) translateParams(parameters, spec);
-        });
+        }, base + "#");
     }
 
     function stripTestPrefix(fileName) {
@@ -413,7 +426,7 @@
             }
             // CommonEvents.json is both a database (each entry has a name) and a
             // command list, so it must not stop here.
-            if (COMMAND_ONLY.has(base)) translateCommands(data);
+            if (COMMAND_ONLY.has(base)) translateCommands(data, base);
             return;
         }
         if (base === "System.json") {
@@ -430,10 +443,10 @@
         }
         if (MAP_FILE.test(base)) {
             if (typeof data.displayName === "string") data.displayName = translateString(data.displayName);
-            translateCommands(data);
+            translateCommands(data, base);
             return;
         }
-        if (COMMAND_ONLY.has(base)) translateCommands(data);
+        if (COMMAND_ONLY.has(base)) translateCommands(data, base);
     }
 
     // ------------------------------------------------------------------

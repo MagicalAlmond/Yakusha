@@ -65,7 +65,7 @@ function sameTranslations(left, right) {
   const leftKeys = Object.keys(left);
   const rightKeys = Object.keys(right);
   if (leftKeys.length !== rightKeys.length) return false;
-  return leftKeys.every((key) => Object.hasOwn(right, key) && left[key] === right[key]);
+  return leftKeys.every((key) => Object.hasOwn(right, key) && JSON.stringify(left[key]) === JSON.stringify(right[key]));
 }
 
 /**
@@ -108,7 +108,7 @@ export function rmDiagnostics(project, options = {}) {
   const pluginSource = installed.installed ? fs.readFileSync(installed.pluginPath, "utf8") : "";
   const embed = detectEmbeddedTranslations(pluginSource);
   const embedded = installed.installed ? readEmbeddedTranslations(pluginSource) : null;
-  const translated = dictionary ? translatedOnly(dictionary) : null;
+  const translated = dictionary ? translatedOnly(dictionary,{scenes:true}) : null;
   const embedOutdated = embedded !== null && translated !== null && !sameTranslations(embedded, translated);
   const checks = [];
   let install;

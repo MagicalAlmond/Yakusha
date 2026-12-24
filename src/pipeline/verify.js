@@ -179,6 +179,7 @@ export function verifyDictionary(dictionary, options = {}) {
     if (only && !only.has(kind)) return;
     counts[kind] = (counts[kind] || 0) + 1;
     const problem = { kind, severity, key, target, detail };
+    if (currentEntry?.sceneLocation) problem.sceneLocation = currentEntry.sceneLocation;
     if (extra && extra.name) problem.name = extra.name;
     if (currentEntry && Array.isArray(currentEntry.locator) && currentEntry.locator.length > 0) {
       problem.locator = currentEntry.locator.slice();
@@ -223,7 +224,14 @@ export function verifyDictionary(dictionary, options = {}) {
       continue;
     }
     translated += 1;
+    auditTarget(key, entry, target);
+    for (const [loc,text] of Object.entries(entry.sceneText || {})) {
+      currentEntry = {locator:[loc],sceneLocation:loc};
+      auditTarget(key,entry,text);
+    }
+  }
 
+  function auditTarget(key,entry,target) {
     if (termIndex) {
       const hits = [...mentionedKeys(termIndex, key)];
       for (const name of hits) {
