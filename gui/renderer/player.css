@@ -97,12 +97,12 @@ body[data-theme=dark] .game-hero .btn.primary:hover { color:#241c17; }
   .game-tile:hover { box-shadow:var(--shadow-soft); transform:translateY(-2px); }
 }
 
-#setup-choice { color:var(--ink); background:var(--surface); border:0; border-radius:20px; width:min(460px,90vw); padding:26px; }
-#setup-choice::backdrop { background:#061f2c88; }
-#setup-choice h2 { margin:0 0 18px; }
-#setup-choice form>button { display:grid; width:100%; text-align:left; gap:4px; background:var(--surface-2); border:1px solid var(--line); border-radius:10px; margin-top:9px; padding:14px 16px; }
-#setup-choice form>button:hover { border-color:var(--teal); background:var(--teal-soft-2); }
-#setup-choice form>button span { color:var(--muted); font-size:13px; }
+:is(#setup-choice,#renpy-source) { color:var(--ink); background:var(--surface); border:0; border-radius:20px; width:min(460px,90vw); padding:26px; }
+:is(#setup-choice,#renpy-source)::backdrop { background:#061f2c88; }
+:is(#setup-choice,#renpy-source) h2 { margin:0 0 18px; }
+:is(#setup-choice,#renpy-source) form>button { display:grid; width:100%; text-align:left; gap:4px; background:var(--surface-2); border:1px solid var(--line); border-radius:10px; margin-top:9px; padding:14px 16px; }
+:is(#setup-choice,#renpy-source) form>button:hover { border-color:var(--teal); background:var(--teal-soft-2); }
+:is(#setup-choice,#renpy-source) form>button span { color:var(--muted); font-size:13px; }
 #image-review-dialog { width:min(760px,92vw); color:var(--ink); background:var(--surface); border:0; border-radius:18px; padding:24px; box-shadow:var(--shadow); }
 #image-review-dialog::backdrop { background:#061f2c88; }
 #image-review-dialog header { display:flex; align-items:center; justify-content:space-between; gap:16px; }

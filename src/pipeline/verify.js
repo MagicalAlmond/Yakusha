@@ -345,7 +345,7 @@ export function verifyDictionary(dictionary, options = {}) {
     const sourceSlots = key.match(slotsRe) || [];
     const targetSlots = target.match(slotsRe) || [];
     if (isPopup(entry) && !validPopup(key, target)) {
-      report("slots", "error", key, target, "GetInformation popup placeholders differ");
+      report("slots", "error", key, target, "plugin text placeholders differ");
     } else if (sourceSlots.join(",") !== targetSlots.join(",")) {
       report(
         "slots",

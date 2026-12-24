@@ -256,6 +256,8 @@
 
 ### 7.1 按引擎的语义（0.11 起；0.18 更新 RGSS；0.74 更新 Kirikiri）
 
+M8 的 Ren’Py 扩展有两个可选字段。未建立词典且存在独立日文包脚本时，`scan` 返回 `japanesePack: true`。选择日文包后，`extract`、后续 `scan` 和词典根对象包含 `renpySource: "japanese"`。此时统计只覆盖选中的日文静态脚本，安装结果的 `language` 表示叠加译文所需的日文显示模式。
+
 0.11 支持 Ren'Py、0.12 支持 RGSS、0.13 支持 Kirikiri、0.18 给 RGSS 接上原生注入器、0.74 给 Kirikiri 接上 patch 交付层之后，同一批键名在四个引擎上含义略有不同。**没有新增或改名任何键**，
 消费者按下面的表理解取值即可；需要区分引擎时读 `scan` 的 `engine`（`"mz"` / `"mv"` / `"renpy"` / `"rgss"` / `"krkr"`）
 或 `doctor` 的 `game.engine`。RGSS 从 0.18 起有交付层，Kirikiri 从 0.74 起有 patch 交付层，见 §7.7、§7.8 与下表。

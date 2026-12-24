@@ -136,6 +136,36 @@ export function collectScriptStrings(source, file) {
   return { strings: context.strings, undecodable: context.undecodable };
 }
 
+// An explicitly selected Japanese language pack is already localized.
+// The overlay runs after interpolation/tag processing, so accept only plain
+// dialogue and literal 'new' values. Never copy Python or speaker expressions.
+export function collectJapaneseStrings(source, file) {
+  const scan = scanLogicalLines(normalizeSource(source));
+  const context = {file,strings:[]};
+  let block = null, bodyIndent = null;
+  for (const {indent,tokens} of scan.lines) {
+    const [first,second,third,end] = tokens;
+    if (!indent) {
+      bodyIndent = null;
+      block = tokens.length===4 && first.text==="translate" && second.text==="japanese" &&
+        third.type==="name" && !["python","style"].includes(third.text) && end.text===":" ? third.text : null;
+      continue;
+    }
+    if (!block) continue;
+    bodyIndent ??= indent;
+    if (indent !== bodyIndent) continue;
+    if (block==="strings") {
+      if (tokens.length===2 && first.text==="new" && second.type==="string") pushUnits(context,second,"string");
+    } else {
+      const parts = tokens.at(-1).text==="nointeract" ? tokens.slice(0,-1) : tokens;
+      if (parts.length===1 && first.type==="string") pushUnits(context,first,"say");
+      if (parts.length===2 && first.type==="name" && !STATEMENT_KEYWORDS.has(first.text) && second.type==="string")
+        pushUnits(context,second,"say");
+    }
+  }
+  return context.strings.filter(unit => /[ぁ-ヿ一-龥]/.test(unit.text) && !/[\[{]/.test(unit.text));
+}
+
 /**
  * Drop a UTF-8 BOM and turn CRLF or lone CR line endings into LF.
  *

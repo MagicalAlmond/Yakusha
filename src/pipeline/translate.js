@@ -26,6 +26,22 @@ import { isPopup, validPopup } from "../core/popups.js";
 import { popupAction } from "./popup-action.js";
 import { sakuraHasText, sakuraPlan } from "./sakura.js";
 
+const japaneseMenus = new Map(Object.entries({
+  "スタート":"开始游戏", "ロード":"读取存档", "セーブ":"保存游戏", "ヘルプ":"帮助",
+  "環境設定":"设置", "バージョン情報":"版本信息", "終了":"退出游戏", "戻る":"返回",
+  "テキストスピード":"文字速度", "オート待ち時間":"自动播放等待时间", "トランジション":"转场效果",
+  "フレームレート":"帧率", "マウス":"鼠标", "テスト":"测试", "スペース":"空格键", "エンター":"回车键",
+}));
+
+function japaneseMenuDefault(dict, item, options) {
+  if (dict.renpySource !== "japanese" ||
+      (options.targetLang && !["Simplified Chinese","zh","zh-CN"].includes(options.targetLang))) return;
+  const contexts = dict.entries[item.key]?.contexts;
+  if (contexts?.length && contexts.every(c => /^game\/tl\/japanese\/(?:common|screens)\.rpy:\d+$/.test(c))) {
+    return japaneseMenus.get(item.key);
+  }
+}
+
 // Popup layouts have their own line break syntax and dynamic field widths.
 // Never insert a hard wrap inside a placeholder, even on a later re-wrap.
 function fitTranslation(entry, text, options) {
@@ -483,7 +499,7 @@ async function runBatch(batch, options, glossaryIndex, billing, queued) {
   const group = options.trace?.batch();
   const queue = [{ pending: batch, attempt: 1, recovery: false, parent:null, queued }];
   while (queue.length && !billing.exhausted && !options.signal?.aborted) {
-    const { pending, attempt, recovery, parent, queued:ready } = queue.shift();
+    const { pending, attempt, recovery, parent, queued:ready, section } = queue.shift();
     if (recovery && recoveryRequests >= 8) break;
     const terms = selectGlossary(options.glossary, pending, glossaryIndex);
     const actions = (provider.sakura || provider.strata) && (!options.sourceLanguage || options.sourceLanguage === "ja") &&
@@ -492,7 +508,7 @@ async function runBatch(batch, options, glossaryIndex, billing, queued) {
     const inputs = actions.some(Boolean) ? pending.map((item,i) => actions[i] ? {...item,key:actions[i].source} : item) : pending;
     const plan = provider.sakura ? sakuraPlan(inputs, terms) : null;
     const request = plan ? {
-      systemPrompt:plan.system, userPrompt:plan.prompt, signal:options.signal,
+      systemPrompt:plan.system, userPrompt:section ? section.parts[0].prompt : plan.prompt, signal:options.signal,
     } : {
       systemPrompt: systemPrompt({
         targetLang: options.targetLang,
@@ -505,7 +521,7 @@ async function runBatch(batch, options, glossaryIndex, billing, queued) {
       signal: options.signal,
     };
     if (!plan && inputs.some((item,i) => !actions[i] && isPopup(item))) {
-      request.systemPrompt += "\nFor item and currency notifications, preserve all template tokens in order, including \\I[_icon], _name, _num, _desc1, _desc2, \\G, \\n and colour codes. Translate only the surrounding words.";
+      request.systemPrompt += "\nFor plugin menus, quests and notifications, preserve line breaks and all template tokens in order, including \\I[_icon], _name, _num, _desc1, _desc2, \\G, \\n and colour codes. Translate only the surrounding words.";
     }
     const trace = options.trace?.attempt(group, parent, pending.length, ready);
     if (trace) request.onResponse = trace.response;
@@ -515,7 +531,15 @@ async function runBatch(batch, options, glossaryIndex, billing, queued) {
       if (recovery) recoveryRequests += 1;
       reply = await provider.complete(request);
       trace?.received();
-      if (plan) reply = plan.decode(reply);
+      if (section) {
+        section.texts.push(...section.parts.shift().read(reply));
+        if (section.parts.length) {
+          trace?.end(0, null, false);
+          queue.unshift({pending, attempt, recovery:true, parent:trace?.seq, queued:Date.now(), section});
+          continue;
+        }
+        reply = plan.assemble(section.texts);
+      } else if (plan) reply = plan.decode(reply);
     } catch (error) {
       trace?.end(0, error?.code || "E_PROVIDER", options.signal?.aborted);
       if (error?.code === "E_BALANCE") {
@@ -532,6 +556,11 @@ async function runBatch(batch, options, glossaryIndex, billing, queued) {
           const mid = Math.ceil(pending.length / 2);
           next(pending.slice(0, mid), 1, true);
           next(pending.slice(mid), 1, true);
+        } else if (alignment && !section && plan?.count > 2 && pending.length === 1 && isPopup(pending[0])) {
+          const parts = plan.sections(Math.min(3, Math.ceil(plan.count / 2)));
+          if (parts.length + recoveryRequests <= 8) {
+            queue.unshift({pending, attempt, recovery:true, parent:trace?.seq, queued:Date.now(), section:{parts,texts:[]}});
+          }
         }
         continue;
       }
@@ -717,7 +746,7 @@ export async function translateDictionary(dict, options) {
       translated += 1;
       continue;
     }
-    const fixed = glossary[item.key];
+    const fixed = glossary[item.key] || japaneseMenuDefault(dict, item, options);
     if (typeof fixed === "string" && fixed.length > 0) {
       if (validateTranslation(item.key, fixed, options, item).ok) {
         dict.entries[item.key].text = fitTranslation(item, fixed, options);

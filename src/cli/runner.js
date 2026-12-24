@@ -391,7 +391,10 @@ async function commandOcr(dir, flags, sink) {
  */
 async function commandExtract(dir, flags, sink) {
   const { project, adapter } = requireProject(dir);
-  const payload = await adapter.extract(project, { prune: flags.prune === true });
+  if (flags["renpy-source"] !== undefined && (project.engine!=="renpy" || flags["renpy-source"]!=="japanese")) {
+    throw new CliError("E_USAGE", "--renpy-source japanese needs a Ren'Py project with a Japanese language pack");
+  }
+  const payload = await adapter.extract(project, { prune: flags.prune === true, japanese:flags["renpy-source"]==="japanese" });
   if (flags.countTerms === true) payload.termCount = sourceTerms(dict.loadDictionary(payload.file).entries).length;
   sink.out("dictionary: " + payload.file);
   sink.out("added     : " + payload.added);

@@ -7,9 +7,9 @@
 
 - **插件档（MZ / MV）**：游戏目录只多一个插件文件、`js/plugins.js` 里多一行注册，
   `uninstall` 会把这两处还原到安装前。
-- **translation 档（Ren'Py）**：`install` 在 `game/` 下生成一个
-  `yakusha_translation.rpy`，用引擎自己的 `translate <lang> strings:` 块替换源文；
-  游戏脚本一个字节都不改，`uninstall` 只删这一个文件。
+- **translation 档（Ren'Py）**：`install` 在 `game/` 下生成
+  `yakusha_translation.rpy`，默认用引擎的字符串表。选择日文语言包时，只在日文显示阶段匹配译文。
+  卸载会清理生成脚本及其编译缓存。
 - **inject 档（RGSS，0.18 起）**：`install` 把注入器与 hook DLL 装进
   `yakusha/native/`，`launch` 通过 `yakusha_injector.exe` 启动游戏；游戏文件一个字节都不改，
   `uninstall` 只删这个目录。只构建了 32 位 Windows 组件。
@@ -149,8 +149,13 @@ node bin/yakusha.js uninstall "/games/MyGame"   # 摘掉插件那一行并还原
 从各自交付层落地起同样不写盘。`uninstall --dry-run`（0.43 起）同样只报告将要删除或还原
 的内容，不碰磁盘。
 
-**Ren'Py** 只写一个文件：`game/yakusha_translation.rpy`。它内含 `translate schinese strings:`
+**Ren'Py** 只写一个文件：`game/yakusha_translation.rpy`。默认内含 `translate schinese strings:`
 块，每条把字典里的原文映射到译文；游戏自己的脚本、`options.rpy` 一个字节都不改。
+
+若游戏本体是其他语言，另有 `game/tl/japanese/*.rpy`，可在新副本首次执行
+`yakusha extract "/games/MyGame" --renpy-source japanese`。后续提取会沿用这个来源。
+通过 Yakusha 启动会为该游戏进程选择日文，直接启动时需在游戏里选日文。
+参见 [M8 各引擎覆盖范围与限制](docs/release-m8.md)。
 
 ```
 translation: /games/MyGame/game/yakusha_translation.rpy

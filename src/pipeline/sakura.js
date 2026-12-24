@@ -31,20 +31,34 @@ export function sakuraPlan(items, glossary) {
   const header = terms ? "根据以下术语表（可以为空）：\n"+terms+
     "将下面的日文文本根据上述术语表的对应关系和备注翻译成中文：\n" : "将下面的日文文本翻译成中文：\n";
   const prompt = header + lines.join("\n");
-  function decode(content) {
+  function readLines(content, count) {
     const output = content.trim().split(/\r?\n/);
     const invalid = () => { throw Object.assign(new Error("Sakura line identifiers do not match the request"), {code:"E_SAKURA_ALIGNMENT"}); };
-    if (output.length !== lines.length) invalid();
-    const texts = output.map((line,i) => {
+    if (output.length !== count) invalid();
+    return output.map((line,i) => {
       const tag = number(i);
       if (!line.startsWith(tag)) invalid();
       const text = line.slice(tag.length).trim();
       if (!text || /【\d+】|[\r\n]/.test(text)) invalid();
       return text;
     });
+  }
+  function assemble(texts) {
     return JSON.stringify({translations:parts.map((row,i) => ({
       i,t:row.map(p => typeof p === "string" ? p : p.prefix+texts[p.index]+p.suffix).join(""),
     }))});
   }
-  return {system, prompt, decode, count:lines.length};
+  // If even a single multi-line item loses numbering, retry small sections.
+  // Assemble only after every section passes the same strict numbering test.
+  function sections(size) {
+    const result = [];
+    for (let start = 0; start < lines.length; start += size) {
+      const chunk = lines.slice(start, start + size).map((line,i) =>
+        number(i) + line.slice(number(start + i).length));
+      result.push({prompt:header + chunk.join("\n"), read:reply => readLines(reply, chunk.length)});
+    }
+    return result;
+  }
+  return {system, prompt, decode:reply => assemble(readLines(reply, lines.length)),
+    count:lines.length, sections, assemble};
 }

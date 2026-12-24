@@ -681,6 +681,33 @@ async function checkMemory(cdp, root, shots, timeout) {
   return {reused:1,excluded:1,protected:1,archived:1,monitor:true,undo:true};
 }
 
+async function checkRenpySource(cdp, games, shots, timeout) {
+  const root = path.join(games, "JapanesePack");
+  fs.cpSync(path.join(ROOT,"test/fixtures/renpy-extract/rpy"),root,{recursive:true});
+  const pack = path.join(root,"game","tl","japanese");
+  fs.mkdirSync(pack,{recursive:true});
+  fs.writeFileSync(path.join(pack,"screens.rpy"),'translate japanese strings:\n    old "Load"\n    new "ロード"\n');
+  await setLanguage(cdp,"zh",timeout);
+  const scan = 'run("scan",['+JSON.stringify(root)+'])';
+  await cdp.evaluate('showPage("overview"); void '+scan);
+  const dialog = '$("renpy-source").open';
+  await waitFor(cdp,dialog,timeout,"Japanese pack chooser");
+  await capture(cdp,path.join(shots,"renpy-source.png"));
+  await clickJs(cdp,'#renpy-source button[value=cancel]');
+  const file = path.join(root,"yakusha","dictionary.json");
+  await waitFor(cdp,'!$("renpy-source").open && !playerView.busy()',timeout,"cancel pack selection");
+  if (fs.existsSync(file)) throw Error("Cancelled selection created a dictionary");
+  await clickJs(cdp,"#play-action");
+  await waitFor(cdp,dialog,timeout,"retry Japanese source selection");
+  await clickJs(cdp,'#renpy-source button[value=japanese]');
+  await waitFor(cdp,'ui.extracted && ui.total === 1 && sourceLang() === "ja" && !playerView.busy()',timeout,"Japanese extraction");
+  const data = JSON.parse(fs.readFileSync(file,"utf8"));
+  if (data.renpySource !== "japanese" || !data.entries["ロード"]) throw Error("Wrong Japanese pack contents");
+  await cdp.evaluate(scan+'.then(r=>r.ok)');
+  await waitFor(cdp,'ui.total === 1 && !playerView.busy() && !$("renpy-source").open',timeout,"rescan remembers pack");
+  return true;
+}
+
 async function checkLargeDictionary(cdp, root, shots, timeout) {
   const file = path.join(root, "yakusha", "dictionary.json");
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -1668,6 +1695,7 @@ async function main() {
       return;
     }
     if (options.qualityOnly) {
+      summary.renpySource = await checkRenpySource(cdp, games, shots, options.timeout);
       summary.memory = await checkMemory(cdp, prepared[0].dir, shots, options.timeout);
       summary.quality = await checkLargeDictionary(cdp, prepared[0].dir, shots, options.timeout);
       summary.ok = true;

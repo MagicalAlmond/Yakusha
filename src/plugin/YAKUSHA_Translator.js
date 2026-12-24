@@ -44,7 +44,7 @@
     const VERSION = "0.9.0";
 
     //<<<RULES>>>
-    const RULES = {"dbFields":{"Actors.json":["name","nickname","profile"],"Classes.json":["name"],"Skills.json":["name","description","message1","message2"],"Items.json":["name","description"],"Weapons.json":["name","description"],"Armors.json":["name","description"],"Enemies.json":["name"],"States.json":["name","message1","message2","message3","message4"],"Tilesets.json":["name"],"CommonEvents.json":["name"],"MapInfos.json":["name"]},"systemFields":["gameTitle","currencyUnit","terms.basic[]","terms.commands[]","terms.params[]","terms.messages","armorTypes[]","elements[]","skillTypes[]","weaponTypes[]","equipTypes[]"],"commands":{"101":"4","102":"0[]","320":"1","324":"1","325":"1","401":"0","405":"0"},"popup":{"plugin":"GetInformation","fields":["Get Gold Text","Lost Gold Text","Get Item Text","Lost Item Text","Get Item Text Num","Lost Item Text Num"],"tokens":"\\\\I\\[_icon\\]|\\\\[a-zA-Z]+(?:\\[\\d+\\])?|\\\\.|_[a-zA-Z]+\\d*|%\\d+|\\r?\\n","skip":"^\\s*(?:$|null\\s*$|_se\\[|[\\[{])"}};
+    const RULES = {"dbFields":{"Actors.json":["name","nickname","profile"],"Classes.json":["name"],"Skills.json":["name","description","message1","message2"],"Items.json":["name","description"],"Weapons.json":["name","description"],"Armors.json":["name","description"],"Enemies.json":["name"],"States.json":["name","message1","message2","message3","message4"],"Tilesets.json":["name"],"CommonEvents.json":["name"],"MapInfos.json":["name"]},"systemFields":["gameTitle","currencyUnit","terms.basic[]","terms.commands[]","terms.params[]","terms.messages","armorTypes[]","elements[]","skillTypes[]","weaponTypes[]","equipTypes[]"],"commands":{"101":"4","102":"0[]","320":"1","324":"1","325":"1","401":"0","405":"0"},"popup":{"menus":{"mv":{"autobattle":["Auto Attack Text Party"],"AlchemySystem":["TargetItemText"]},"mz":{"MNKR_SupponShopStockMZ":["Label of sold out"],"CreateShop":["MenuCommand","BuyName","SellName","CancelName"],"MasterVolumeOption":["itemName"],"QuestListMenu_v9":["MenuCommandName"]}},"questFields":["QuestName","QuestLocation","QuestDetail"],"plugin":"GetInformation","fields":["Get Gold Text","Lost Gold Text","Get Item Text","Lost Item Text","Get Item Text Num","Lost Item Text Num"],"tokens":"\\\\I\\[_icon\\]|\\\\[a-zA-Z]+(?:\\[\\d+\\])?|\\\\.|_[a-zA-Z]+\\d*|%\\d+|\\r?\\n","skip":"^\\s*(?:$|null\\s*$|_se\\[|[\\[{])"}};
     //<<<END-RULES>>>
     //<<<EMBEDDED>>>
     const EMBEDDED = null;
@@ -530,31 +530,97 @@
         };
     }
 
+    // MZ stores an array of JSON strings. Each detail may itself be a
+    // JSON-quoted multiline note. Keep switch IDs and unknown fields intact.
+    function translateQuestList(parameters, lookup) {
+        let rows;
+        try { rows = JSON.parse(parameters.QuestList); } catch (_) { return false; }
+        if (!Array.isArray(rows)) return false;
+        let changed = false;
+        const names = new Set(), locations = new Set();
+        rows = rows.map(function (row) {
+            let quest;
+            try { quest = JSON.parse(row); } catch (_) { return row; }
+            if (!quest || typeof quest !== "object") return row;
+            let edited = false;
+            for (const field of RULES.popup.questFields) {
+                const value = quest[field];
+                if (typeof value !== "string") continue;
+                const quoted = field === "QuestDetail" && value[0] === '"';
+                let source = value;
+                if (quoted) {
+                    try { source = JSON.parse(value); } catch (_) { continue; }
+                }
+                const target = lookup(source);
+                if (target) {
+                    quest[field] = quoted ? JSON.stringify(target) : target;
+                    edited = changed = true;
+                }
+            }
+            if (quest.QuestName) names.add(quest.QuestName);
+            if (quest.QuestLocation) locations.add(quest.QuestLocation);
+            return edited ? JSON.stringify(quest) : row;
+        });
+        if (changed) parameters.QuestList = JSON.stringify(rows);
+        let headers;
+        try { headers = JSON.parse(params.questHeaders); } catch (_) { return changed; }
+        if (!Array.isArray(headers) || typeof Window_Base === "undefined" ||
+            typeof Window_Base.prototype.drawText !== "function") return changed;
+        const draw = Window_Base.prototype.drawText;
+        Window_Base.prototype.drawText = function (text) {
+            if (typeof text === "string" && this.constructor.name === "Window_QuestDetail") {
+                for (const header of headers) {
+                    if (!header || typeof header.text !== "string" || !text.startsWith(header.text)) continue;
+                    const rest = text.slice(header.text.length);
+                    if ((header.field === "name" && names.has(rest)) ||
+                        (header.field === "location" && locations.has(rest)) ||
+                        (header.field === "empty" && !rest)) {
+                        const target = lookup(header.text);
+                        if (target) arguments[0] = target + rest;
+                        break;
+                    }
+                }
+            }
+            return draw.apply(this, arguments);
+        };
+        return changed;
+    }
+
     function translatePopups() {
         const rule = RULES.popup;
         if (!rule || typeof PluginManager === "undefined" || typeof PluginManager.parameters !== "function" ||
             typeof PluginManager.setParameters !== "function" ||
-            typeof Utils === "undefined" || Utils.RPGMAKER_NAME !== "MV") return;
-        const original = PluginManager.parameters(rule.plugin);
-        if (!original) return;
+            typeof Utils === "undefined") return;
+        const engine = String(Utils.RPGMAKER_NAME).toLowerCase();
+        if (engine !== "mv" && engine !== "mz") return;
+        const fields = Object.assign({}, rule.menus[engine]);
+        if (engine === "mv") fields[rule.plugin] = rule.fields;
         const skip = new RegExp(rule.skip, "i");
         const tokens = new RegExp(rule.tokens, "g");
-        const translated = Object.assign({}, original);
-        let changed = false;
-        for (const field of rule.fields) {
-            const source = original[field];
-            if (typeof source !== "string" || skip.test(source)) continue;
+        function lookup(source) {
+            if (typeof source !== "string" || skip.test(source)) return null;
             // Only exact matches. Even a manually edited dictionary must not
             // insert plugin commands or break the game's interpolation.
             const target = state.dict[source];
-            if (typeof target !== "string" || skip.test(target)) continue;
+            if (typeof target !== "string" || skip.test(target)) return null;
             const a = source.match(tokens) || [];
             const b = target.match(tokens) || [];
-            if (a.length !== b.length || a.some((token, i) => token !== b[i])) continue;
-            translated[field] = target;
-            changed = true;
+            return a.length === b.length && a.every((token, i) => token === b[i]) ? target : null;
         }
-        if (changed) PluginManager.setParameters(rule.plugin, translated);
+        for (const name of Object.keys(fields)) {
+            const original = PluginManager.parameters(name);
+            if (!original) continue;
+            const translated = Object.assign({}, original);
+            let changed = name === "QuestListMenu_v9" && translateQuestList(translated, lookup);
+            for (const field of fields[name]) {
+                const target = lookup(original[field]);
+                if (target) {
+                    translated[field] = target;
+                    changed = true;
+                }
+            }
+            if (changed) PluginManager.setParameters(name, translated);
+        }
     }
 
     loadDictionary();

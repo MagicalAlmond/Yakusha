@@ -42,6 +42,7 @@ yakusha-<version>-win-x64/
   build-info.json             # 版本、Electron 版本、构建时间、原生组件清单、subsystem:windows-gui、signed:false
   SHA256SUMS                  # 除自身外每个文件的 SHA-256，排序、两空格分隔
   README.md
+  docs/                       # 随包提供的 Markdown 文档，含 release-m8.md 与各引擎已知限制
   LICENSE
   resources/
     app/

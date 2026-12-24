@@ -36,6 +36,72 @@ function project(t, plugins, engine = "mv") {
   return game;
 }
 
+test("MV menu whitelist ignores disabled plugins and internal parameter values", t => {
+  const game = project(t, [
+    {name:"autobattle",status:true,parameters:{"Auto Attack Text Party":"自動戦闘",Command:"触れない"}},
+    {name:"AlchemySystem",status:false,parameters:{TargetItemText:"調合先"}},
+  ]);
+  const data = extractProject(game.root);
+  assert.ok(data.entries.has("自動戦闘"));
+  assert.equal(data.entries.has("触れない"),false);
+  assert.equal(data.entries.has("調合先"),false);
+});
+
+test("MZ quest menu preserves JSON layers and IDs and limits custom drawing to known quest fields", t => {
+  const detail = "北の森\n\n橋を渡る";
+  const quest = {QuestName:"遠い町",QuestLocation:"北の森",QuestDetail:JSON.stringify(detail),
+    SwitchID:"5", QuestCompleteSwitch:"8",Script:"不明"};
+  const rows = [JSON.stringify(quest), "malformed", JSON.stringify({...quest,QuestDetail:'"broken'})];
+  const game = project(t, [other,{name:"QuestListMenu_v9",status:true,
+    parameters:{QuestList:JSON.stringify(rows),MenuCommandName:"依頼"}}], "mz");
+  const folder = path.join(game.root,"js","plugins");
+  fs.mkdirSync(folder,{recursive:true});
+  fs.writeFileSync(path.join(folder,"QuestListMenu_v9.js"),[
+    "throw Error('never execute');", "class Window_QuestDetail extends Window_Base {",
+    "  /*", '  this.drawText("注釈", 0, 0, this.contents.width);', "  */",
+    '  this.drawText("未登録", 0, 0, this.contents.width);',
+    '  this.drawText("場所：" + location, 0, y, this.contents.width);',
+    '  this.drawText("依頼：" + name, 0, y, this.contents.width);',
+    '  this.drawText("他所" + unknown, 0, y, this.contents.width);', "}",
+    'this.drawText("別の窓", 0, 0, this.contents.width);',
+  ].join("\n"));
+  const data = extractProject(game.root);
+  const embed = {"遠い町":"远方的小镇","北の森":"北方森林",[detail]:"北方森林\n\n过桥",
+    "未登録":"暂无任务","場所：":"地点：","依頼：":"任务：","依頼":"任务"};
+  for (const key of Object.keys(embed)) assert.ok(data.entries.has(key), key);
+  for (const key of ["不明","注釈","他所","別の窓",'"broken']) assert.equal(data.entries.has(key),false);
+  assert.equal(data.entries.get("遠い町").locators.size,2);
+  const original = fs.readFileSync(game.pluginsFile);
+  const {pluginPath} = installPlugin(game,{embed});
+  const legacy = readPluginsFile(game.pluginsFile);
+  delete legacy.find(p=>p.name===PLUGIN_NAME).parameters.questHeaders;
+  fs.writeFileSync(game.pluginsFile,serialisePluginsJs(legacy));
+  installPlugin(game,{embed});
+  assert.deepEqual(extractProject(game.root).entries.get(detail).locators,data.entries.get(detail).locators);
+  const plugins = readPluginsFile(game.pluginsFile);
+  assert.deepEqual(plugins.map(p=>p.name), ["Other",PLUGIN_NAME,"QuestListMenu_v9"]);
+  const table = new Map(plugins.map(p=>[p.name,p.parameters]));
+  class Window_Base { drawText(value){ return value; } }
+  class Window_QuestDetail extends Window_Base {}
+  vm.runInNewContext(fs.readFileSync(pluginPath,"utf8"),{window:{},Utils:{RPGMAKER_NAME:"MZ"},Window_Base,
+    PluginManager:{parameters:name=>table.get(name),setParameters:(name,value)=>table.set(name,value)}});
+  const cached = table.get("QuestListMenu_v9");
+  const translated = JSON.parse(cached.QuestList);
+  assert.equal(cached.MenuCommandName,"任务");
+  assert.deepEqual(JSON.parse(translated[0]),{...quest,QuestName:"远方的小镇",QuestLocation:"北方森林",
+    QuestDetail:JSON.stringify(embed[detail])});
+  assert.equal(translated[1],"malformed");
+  assert.equal(JSON.parse(translated[2]).QuestDetail,'"broken');
+  const win = new Window_QuestDetail();
+  assert.equal(win.drawText("未登録"), "暂无任务");
+  assert.equal(win.drawText("場所：北方森林"), "地点：北方森林");
+  assert.equal(win.drawText("依頼：远方的小镇"), "任务：远方的小镇");
+  assert.equal(win.drawText("場所：未知"), "場所：未知");
+  assert.equal(new Window_Base().drawText("未登録"), "未登録");
+  uninstallPlugin(game);
+  assert.deepEqual(fs.readFileSync(game.pluginsFile),original);
+});
+
 test("MV scans only enabled GetInformation reward templates, with precise locations", t => {
   const game = project(t, [other,plugin]);
   const result = extractProject(game.root);

@@ -19,8 +19,8 @@ import { dictionaryPath, emptyDictionary, loadDictionary, saveDictionary, stats,
 import { launchProject } from "../launch.js";
 import { renpyProfile } from "./profile.js";
 import { extractRenpyProject } from "./extract.js";
-import { MAX_SEARCH_DEPTH, findRenpyRoot, findRenpyRoots, looksLikeRenpyProject, openRenpyProject } from "./project.js";
-import { installTranslation, translationStatus, uninstallTranslation } from "./runtime.js";
+import { MAX_SEARCH_DEPTH, findRenpyRoot, findRenpyRoots, looksLikeRenpyProject, openRenpyProject, walkScripts } from "./project.js";
+import { installTranslation, translationPath, translationStatus, uninstallTranslation } from "./runtime.js";
 
 const MULTI_ROOT = /^found \d+ Ren'Py projects under /;
 
@@ -83,8 +83,13 @@ function shallowestRoots(startDir) {
   return roots.filter((root) => depthOf(root) === depth);
 }
 
+function selectedSource(project) {
+  try { return loadDictionary(dictionaryPath(project.root)).renpySource === "japanese"; }
+  catch { return false; }
+}
+
 /**
- * CLI scan payload (docs/json-contract.md §7), same eleven keys as RPG Maker.
+ * CLI scan payload (docs/json-contract.md §7), with optional pack metadata.
  *
  * Two fields have engine-specific meaning and are documented as such:
  * `dataFiles` is the number of scripts that were read, and `encodings` counts
@@ -94,13 +99,20 @@ function shallowestRoots(startDir) {
  * @returns {Record<string, unknown>}
  */
 export function scanRenpy(project) {
-  const result = extractRenpyProject(project.root);
+  const japanese = selectedSource(project);
+  const result = extractRenpyProject(project.root, { japanese });
+  const pack = path.join(project.root, "game", "tl", "japanese");
+  const offerPack = !fs.existsSync(dictionaryPath(project.root)) && fs.existsSync(pack) &&
+    !fs.lstatSync(path.dirname(pack)).isSymbolicLink() && !fs.lstatSync(pack).isSymbolicLink() &&
+    walkScripts(pack).some(file => file.toLowerCase().endsWith(".rpy"));
   const entries = [...result.entries.values()];
   const withCodes = entries.filter((entry) => renpyProfile.grammar.controlCodes(entry.text).length > 0).length;
   return {
     root: project.root,
     engine: project.engine,
     engineVersion: project.version,
+    ...(offerPack ? { japanesePack:true } : {}),
+    ...(japanese ? { renpySource:"japanese" } : {}),
     gameTitle: project.gameTitle,
     dataFiles: result.scripts.rpy + result.scripts.rpyc,
     uniqueStrings: result.entries.size,
@@ -117,29 +129,33 @@ export function scanRenpy(project) {
 /**
  * Write the dictionary with empty targets, adding only new keys.
  *
- * Same policy as the RPG Maker extractor: a dictionary that cannot be parsed is
- * rebuilt rather than blocking the run, and existing translations are never
- * touched.
+ * Keep the source mode of the existing dictionary. A broken file must not
+ * silently turn a localized project back into the default script language.
  *
  * @param {{ root: string, gameTitle: string|null }} project
  * @returns {{ file: string, added: number, total: number, translated: number, pending: number }}
  */
 export function extractIntoDictionary(project, options = {}) {
-  const result = extractRenpyProject(project.root);
   const file = dictionaryPath(project.root);
   let existing = null;
   if (fs.existsSync(file)) {
     try {
       existing = loadDictionary(file);
     } catch {
-      existing = null;
+      throw coded("E_IO","Cannot safely update the existing Ren'Py dictionary.");
     }
   }
   const target = existing || emptyDictionary(project.gameTitle);
+  if (options.japanese && !target.renpySource && Object.keys(target.entries).length) {
+    throw coded("E_USAGE","Use a separate game copy with an empty dictionary for a Japanese language pack.");
+  }
+  if (options.japanese) target.renpySource="japanese";
+  const result = extractRenpyProject(project.root,{japanese:target.renpySource==="japanese"});
   const { added, stale, pruned } = mergeExtracted(target.entries, result.entries.values(), "renpy", options);
   saveDictionary(file, target);
   const summary = stats(target);
   return {
+    ...(target.renpySource ? { renpySource:target.renpySource } : {}),
     file,
     added,
     total: summary.total,
@@ -214,12 +230,13 @@ export const adapter = {
     if (!fs.existsSync(file)) {
       throw coded("E_NO_DICTIONARY", "no dictionary yet: " + file + " - run: yakusha extract <game>");
     }
-    const translated = translatedOnly(loadDictionary(file));
+    const data = loadDictionary(file);
+    const translated = translatedOnly(data);
     const pairs = Object.entries(translated);
     if (pairs.length === 0) {
       throw coded("E_NO_DICTIONARY", "the dictionary has no translated entries yet - run: yakusha translate <game>");
     }
-    const result = installTranslation(project, pairs, options);
+    const result = installTranslation(project, pairs, {...options,japanese:data.renpySource==="japanese"});
     return {
       pluginPath: result.path,
       registered: true,
@@ -251,6 +268,9 @@ export const adapter = {
   },
 
   launch(project, options = {}) {
+    if (fs.existsSync(translationPath(project)) && selectedSource(project)) {
+      options = {...options, env:{...(options.env || process.env), RENPY_LANGUAGE:"japanese"}};
+    }
     return launchProject(project, options);
   },
 
@@ -289,21 +309,23 @@ export const adapter = {
     // once and hand both out, so the two numbers can never disagree.
     let extracted = null;
     const extract = () => {
-      if (extracted === null) extracted = extractRenpyProject(project.root);
+      if (extracted === null) extracted = extractRenpyProject(project.root,{japanese:selectedSource(project)});
       return extracted;
     };
     // When a dictionary exists, hand the translated pairs to translationStatus
     // so it can also answer "would install write the same bytes today?". A
     // missing or unreadable dictionary leaves the plain status alone; doctor
     // already reports that as its own failure.
-    let pairs;
+    let pairs, japanese;
     try {
       const file = dictionaryPath(project.root);
       if (fs.existsSync(file)) {
         // Keep an empty list as a real snapshot: if every target was cleared
         // after install, the file on disk no longer matches what install
         // would write today, and doctor should say so.
-        pairs = Object.entries(translatedOnly(loadDictionary(file)));
+        const data = loadDictionary(file);
+        pairs = Object.entries(translatedOnly(data));
+        japanese = data.renpySource === "japanese";
       }
     } catch {
       // leave pairs undefined
@@ -311,7 +333,7 @@ export const adapter = {
     return {
       extract,
       dataFiles: extract().scripts.rpy + extract().scripts.rpyc,
-      translation: translationStatus(project, pairs ? { pairs } : {}),
+      translation: translationStatus(project, pairs ? { pairs, japanese } : {}),
       sourceLabel: "game/",
     };
   },

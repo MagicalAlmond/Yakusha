@@ -107,6 +107,7 @@ export function loadDictionary(file) {
     game: typeof raw.game === "string" ? raw.game : null,
     updatedAt: typeof raw.updatedAt === "string" ? raw.updatedAt : new Date().toISOString(),
     entries: readEntries(raw.entries),
+    ...(raw.renpySource === "japanese" ? {renpySource:"japanese"} : {}),
     ...(raw.retired && typeof raw.retired === "object" && !Array.isArray(raw.retired)
       ? {retired:readEntries(raw.retired)} : {}),
   };

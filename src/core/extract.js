@@ -178,8 +178,8 @@ export function extractProject(projectRoot, plan) {
     if (strings > 0) result.perFile[name] = strings;
   }
 
-  if (enginePlan === rmFilePlan && fs.existsSync(path.join(projectRoot, "js/rpg_core.js")) &&
-      !fs.existsSync(path.join(projectRoot, "js/rmmz_core.js"))) {
+  const mz = fs.existsSync(path.join(projectRoot, "js/rmmz_core.js"));
+  if (enginePlan === rmFilePlan && (mz || fs.existsSync(path.join(projectRoot, "js/rpg_core.js")))) {
     const before = result.totalStrings;
     let plugins = [];
     try {
@@ -188,7 +188,7 @@ export function extractProject(projectRoot, plan) {
       // Never evaluate a custom JS manifest. Database extraction can continue.
       result.undecodable.push("plugins.js");
     }
-    collectPopups(plugins, add);
+    collectPopups(plugins.filter(p => p?.name !== "YAKUSHA_Translator"), add, mz ? "mz" : "mv", projectRoot);
     if (result.totalStrings > before) result.perFile["plugins.js"] = result.totalStrings - before;
   }
   return result;

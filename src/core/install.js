@@ -29,7 +29,7 @@ import {
 import { VERSION } from "../version.js";
 import { copyFileAtomic, writeFileAtomic } from "./atomic.js";
 import { assertInsideRoot } from "./paths.js";
-import { popupIndex } from "./popups.js";
+import { popupIndex, questHeaders } from "./popups.js";
 
 export const PLUGIN_NAME = "YAKUSHA_Translator";
 export const PLUGIN_FILE = "YAKUSHA_Translator.js";
@@ -151,6 +151,7 @@ export function installPlugin(project, options = {}) {
   }
 
   const layout = pluginsJsLayout(original);
+  const headers = project.engine === "mz" ? questHeaders(project.root,plugins) : [];
   const state = upsertPlugin(plugins, {
     name: PLUGIN_NAME,
     description: "Runtime translation driven by a yakusha dictionary.",
@@ -158,15 +159,22 @@ export function installPlugin(project, options = {}) {
       dictionaryPath: "yakusha/dictionary.json",
       strictCodes: "true",
       debug: "false",
+      ...(headers.length ? {questHeaders:JSON.stringify(headers)} : {}),
       ...(options.parameters || {}),
     },
   });
 
-  // MV loads scripts in manifest order. Translate the parameters in memory
-  // before GetInformation caches them. Keep every other plugin in order.
-  if (project.engine === "mv") {
-    const before = popupIndex(plugins);
+  // Translate in memory before any supported plugin caches its parameters.
+  if (project.engine === "mv" || project.engine === "mz") {
+    const before = popupIndex(plugins,project.engine);
     const ours = plugins.findIndex(p => p?.name === PLUGIN_NAME);
+    // upsertPlugin keeps the user's plugin parameters on reinstall. Only the
+    // generated header list must track changes to the original game script.
+    if (project.engine === "mz") {
+      const entry = plugins[ours];
+      if (headers.length) entry.parameters = {...entry.parameters, questHeaders:JSON.stringify(headers)};
+      else if (entry.parameters) delete entry.parameters.questHeaders;
+    }
     if (before >= 0 && ours > before) plugins.splice(before, 0, plugins.splice(ours, 1)[0]);
   }
 

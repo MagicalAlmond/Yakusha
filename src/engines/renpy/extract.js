@@ -4,7 +4,7 @@ import path from "node:path";
 import { listRpaArchives, walkScripts } from "./project.js";
 import { readRpaEntry, readRpaIndex } from "./rpa.js";
 import { TRANSLATION_FILE } from "./runtime.js";
-import { collectScriptStrings } from "./rpyscript.js";
+import { collectScriptStrings, collectJapaneseStrings } from "./rpyscript.js";
 import { collectStrings, isRpyc } from "./rpyc.js";
 
 /**
@@ -154,13 +154,33 @@ function readCompiledUnits(buffer, file) {
  *   scripts: {rpy: number, rpyc: number}}} collected units in walk order, the
  *   scripts that failed, and how many scripts were decoded per format
  */
-export function collectRenpyUnits(projectRoot) {
+export function collectRenpyUnits(projectRoot, options = {}) {
   const root = path.resolve(projectRoot);
   /** @type {RenpyUnit[]} */
   const units = [];
   /** @type {Array<{file: string, error: string}>} */
   const undecodable = [];
   const scripts = { rpy: 0, rpyc: 0 };
+  if (options.japanese) {
+    const tl = path.join(root,"game","tl");
+    const dir = path.join(tl,"japanese");
+    if (!fs.existsSync(dir) || [path.join(root,"game"),tl,dir].some(p=>fs.lstatSync(p).isSymbolicLink())) {
+      throw Object.assign(new Error("Expected a local game/tl/japanese directory"),{code:"E_USAGE"});
+    }
+    for (const absolute of walkScripts(dir)) {
+      if (isCompiledName(absolute) || isGeneratedTranslation(absolute)) continue;
+      const file = relativeScriptPath(root,absolute);
+      try {
+        const text = new TextDecoder("utf-8", {fatal:true}).decode(fs.readFileSync(absolute));
+        units.push(...collectJapaneseStrings(text,file));
+        scripts.rpy++;
+      } catch (error) {
+        undecodable.push({file, error:errorLine(error)});
+      }
+    }
+    if (!units.length) throw Object.assign(new Error("No plain Japanese dialogue or menu strings in game/tl/japanese/*.rpy"),{code:"E_USAGE"});
+    return {units,undecodable,scripts};
+  }
 
   // A development copy ships script.rpy and script.rpyc side by side: the
   // interpreter loads the compiled one, but the two describe the same script,
@@ -282,8 +302,8 @@ function contextOf(unit) {
  *   occurrences overall, the always-empty commandCounts slot the shared shape
  *   requires, the scripts that failed, and the script counters
  */
-export function extractRenpyProject(projectRoot) {
-  const { units, undecodable, scripts } = collectRenpyUnits(projectRoot);
+export function extractRenpyProject(projectRoot, options = {}) {
+  const { units, undecodable, scripts } = collectRenpyUnits(projectRoot,options);
   /** @type {Map<string, {text: string, contexts: Set<string>, locators: Set<string>, count: number}>} */
   const entries = new Map();
   /** @type {Record<string, number>} */

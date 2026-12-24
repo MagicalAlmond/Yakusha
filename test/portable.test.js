@@ -120,6 +120,9 @@ test("portable: build lays out the runtime, app, native components and checksums
   assert.ok(fs.existsSync(path.join(outDir, "resources", "app", "src", "index.js")));
   assert.ok(fs.existsSync(path.join(outDir, "resources", "app", "native", "prebuilt", "libunwind.dll")));
   assert.ok(fs.existsSync(path.join(outDir, "README.md")));
+  for (const file of ["release-m8.md","gui.md","games.md","limitations.md"]) {
+    assert.deepEqual(fs.readFileSync(path.join(outDir,"docs",file)),fs.readFileSync(path.join(ROOT,"docs",file)));
+  }
   assert.ok(fs.existsSync(path.join(outDir, "LICENSE")));
   const appPkg = JSON.parse(fs.readFileSync(path.join(outDir, "resources", "app", "package.json"), "utf8"));
   assert.equal(appPkg.main, "gui/main.js");

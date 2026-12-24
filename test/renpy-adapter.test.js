@@ -11,6 +11,8 @@ import { dictionaryPath, loadDictionary, saveDictionary } from "../src/core/dict
 import { TRANSLATION_FILE, translationPath } from "../src/engines/renpy/runtime.js";
 import { renpyProfile } from "../src/engines/renpy/profile.js";
 import { rmProfile } from "../src/engines/profile.js";
+import { translateDictionary } from "../src/pipeline/translate.js";
+import { EventEmitter } from "node:events";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const FIXTURES = path.join(HERE, "fixtures", "renpy-extract");
@@ -51,6 +53,80 @@ function projectFor(name) {
   assert.equal(result.ok, true, "fixture " + name + " should be detected");
   return { root, project: result.project, adapter: result.adapter };
 }
+
+function japaneseFixture() {
+  const info = projectFor("rpy");
+  const dir = path.join(info.root,"game","tl","japanese");
+  fs.mkdirSync(dir,{recursive:true});
+  fs.writeFileSync(path.join(dir,"screens.rpy"),[
+    "translate japanese strings:", '    old "Load"', '    new "ロード"',
+    '    old "Help"', '    new "ヘルプ"', '    new "変数[name]"', '    new "{b}注意{/b}"',
+    "translate japanese python:", '    s = "無視"',
+    "translate english hello:", '    "外国語"',
+    "translate japanese intro_123:", '    # e "古い"', '    e "おはよう"',
+    '    if condition:', '        "条件付き"', '    voice "音声"', '    "静かな朝"',
+  ].join("\n"));
+  return info;
+}
+
+test("Ren'Py only opts in to loose Japanese display strings on a fresh dictionary",()=>{
+  const {adapter,project,root} = japaneseFixture();
+  assert.ok(adapter.scan(project).japanesePack);
+  adapter.extract(project);
+  const file = dictionaryPath(root);
+  assert.ok(!loadDictionary(file).entries["ロード"]);
+  const original = fs.readFileSync(file);
+  assert.throws(()=>adapter.extract(project,{japanese:true}),{code:"E_USAGE"});
+  assert.deepEqual(fs.readFileSync(file),original);
+  fs.writeFileSync(file,"{");
+  assert.throws(()=>adapter.extract(project),{code:"E_IO"});
+  assert.equal(fs.readFileSync(file,"utf8"),"{");
+});
+
+test("Ren'Py Japanese overlay persists, chains display hooks and selects the pack only while installed",async ()=>{
+  const {adapter,project,root} = japaneseFixture();
+  const file = dictionaryPath(root);
+  assert.equal(adapter.extract(project,{japanese:true}).total,4);
+  assert.equal(adapter.extract(project).added,0);
+  assert.equal(adapter.scan(project).renpySource,"japanese");
+  const data = loadDictionary(file);
+  assert.deepEqual(Object.keys(data.entries).sort(),["ロード","ヘルプ","おはよう","静かな朝"].sort());
+  const provider = {async complete(){return JSON.stringify({translations:[{i:0,t:"早安"},{i:1,t:"宁静的早晨"}]});}};
+  await translateDictionary(data,{provider,glossary:{"ヘルプ":"说明"}});
+  assert.equal(data.entries["ロード"].text,"读取存档");
+  assert.equal(data.entries["ヘルプ"].text,"说明");
+  data.entries["静かな朝"].text = '清晨"\n    malicious()';
+  saveDictionary(file,data);
+  const first = adapter.installRuntime(project);
+  assert.equal(first.entries,4);
+  assert.equal(adapter.installRuntime(project).state,"unchanged");
+  const script = fs.readFileSync(translationPath(project),"utf8");
+  assert.match(script,/yakusha_previous_replace\(text\)/);
+  assert.match(script,/_preferences.language == "japanese"/);
+  assert.doesNotMatch(script,/translate schinese|^\s*malicious\(\)/m);
+  const status = adapter.diagnostics(project).translation;
+  assert.equal(status.entries,4);
+  assert.equal(status.dictionaryStale,false);
+  data.entries["ロード"].text = "读档";
+  saveDictionary(file,data);
+  assert.equal(adapter.diagnostics(project).translation.dictionaryStale,true);
+  fs.writeFileSync(path.join(root,"Game.exe"),"");
+  let env;
+  const launch = () => adapter.launch(project,{exe:"Game.exe",platform:"win32",env:{DEEPSEEK_API_KEY:"omit"},
+    spawn(exe,args,options){
+      env = options.env;
+      const child = Object.assign(new EventEmitter(),{pid:123,unref(){}});
+      queueMicrotask(()=>child.emit("spawn"));
+      return child;
+    }});
+  await launch();
+  assert.deepEqual(env,{RENPY_LANGUAGE:"japanese"});
+  fs.writeFileSync(translationPath(project)+"c","compiled");
+  adapter.uninstallRuntime(project);
+  assert.ok(!fs.existsSync(translationPath(project)+"c"));
+  await launch();
+  assert.deepEqual(env,{});
+});
 
 /**
  * Extract, then fill every entry with a target so install has something to

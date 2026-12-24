@@ -530,7 +530,19 @@ window.playerView = (() => {
   };
   const verify = () => run("verify", undefined, { "source-lang": sourceLang() });
   const translate = () => run("translate", undefined, { "source-lang": sourceLang(), "save-every": 50 });
-  const prepare = () => run("extract");
+  let packChoiceRoot;
+  async function prepare() {
+    if (packChoiceRoot !== currentDir || !currentDir || ui.extracted) return run("extract");
+    const root = currentDir, dialog = $("renpy-source");
+    dialog.returnValue = "cancel";
+    const choice = await new Promise(resolve => {
+      dialog.addEventListener("close", () => resolve(dialog.returnValue), {once:true});
+      dialog.showModal();
+    });
+    if (currentDir !== root || !["default","japanese"].includes(choice)) return;
+    if (choice === "default") return run("extract");
+    return run("extract", [root], {"renpy-source":"japanese"});
+  }
   let outdated = false;
   function nextAction() {
     if (!currentDir) return ["choose", () => $("pick").click()];
@@ -747,6 +759,7 @@ window.playerView = (() => {
         return;
       }
       if (command === "scan") {
+        packChoiceRoot = result.japanesePack ? currentDir : null;
         outdated = false;
         $("find-game").value = "";
         $("play-lang").value = $("source-lang").value = record().lang || sourceLang();
@@ -756,6 +769,10 @@ window.playerView = (() => {
         if (home && ui.readable) next = prepare;
       }
       if (["extract","import","translate"].includes(command)) {
+        if (result.renpySource === "japanese") {
+          $("play-lang").value = $("source-lang").value = "ja";
+          patch({lang:"ja"});
+        }
         const state = await window.yakusha.projectState(currentDir, ui.engine);
         if (state.ok) {
           ui.total = state.dictionary.total;

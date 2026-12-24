@@ -50,6 +50,7 @@
 
 ```text
 --prune             drop dictionary keys the game no longer contains
+--renpy-source japanese   extract a loose Japanese Ren'Py pack into a fresh dictionary
 ```
 
 游戏更新删改台词后，字典里会留下游戏已不含的键：默认 `extract` 原样保留它们（0.52 起），只在有这种键时文本模式多打一行 `stale` 提示；`--prune` 把它们连同译文一起删掉，详见下文 extract 小节。

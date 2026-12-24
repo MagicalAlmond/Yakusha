@@ -113,13 +113,13 @@ export function rmDiagnostics(project, options = {}) {
   const checks = [];
   let install;
 
-  if (project.engine === "mv" && entry && installed.installed) {
+  if ((project.engine === "mv" || project.engine === "mz") && entry && installed.installed) {
     const plugins = readPluginsFile(project.pluginsFile);
-    const popup = popupIndex(plugins);
+    const popup = popupIndex(plugins,project.engine);
     if (popup >= 0 && (plugins.findIndex(p => p?.name === PLUGIN_NAME) > popup ||
-        !pluginSource.includes("function translatePopups()"))) {
+        !pluginSource.includes("function translatePopups()") || !pluginSource.includes("function translateQuestList("))) {
       checks.push({id:"popup-order", level:"warn",
-        message:"GetInformation needs an updated runtime loaded before it. Run extract, translate and install again."});
+        message:"Menu text requires an updated runtime loaded before the plugin. Run extract, translate and install again."});
     }
   }
 

@@ -131,6 +131,19 @@ test("Sakura bounds batches and concurrency, and skips translated rows on resume
   assert.ok(Math.max(...sizes)<=6 && max<=4);
 });
 
+test("Sakura reassembles multi-line quest descriptions atomically after lost numbering",async ()=>{
+  for (const broken of [false,true]) {
+    const key = "森へ\n\n 山へ\r\n川へ\n海へ";
+    const dict = dictionary([key]);
+    dict.entries[key].contexts = ["plugins.js:QuestListMenu_v9:QuestDetail"];
+    const replies = ["错位","【01】去森林\n【02】上山",broken ? "【02】错位" : "【01】去河边\n【02】去海边"];
+    const result = await translateDictionary(dict,{provider:local(()=>replies.shift())});
+    assert.equal(result.recoveryRequests,2);
+    assert.equal(result.translated,broken ? 0 : 1);
+    assert.equal(dict.entries[key].text,broken ? "" : "去森林\n\n 上山\r\n去河边\n去海边");
+  }
+});
+
 test("Sakura rejects unsupported languages without making a request",async ()=>{
   for (const overrides of [{sourceLanguage:"en"},{targetLang:"French"}]) {
     await assert.rejects(translateDictionary(dictionary(["朝です"]),{provider:local(assert.fail),...overrides}),{code:"E_CONFIG"});

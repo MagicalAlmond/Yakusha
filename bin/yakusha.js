@@ -51,6 +51,7 @@ const USAGE = [
   "  config     read or write the user level config (takes no game directory)",
   "",
   "extract options:",
+  "  --renpy-source japanese   use a loose game/tl/japanese language pack in a fresh dictionary",
   "  --prune             drop dictionary keys the game no longer contains",
   "",
   "translate options:",

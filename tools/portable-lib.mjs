@@ -259,6 +259,17 @@ export function buildPortable({ root, electronDir, nativeDir, launcher, outDir, 
     copyTree(nativeDir, path.join(appDir, "native", "prebuilt"));
     fs.writeFileSync(path.join(appDir, "package.json"), JSON.stringify(appManifest(pkg), null, 2) + "\n", "utf8");
     copyFile(path.join(root, "README.md"), path.join(temporary, "README.md"));
+    // Ship only named documentation. Screenshots, game data and temporary
+    // reports in a developer's checkout must never enter the release archive.
+    for (const name of [
+      "architecture", "commands", "config", "design", "engines", "evidence", "export-format",
+      "games", "gui", "json-contract", "limitations", "manual-acceptance", "platforms",
+      "release", "release-m8", "roadmap",
+    ]) {
+      const rel = path.join("docs", name + ".md");
+      copyFile(path.join(root, rel), path.join(temporary, rel));
+    }
+    copyFile(path.join(root, "docs", "engines.json"), path.join(temporary, "docs", "engines.json"));
     copyFile(path.join(root, "LICENSE"), path.join(temporary, "LICENSE"));
 
     const payloadFiles = walkFiles(temporary).filter((rel) => rel !== BUILD_INFO_FILE && rel !== SUMS_FILE);
