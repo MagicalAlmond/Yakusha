@@ -866,8 +866,7 @@ child.unref();
   （0.44 起）；`data/www` 的浏览器构建不适用这条（0.44 起）；`data/` 本身是 nw.js
   应用目录（有 `package.json` 与 `nw.dll` 等运行时文件）时，`data/www` 的启动器与
   cwd 取 `data/` 里的 `.exe`，项目根与载荷 `root` 不变（0.48 起）。
-- **env**：复制 `process.env`，删除 `YAKUSHA_API_KEY` 与 `OPENAI_API_KEY`
-  （以及大小写变体），防止把翻译密钥传给游戏进程。其余环境变量原样保留。
+- **env** 复制 `process.env`，移除 `YAKUSHA_API_KEY`、`OPENAI_API_KEY`、`DEEPSEEK_API_KEY`、`YAKUSHA_OCR_API_KEY` 和继承的 `YAKUSHA_GAME_LANGUAGE`，忽略键名大小写。MV/MZ 根据本次启动选择重新设置语言。
 - 失败（`error` 事件 / 立即非零退出）→ `E_IO`，消息含 exe 与错误码；
   不做“重试另一个 exe”。
 - 成功返回 `{pid, exe, root}`；`pid` 只用于展示，不用于后续 kill（工具不管理游戏生命周期）。
@@ -883,6 +882,12 @@ RGSS 装了原生层（§7.7）时走 `launchNative()`：spawn 的是
   游戏内的任意路径。`--exe` 也只接受裸文件名。
 - 不读 `package.json` 的 `main` 来决定启动什么；RPG Maker 的 exe 与网页入口是两回事。
 - 不实现“以管理员身份启动”“兼容模式”“Winlator/Proton 包装”。
+
+### 8.5 Windows MV/MZ 双入口
+
+`install --dual` 先预检插件安装与存档目录，再备份已有存档。启动器模板位于 `src/engines/rm/game-launcher.exe`，源码及重建命令见 `tools/launcher/game.c`。安装时只填入同目录下已经确认的程序文件名，使用 UTF-16 固定长度字段。更新与卸载会从目标文件提取该字段并重新生成整个文件，只有逐字节一致时才允许覆盖或删除。替换模板版本前应保留旧版本的识别能力。
+
+启动器使用自身路径找到同目录的程序，拒绝目录和重解析点。通过 `CreateProcessW` 启动，不转发命令行参数。双入口模式仅当子进程环境中的 `YAKUSHA_GAME_LANGUAGE` 为 `zh` 时启用翻译插件。直接运行游戏默认使用原文，不改系统变量。插件不重定向存档目录。第三方插件若直接读角色的私有字段，可能仍显示存档原文。
 
 ## 9. attach 契约（0.10 起是桩，0.11–0.18 不变）
 

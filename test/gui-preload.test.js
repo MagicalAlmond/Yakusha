@@ -29,7 +29,7 @@ const flush = () => new Promise((resolve) => setTimeout(resolve, 5));
 test("gui-preload: the bridge is exposed as window.yakusha with the documented surface", () => {
   assert.equal(WORLD, "yakusha");
   assert.deepEqual(Object.keys(api).sort(), [
-    "cancel", "checkLocaleLauncher", "checkOcr", "clearApiKey", "commands", "hasApiKey", "listModels", "loadDictionary",
+    "backupSaves", "cancel", "checkLocaleLauncher", "checkOcr", "clearApiKey", "commands", "hasApiKey", "listModels", "loadDictionary",
     "loadGlossary", "loadOcr", "loadOcrImage", "logPath", "logTail", "memory", "monitorClear", "monitorExport", "monitorList", "monitorReport",
     "onProgress", "onResult", "onWarning", "openFolder", "openLog",
     "pathForFile", "pickDirectory", "pickOpenFile", "pickSaveFile", "projectState",

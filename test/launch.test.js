@@ -303,7 +303,7 @@ test("launch: spawn arguments are exact and the key never reaches the game", asy
     stdio: "ignore",
     shell: false,
     windowsHide: false,
-    env: { PATH: "C:\\bin", KEEP: "1" },
+    env: { PATH: "C:\\bin", KEEP: "1", YAKUSHA_GAME_LANGUAGE: "zh" },
   });
   assert.equal(unrefed, true);
 });
@@ -322,6 +322,21 @@ test("launch: japanese locale delegates to an installed Locale Emulator", async 
   assert.equal(calls[0].exe, path.join(le, "LEProc.exe"));
   assert.deepEqual(calls[0].args, [path.join(game, "Game.exe")]);
   assert.equal(calls[0].options.env.DEEPSEEK_API_KEY, undefined);
+});
+
+test("launch: original mode overrides the inherited language and drops OCR credentials", async () => {
+  const game = tempGame();
+  writeExe(game, "Game.exe");
+  const { project } = projectFor(game);
+  const env = {YAKUSHA_GAME_LANGUAGE:"zh", Yakusha_OCR_Api_Key:"secret"};
+  await launchProject(project, {
+    platform:"win32", original:true, env,
+    spawn(_exe, _args, options) {
+      assert.deepEqual(options.env,{YAKUSHA_GAME_LANGUAGE:"original"});
+      return fakeChild(56);
+    },
+  });
+  assert.equal(env.YAKUSHA_GAME_LANGUAGE,"zh");
 });
 
 test("launch: an explicit Locale Emulator path works without PATH", async () => {

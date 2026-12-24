@@ -42,6 +42,7 @@ const BOOLEAN = new Set([
   "require-complete",
   "prune",
   "original",
+  "dual",
 ]);
 
 /**
@@ -117,7 +118,7 @@ const COMMAND_OPTIONS = {
   import: ["from", "format", "strategy", "dry-run", "create"],
   launch: ["exe", "original", "locale", "locale-path"],
   uninstall: ["dry-run"],
-  install: ["embed", "native", "dry-run"],
+  install: ["embed", "native", "dry-run", "dual", "exe"],
   doctor: ["max-length", "source-lang"],
   translate: [
     "provider",

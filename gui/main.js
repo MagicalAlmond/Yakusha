@@ -45,7 +45,8 @@ import { translateDictionary } from "../src/pipeline/translate.js";
 import { createTrace } from "../src/pipeline/metrics.js";
 import { localFormat, localServiceUrl } from "../src/pipeline/local-service.js";
 import { monitorHistory } from "./monitor.js";
-import { getAdapter } from "../src/engines/registry.js";
+import { getAdapter, detectProject } from "../src/engines/registry.js";
+import { backupSaves } from "../src/engines/rm/shared.js";
 import { dictionaryPath, loadDictionary } from "../src/core/dict.js";
 import { databaseGlossary } from "../src/pipeline/lexicon.js";
 import { projectState } from "./project-state.js";
@@ -311,6 +312,14 @@ function registerIpc() {
   ipcMain.handle("gui:open-folder", async (_event, root) => {
     if (typeof root !== "string" || !path.isAbsolute(root) || !fs.statSync(root, { throwIfNoEntry:false })?.isDirectory()) return false;
     return !(await shell.openPath(root));
+  });
+  ipcMain.handle("gui:backup-saves", (_event, root) => {
+    try {
+      if (typeof root !== "string" || !path.isAbsolute(root)) return {ok:false};
+      const result = detectProject(root);
+      if (!result.ok || !["mv","mz"].includes(result.adapter.id)) return {ok:false};
+      return {ok:true, backup:backupSaves(result.project.root)};
+    } catch (error) { return {ok:false, message:error.message}; }
   });
   ipcMain.handle("gui:project-state", async (_event, root, engine) => {
     try {

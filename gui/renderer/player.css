@@ -43,6 +43,8 @@ body[data-page="overview"] .workspace { padding: 28px clamp(24px,5vw,90px) 44px;
 .supported span { margin-right:16px; color:var(--ink); font-weight:600; }
 .expert summary { cursor:pointer; margin-bottom:12px; }
 #game-controls { margin-top:12px; gap:6px 14px; }
+#save-controls:not([hidden]) { flex:1 0 100%; min-width:0; display:flex; gap:6px 14px; align-items:center; flex-wrap:wrap; border-top:1px solid var(--line); padding-top:6px; }
+#save-path { flex:1 1 160px; font-size:12px; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 #game-controls label { display:flex; align-items:center; gap:8px; color:var(--muted); font-size:13px; }
 #game-controls button,.library-search button,.game-footer button,.service-presets button {
   color:var(--teal); font-size:13px; font-weight:600; padding:8px 10px; border-radius:9px; border:none; background:transparent;

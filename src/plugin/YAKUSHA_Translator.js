@@ -41,6 +41,9 @@
     "use strict";
 
     const PLUGIN_NAME = "YAKUSHA_Translator";
+    const DUAL_START = false;
+    const language = typeof process !== "undefined" && process.env && process.env.YAKUSHA_GAME_LANGUAGE;
+    if (language === "original" || (DUAL_START && language !== "zh")) return;
     const VERSION = "0.9.0";
 
     //<<<RULES>>>
@@ -431,6 +434,39 @@
         return fileName.slice(0, 5) === "Test_" ? fileName.slice(5) : fileName;
     }
 
+    // Saves contain copies of actor defaults. Localize the getter only when
+    // both the database record and the stored value match the original.
+    const actorDefaults = new WeakMap();
+    function installSharedActors() {
+        if (!DUAL_START || typeof Game_Actor === "undefined") return;
+        const proto = Game_Actor.prototype;
+        if (typeof proto.actor !== "function" || typeof proto.setup !== "function") return;
+        const fields = RULES.dbFields["Actors.json"];
+        const setup = proto.setup;
+        proto.setup = function () {
+            const result = setup.apply(this, arguments);
+            const record = this.actor();
+            const defaults = actorDefaults.get(record);
+            if (defaults) for (const field of fields) {
+                const pair = defaults[field];
+                if (pair && typeof proto[field] === "function" && this["_" + field] === pair.localized) {
+                    this["_" + field] = pair.source;
+                }
+            }
+            return result;
+        };
+        for (const field of fields) {
+            const get = proto[field];
+            if (typeof get !== "function") continue;
+            proto[field] = function () {
+                const value = get.apply(this, arguments);
+                const defaults = actorDefaults.get(this.actor());
+                const pair = defaults && defaults[field];
+                return pair && value === pair.source && this["_" + field] === value ? pair.localized : value;
+            };
+        }
+    }
+
     function translateDocument(fileName, data) {
         if (!data || typeof data !== "object") return;
         const base = stripTestPrefix(String(fileName || ""));
@@ -439,8 +475,16 @@
         if (fields && Array.isArray(data)) {
             for (const record of data) {
                 if (!record || typeof record !== "object") continue;
+                const actor = DUAL_START && base === "Actors.json";
                 for (const field of fields) {
-                    if (typeof record[field] === "string") record[field] = translateString(record[field]);
+                    const source = record[field];
+                    if (typeof source !== "string") continue;
+                    const localized = translateString(source);
+                    if (actor && source && source !== localized) {
+                        if (!actorDefaults.has(record)) actorDefaults.set(record, {});
+                        actorDefaults.get(record)[field] = {source, localized};
+                    }
+                    record[field] = localized;
                 }
             }
             // CommonEvents.json is both a database (each entry has a name) and a
@@ -700,6 +744,7 @@
     }
 
     loadDictionary();
+    installSharedActors();
     installBundleCommands();
     translatePopups();
     installDataHook();

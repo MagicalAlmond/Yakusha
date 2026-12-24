@@ -22,6 +22,7 @@ import {
 import { extractProject, rmFilePlan, toSortedArray } from "../../core/extract.js";
 import { dictionaryPath, emptyDictionary, loadDictionary, saveDictionary, stats, mergeExtracted } from "../../core/dict.js";
 import { installPlugin, uninstallPlugin } from "../../core/install.js";
+import { installShared, uninstallShared } from "./shared.js";
 import { stripCodes } from "../../core/textkey.js";
 import { DETECT_REASONS, detectFail, detectOk } from "../contract.js";
 
@@ -160,10 +161,10 @@ export function extractIntoDictionary(project, options = {}) {
  * Install the runtime plugin. Kept here so both adapters cannot drift apart.
  *
  * @param {import("../../core/mzproject.js").Project} project
- * @param {{ embed?: Record<string,string>|null, parameters?: Record<string,string>, dryRun?: boolean }} [options]
+ * @param {{ embed?: Record<string,string>|null, parameters?: Record<string,string>, dryRun?: boolean, dual?: boolean, exe?: string }} [options]
  */
 export function installRuntime(project, options = {}) {
-  return installPlugin(project, options);
+  return installShared(project, options, installPlugin);
 }
 
 /**
@@ -173,5 +174,5 @@ export function installRuntime(project, options = {}) {
  * @param {{ dryRun?: boolean }} [options]
  */
 export function uninstallRuntime(project, options = {}) {
-  return uninstallPlugin(project, options);
+  return uninstallShared(project, options, uninstallPlugin);
 }

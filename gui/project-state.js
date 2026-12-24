@@ -17,6 +17,7 @@ import { openKrkrProject } from "../src/engines/krkr/project.js";
 import { patchStatus } from "../src/engines/krkr/patch.js";
 import { nativeStatus } from "../src/engines/rgss/native.js";
 import { readDictionary } from "./dictionary.js";
+import { sharedState } from "../src/engines/rm/shared.js";
 
 /**
  * @param {string} root project root
@@ -62,6 +63,7 @@ export function projectState(root, engine) {
       result.installed = result.native.installed && result.native.intact;
       result.needsRepair = result.native.installed && !result.installed;
     } else if (engine === "mz" || engine === "mv") {
+      if (process.platform === "win32") result.shared = sharedState(root);
       const project = { pluginDir: path.join(root, "js", "plugins"), pluginsFile: path.join(root, "js", "plugins.js") };
       if (engine === "mv" && bundledMvVersion(root)) {
         Object.assign(project, {root, bundled:true, indexPath:path.join(root, "index.html"), pluginsFile:null});

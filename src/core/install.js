@@ -60,7 +60,8 @@ export function renderPlugin(options = {}) {
   // source of truth (docs/engines.md §11), so render it on every install.
   const versionPattern = /const VERSION = "[^"]*";/;
   if (!versionPattern.test(template)) throw new Error("plugin template is missing the VERSION constant");
-  const versioned = template.replace(versionPattern, "const VERSION = " + JSON.stringify(VERSION) + ";");
+  const versioned = template.replace(versionPattern, "const VERSION = " + JSON.stringify(VERSION) + ";")
+    .replace("const DUAL_START = false;", "const DUAL_START = " + (options.dual === true) + ";");
   const rules = JSON.stringify(buildRules());
   const withRules = replaceBlock(versioned, "RULES", rules);
   if (!options.embed) return withRules;
@@ -213,7 +214,7 @@ export function installPlugin(project, options = {}) {
   writeFileAtomic(project.pluginsFile, serialisePluginsJs(plugins, layout));
 
   fs.mkdirSync(project.pluginDir, { recursive: true });
-  writeFileAtomic(pluginPath, renderPlugin({ embed: options.embed || null }));
+  writeFileAtomic(pluginPath, renderPlugin(options));
 
   return { pluginPath, registered: true, backupPath: createdBackup ? backupPath : null, createdBackup, staleBackup, state };
 }

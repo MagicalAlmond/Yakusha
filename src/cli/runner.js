@@ -1293,7 +1293,11 @@ async function commandInstall(dir, flags, sink) {
     embed = translatedOnly(dict.loadDictionary(file), {scenes:true});
     if (Object.keys(embed).length === 0) throw new CliError("E_NO_DICTIONARY", "--embed found no translated entries");
   }
-  const result = await pluginStep(() => adapter.installRuntime(project, { embed, native, dryRun: flags["dry-run"] === true }));
+  if ((flags.dual && !["mv","mz"].includes(adapter.id)) || (flags.exe && !flags.dual)) {
+    throw new CliError("E_USAGE", "install --dual [--exe name.exe] requires MV or MZ");
+  }
+  const result = await pluginStep(() => adapter.installRuntime(project, { embed, native, dryRun: flags["dry-run"] === true,
+    ...(flags.dual ? {dual:true, exe:flags.exe} : {}) }));
   if (result.staleBackup) {
     sink.warn(
       "warning: " + (project.bundled ? "index.html" : "plugins.js") +
@@ -1340,6 +1344,11 @@ async function commandInstall(dir, flags, sink) {
   // consumer that does not know RGSS keeps reading the six keys above.
   if (result.native) payload.native = result.native;
   if (result.patch) payload.patch = result.patch;
+  if (result.shared) {
+    payload.shared = result.shared;
+    sink.out("launcher  : " + result.shared.launcher);
+    if (result.shared.backup) sink.out("save backup: " + result.shared.backup.folder);
+  }
   return { payload };
 }
 

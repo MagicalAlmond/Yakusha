@@ -131,6 +131,7 @@ const USAGE = [
   "  --dry-run           report what would change without writing",
   "",
   "launch options:",
+  "  --original          launch without Yakusha translations (MV/MZ dual setup or RGSS)",
   "  --exe <name>        pick one executable when the project root has several",
 
   "ocr options:",
@@ -146,6 +147,7 @@ const USAGE = [
   "",
   "install options:",
   "  --embed             embed the translations into the plugin file (RPG Maker only)",
+  "  --dual              install a portable Chinese launcher alongside the original (MV/MZ, optional --exe)",
   "  --native            accepted for compatibility; RGSS install uses the injector automatically",
   "  --dry-run           report what would change without writing",
   "",

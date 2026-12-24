@@ -59,6 +59,7 @@ const IPC_CHANNELS = [
   "gui:ocr-review",
   "gui:locale-check",
   "gui:open-folder",
+  "gui:backup-saves",
   "gui:open-log",
   "gui:pick-directory",
   "gui:pick-file",

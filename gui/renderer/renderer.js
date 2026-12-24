@@ -1048,11 +1048,11 @@ function setLastRunResult(command, envelope) {
 }
 
 function updateLaunchButtons() {
-  const rgss = ui.engine === "rgss";
+  const dual = ui.engine === "rgss" || Boolean(ui.shared?.target);
   const launchable = ui.capabilities ? ui.capabilities.launch === true : false;
-  setHidden("launch-run", rgss);
-  setHidden("launch-original", !rgss);
-  setHidden("launch-translated", !rgss);
+  setHidden("launch-run", dual);
+  setHidden("launch-original", !dual);
+  setHidden("launch-translated", !dual);
   const single = $("launch-run");
   if (single) { single.disabled = !launchable; single.title = launchable ? "" : t("launch.unavailable"); }
   const original = $("launch-original");
@@ -1142,6 +1142,7 @@ async function refreshProjectState(root, engine) {
     ui.readable = true;
     ui.icon = state.icon || "";
     ui.launchers = state.launchers || [];
+    ui.shared = state.shared;
     const dictionary = state.dictionary || {};
     if (dictionary.translated !== undefined) ui.translatedCount = dictionary.translated;
     if (dictionary.exists && dictionary.total !== undefined) ui.total = dictionary.total;
@@ -1525,7 +1526,7 @@ async function queryModels() {
 async function run(command, args, flags) {
   if (window.playerView?.ready) await window.playerView.ready;
   if (window.playerView?.busy()) return { ok: false, error: { code: "E_BUSY" } };
-  if (command === "translate") flags = { ...flags };
+  if (command === "translate" || command === "install") flags = { ...flags };
   if (window.playerView && !(await window.playerView.confirm(command, flags))) return { ok: false, cancelled: true };
   const firstPass = flags?.firstPass;
   if (firstPass) {
@@ -1587,7 +1588,7 @@ async function executeCommand(command, args, flags) {
     showDelivery(caps, e.bundled);
     pageOffsets.clear();
     $("workspace")?.scrollTo?.({top:0,behavior:"instant"});
-    ui.launchers = []; ui.icon = ""; ui.readable = false; ui.repair = false;
+    ui.launchers = []; ui.shared = null; ui.icon = ""; ui.readable = false; ui.repair = false;
     ui.scanned = true; ui.extracted = false; ui.translated = false; ui.verified = false; ui.installed = false;
     ui.engine = e.engine || ""; ui.engineVersion = e.engineVersion || ""; ui.capabilities = caps;
     ui.total = e.uniqueStrings !== undefined ? e.uniqueStrings : (e.totalStrings !== undefined ? e.totalStrings : null);
@@ -1662,6 +1663,9 @@ async function executeCommand(command, args, flags) {
   }
   if (command === "install" && envelope.ok) { ui.installed = true; ui.verified = true; updateTask(); }
   if (command === "uninstall" && envelope.ok) { ui.installed = false; ui.verified = false; updateTask(); }
+  if (ui.shared && envelope.ok && (command === "install" || command === "uninstall")) {
+    await refreshProjectState(currentDir,ui.engine);
+  }
   return envelope;
 }
 

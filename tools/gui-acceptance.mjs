@@ -905,6 +905,8 @@ async function checkDeepSeek(cdp, root, shots, timeout) {
 // A disposable Windows host exercises the installed plugin's MZ onXhrLoad hook.
 // No commercial engine files or player data are needed.
 function preparePlayableMZ(root) {
+  fs.mkdirSync(path.join(root,"save"), {recursive:true});
+  fs.writeFileSync(path.join(root,"save","file1.rmmzsave"),"fixture");
   if (process.platform !== "win32") throw new Error("--playthrough requires Windows");
   // Only this isolated test host uses the same Electron test flags as the GUI harness.
   const source = path.join(root,"Launcher.cs");
@@ -922,6 +924,8 @@ function preparePlayableMZ(root) {
   const app = path.join(root, "resources", "app");
   fs.mkdirSync(app, {recursive:true});
   fs.writeFileSync(path.join(app, "package.json"), JSON.stringify({name:"yakusha-test-game", main:"main.js"}));
+  // Mirror the one NW.js environment field visible to the game plugin.
+  fs.writeFileSync(path.join(app,"bridge.js"), 'require("electron").contextBridge.exposeInMainWorld("process",{env:{YAKUSHA_GAME_LANGUAGE:process.env.YAKUSHA_GAME_LANGUAGE}})');
   fs.writeFileSync(path.join(app, "main.js"), `
     const {app,BrowserWindow} = require("electron");
     const fs = require("fs"), path = require("path");
@@ -929,7 +933,7 @@ function preparePlayableMZ(root) {
     app.setPath("userData", path.join(root,"profile"));
     setTimeout(() => app.exit(1), 12000);
     app.whenReady().then(async () => {
-      const win = new BrowserWindow({width:760,height:440,autoHideMenuBar:true});
+      const win = new BrowserWindow({width:760,height:440,autoHideMenuBar:true,webPreferences:{preload:path.join(__dirname,"bridge.js")}});
       await win.loadFile(path.join(root,"index.html"));
       const result = await win.webContents.executeJavaScript("window.result");
       await new Promise(resolve => setTimeout(resolve,350));
@@ -984,12 +988,14 @@ async function checkPlaythrough(cdp, root, shots, timeout) {
   });
   await new Promise(resolve => server.listen(0,"127.0.0.1",resolve));
   const gameResult = path.join(root,"result.json");
-  async function checkWindow(name) {
+  async function checkWindow(name, original = false) {
     const deadline = Date.now()+timeout;
     while (!fs.existsSync(gameResult) && Date.now()<deadline) await sleep(100);
     if (!fs.existsSync(gameResult)) throw new Error("No game window report: " + name);
     const result = JSON.parse(fs.readFileSync(gameResult,"utf8"));
-    if (result.actor !== "艾莉娅" || result.line !== "旅途中，我们来到了一座古桥前……" ||
+    if (original) {
+      if (result.actor !== "アリア" || result.stats) throw new Error("Original launch used translations");
+    } else if (result.actor !== "艾莉娅" || result.line !== "旅途中，我们来到了一座古桥前……" ||
         !result.stats?.hookInstalled || result.stats.translated < 2) throw new Error(JSON.stringify(result));
     fs.copyFileSync(path.join(root,"game.png"),path.join(shots,name+".png"));
     fs.unlinkSync(gameResult);
@@ -1019,6 +1025,12 @@ async function checkPlaythrough(cdp, root, shots, timeout) {
       await click("#confirm-yes");
     }
     await wait('ui.installed && !playerView.busy()', "applied");
+    await wait('ui.shared?.target==="Game.exe" && !$("play-original").hidden && $("open-saves").textContent.includes("1")',"shared saves");
+    const backups = path.join(root,"yakusha","save-backups");
+    if (fs.readdirSync(backups).length !== 1 || !fs.existsSync(path.join(root,"启动中文版.exe"))) throw new Error("Missing first install backup or launcher");
+    await click("#backup-saves");
+    await wait('!$("backup-saves").disabled', "manual backup");
+    if (fs.readdirSync(backups).length !== 2) throw new Error("Manual backup failed");
     await click("#play-action");
     await wait('$("launch-choice").open',"choose executable");
     await capture(cdp,path.join(shots,"launch-choice.png"));
@@ -1042,6 +1054,9 @@ async function checkPlaythrough(cdp, root, shots, timeout) {
     await click("#play-action");
     const second = await checkWindow("replay-window");
     await wait('!$("play-action").disabled', "launch available again");
+    await click("#play-original");
+    await checkWindow("original-window",true);
+    await wait('!$("play-action").disabled', "original launch finished");
     await click("#choose-launcher");
     await wait('$("launch-choice").open', "change launcher");
     await click("#launch-cancel");

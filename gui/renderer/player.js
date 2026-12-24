@@ -184,15 +184,40 @@ window.playerView = (() => {
     });
   }
 
+  function dualSetup() {
+    if (!ui.shared || !ui.launchers?.length) return {};
+    if (ui.shared.conflict || ui.shared.unavailable) return {blocked:true};
+    const names = ui.launchers;
+    const previous = record().launcher || ui.shared.target;
+    const exe = previous ? names.find(name => name === previous) :
+      names.find(name => /^game\.exe$/i.test(name)) ||
+      (names.length === 1 && !/^(?:unins|setup|install|settings|config|notification_helper)/i.test(names[0]) ? names[0] : "");
+    return exe ? {dual:true,exe} : {choose:true};
+  }
+
   async function confirm(command, flags) {
     if (command === "extract" && currentDir && !ui.readable) {
       showToast({ title:label("failed"), detail:label("damaged"), kind:"error" });
       return false;
     }
     if (!currentDir || !["translate", "install", "uninstall"].includes(command) || flags?.["glossary-only"]) return true;
+    let delivery = dualSetup();
+    if (command === "install") {
+      if (delivery.blocked) {
+        showToast({title:label("apply"),detail:label("conflict"),kind:"error"});
+        return false;
+      }
+      if (delivery.choose) {
+        if (!await chooseLauncher(true)) return false;
+        delivery = dualSetup();
+        if (!delivery.dual) return false;
+      }
+      Object.assign(flags,delivery);
+    }
     choosing = true;
     try {
-      const info = [$("delivery-copy").textContent, $("delivery-caution").textContent].filter(Boolean).join("\n");
+      const shared = command !== "uninstall" && delivery.dual && label("shared",{exe:delivery.exe,count:ui.shared.slots});
+      const info = [shared,$("delivery-copy").textContent, $("delivery-caution").textContent].filter(Boolean).join("\n");
       if (command === "uninstall") return await ask(label("restore"), label("remove") + "\n" + info, label("restore"));
       if (command === "install") {
         let dict;
@@ -302,7 +327,8 @@ window.playerView = (() => {
           showToast({title:label("prepare"),detail:t("memory."+preview.reason),kind:"warning"});
           return false;
         }
-        plan = {root,preview,lengths,message,delivery:info,canInstall:Boolean(ui.capabilities?.runtime && !ui.repair),
+        plan = {root,preview,lengths,message,delivery:info,launch:delivery,
+          canInstall:Boolean(ui.capabilities?.runtime && !ui.repair && !delivery.blocked && !delivery.choose),
           simple:service.translationMode !== "ocr"};
       } else {
         const dict = await window.yakusha.loadDictionary(root);
@@ -323,7 +349,7 @@ window.playerView = (() => {
             return false;
           }
           flags.passVersion = memory.passVersion;
-          flags.firstPass = {root,counts:memory.counts,install:plan.canInstall && $("pass-install").checked,
+          flags.firstPass = {root,counts:memory.counts,launch:plan.launch,install:plan.canInstall && $("pass-install").checked,
             sourceVersion:memory.sourceVersion,lang:flags["source-lang"]};
           flags["translation-mode"] = plan.simple ? "simple" : "ocr";
           if (memory.counts.reused) {
@@ -597,6 +623,18 @@ window.playerView = (() => {
     setText("play-terms", ui.termCount ? t("terms.total", {count:ui.termCount}) : t("terms.open"));
     $("play-compare").hidden = !ui.readable || !(ui.translatedCount > 0);
     $("play-restore").hidden = !ui.installed && !ui.repair;
+    setHidden("play-original", !ui.shared?.target || !ui.installed);
+    if ($("play-original")) $("play-original").disabled = $("play-action").disabled;
+    setText("play-restore",label(ui.shared?.target ? "uninstall" : "restore"));
+    setHidden("play-dual", !ui.shared || !ui.installed || !ui.launchers?.length ||
+      Boolean(ui.shared.target && (!preferredLauncher() || preferredLauncher() === ui.shared.target)));
+    setHidden("save-controls", !ui.shared?.files && !ui.shared?.backups);
+    setText("save-path",ui.shared?.dir || "");
+    setHidden("open-saves", !ui.shared?.files);
+    setText("open-saves",label("saves",{count:ui.shared?.slots || 0}));
+    if ($("open-saves")) $("open-saves").title = ui.shared?.dir || "";
+    setHidden("backup-saves", !ui.shared?.files);
+    setHidden("open-backups", !ui.shared?.backups);
     for (const el of $("game-controls").querySelectorAll("button, select")) el.disabled = busy();
     $("vx-menu").hidden = !(ui.engine === "rgss" && String(ui.engineVersion) === "2" && sourceLang() === "ja" && ui.extracted);
     setText("play-service", serviceName());
@@ -724,7 +762,7 @@ window.playerView = (() => {
           result.corrections?.failed || result.ocr?.failed || result.ocr?.translationRejected) return;
       active = "install";
       render();
-      const delivery = await executeCommand("install",[root],{passVersion,sourceVersion:plan.sourceVersion});
+      const delivery = await executeCommand("install",[root],{...plan.launch,passVersion,sourceVersion:plan.sourceVersion});
       if (!delivery.ok) { note = failureNote(delivery); return; }
       installed = true;
       patch({dirty:false});
@@ -821,6 +859,7 @@ window.playerView = (() => {
         setTimeout(() => {
           if (lastLaunch === launched && currentDir === launched.root && !busy()) {
             $("play-action").disabled = false;
+            $("play-original").disabled = false;
           }
         }, 1500);
       }
@@ -895,6 +934,23 @@ window.playerView = (() => {
   $("play-service").onclick = setup;
   $("play-check").onclick = prepare;
   $("play-restore").onclick = () => run("uninstall");
+  $("play-original").onclick = () => launchCurrent(true);
+  $("play-dual").onclick = () => run("install");
+  $("open-saves").onclick = () => window.yakusha.openFolder(ui.shared.dir);
+  $("open-backups").onclick = () => window.yakusha.openFolder(ui.shared.backups);
+  $("backup-saves").onclick = async () => {
+    const root = currentDir;
+    $("backup-saves").disabled = true;
+    try {
+      const result = await window.yakusha.backupSaves(root);
+      if (root !== currentDir) return;
+      if (!result.backup) throw new Error(result.message || label("failed"));
+      showToast({title:label("backup"),kind:"success",detail:label("backed",{count:result.backup.files,path:result.backup.folder})});
+      await refreshProjectState(root,ui.engine);
+    } catch (error) {
+      showToast({title:label("backup"),kind:"error",detail:error.message});
+    } finally { render(); }
+  };
   $("play-import").onclick = () => $("import-run").click();
   $("play-lang").onchange = () => {
     $("source-lang").value = $("play-lang").value;

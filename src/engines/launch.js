@@ -17,7 +17,8 @@ import path from "node:path";
 export const MAX_CANDIDATES = 20;
 
 /** Environment variables that must not reach the game process. */
-const PRIVATE_ENV = new Set(["yakusha_api_key", "openai_api_key", "deepseek_api_key"]);
+const PRIVATE_ENV = new Set(["yakusha_api_key", "openai_api_key", "deepseek_api_key", "yakusha_ocr_api_key", "yakusha_game_language"]);
+export const GAME_LAUNCHER = "启动中文版.exe";
 
 /**
  * @param {string} code
@@ -88,7 +89,7 @@ export function listExecutables(root) {
   }
   const names = [];
   for (const name of entries) {
-    if (!/\.exe$/i.test(name)) continue;
+    if (!/\.exe$/i.test(name) || name.toLowerCase() === GAME_LAUNCHER) continue;
     const full = path.join(root, name);
     let stat;
     try {
@@ -121,7 +122,7 @@ export function launchDirectory(project) {
   const parentIsData = path.basename(parent).toLowerCase() === "data";
   if (parentIsData && !isNwjsHost(parent)) return root;
   try {
-    if (listExecutables(parent).length > 0) return parent;
+    if (listExecutables(parent).length > 0 || fs.existsSync(path.join(parent, GAME_LAUNCHER))) return parent;
   } catch {
     // An unreadable parent is not a usable launcher; keep the project root.
   }
@@ -208,7 +209,7 @@ function spawnFailure(exe, error) {
  * turn a failed CreateProcess into E_IO instead of an unhandled error event.
  *
  * @param {import("../core/mzproject.js").Project} project
- * @param {{ exe?: string, locale?: "native"|"japanese", localePath?: string, platform?: string, spawn?: Function, env?: NodeJS.ProcessEnv }} [options]
+ * @param {{ exe?: string, original?: boolean, locale?: "native"|"japanese", localePath?: string, platform?: string, spawn?: Function, env?: NodeJS.ProcessEnv }} [options]
  * @returns {Promise<{ pid: number, exe: string, root: string }>}
  */
 export async function launchProject(project, options = {}) {
@@ -220,6 +221,9 @@ export async function launchProject(project, options = {}) {
   const exePath = selectExecutable(launchRoot, options.exe);
   const spawnFn = options.spawn || nodeSpawn;
   const env = childEnvironment(options.env || process.env);
+  if (project.engine === "mv" || project.engine === "mz") {
+    env.YAKUSHA_GAME_LANGUAGE = options.original ? "original" : "zh";
+  }
   const locale = options.locale || "native";
   let command = exePath;
   let args = [];
