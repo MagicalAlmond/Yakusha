@@ -23,7 +23,7 @@ const SINGLE_CODES = new Set(["$", ".", "|", "^", "!", ">", "<", "{", "}", "\\"]
  * @param {string} text source-form text
  * @returns {Array<{t: "text"|"code", v: string}>}
  */
-export function tokenize(text) {
+export function tokenize(text, styles = null) {
   const out = [];
   let buf = "";
   let i = 0;
@@ -45,6 +45,8 @@ export function tokenize(text) {
       token = "\\\\";
     } else if (SINGLE_CODES.has(next)) {
       token = "\\" + next;
+    } else if (Array.isArray(styles) && styles.includes(text.slice(i + 1, i + 3).toUpperCase())) {
+      token = text.slice(i, i + 3);
     } else if (/[A-Za-z]/.test(next)) {
       let j = i + 1;
       while (j < text.length && /[A-Za-z]/.test(text[j])) j += 1;

@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+- 支持一类使用 `js/game.js` 和压缩数据库的 MV 1.6.1 游戏。增加英文识别、静态菜单提取、贴图标题命令的文字绘制和可回滚的 HTML 入口安装。实机复验见 [MV-I](docs/games.md#mv-i-单脚本封装)。
+
 - MV、MZ 新增指定插件菜单和任务详情的提取与运行时替换。MZ 可翻译已识别的任务窗口标题。Sakura 单条多行插件文本错位时会在原重试上限内分段恢复。
 - Ren’Py 新词典可选择日文语言包，支持静态对白和菜单。安装后仅在日文模式叠加译文。详见 [M8 预览版验收记录](docs/release-m8.md)。
 

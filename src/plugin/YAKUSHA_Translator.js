@@ -46,6 +46,12 @@
     //<<<RULES>>>
     const RULES = {"dbFields":{"Actors.json":["name","nickname","profile"],"Classes.json":["name"],"Skills.json":["name","description","message1","message2"],"Items.json":["name","description"],"Weapons.json":["name","description"],"Armors.json":["name","description"],"Enemies.json":["name"],"States.json":["name","message1","message2","message3","message4"],"Tilesets.json":["name"],"CommonEvents.json":["name"],"MapInfos.json":["name"]},"systemFields":["gameTitle","currencyUnit","terms.basic[]","terms.commands[]","terms.params[]","terms.messages","armorTypes[]","elements[]","skillTypes[]","weaponTypes[]","equipTypes[]"],"commands":{"101":"4","102":"0[]","320":"1","324":"1","325":"1","401":"0","405":"0"},"popup":{"menus":{"mv":{"autobattle":["Auto Attack Text Party"],"AlchemySystem":["TargetItemText"]},"mz":{"MNKR_SupponShopStockMZ":["Label of sold out"],"CreateShop":["MenuCommand","BuyName","SellName","CancelName"],"MasterVolumeOption":["itemName"],"QuestListMenu_v9":["MenuCommandName"]}},"questFields":["QuestName","QuestLocation","QuestDetail"],"plugin":"GetInformation","fields":["Get Gold Text","Lost Gold Text","Get Item Text","Lost Item Text","Get Item Text Num","Lost Item Text Num"],"tokens":"\\\\I\\[_icon\\]|\\\\[a-zA-Z]+(?:\\[\\d+\\])?|\\\\.|_[a-zA-Z]+\\d*|%\\d+|\\r?\\n","skip":"^\\s*(?:$|null\\s*$|_se\\[|[\\[{])"}};
     //<<<END-RULES>>>
+    //<<<BUNDLE>>>
+    const BUNDLE = null;
+    //<<<END-BUNDLE>>>
+    //<<<BUNDLE_COMMANDS>>>
+    const BUNDLE_COMMANDS = [];
+    //<<<END-BUNDLE_COMMANDS>>>
     //<<<EMBEDDED>>>
     const EMBEDDED = null;
     //<<<END-EMBEDDED>>>
@@ -111,6 +117,8 @@
                 token = BS + BS;
             } else if (SINGLE_CODES.has(next)) {
                 token = BS + next;
+            } else if (BUNDLE && BUNDLE.styles.includes(text.slice(i + 1, i + 3).toUpperCase())) {
+                token = text.slice(i, i + 3);
             } else if (/[A-Za-z]/.test(next)) {
                 let j = i + 1;
                 while (j < text.length && /[A-Za-z]/.test(text[j])) j += 1;
@@ -467,6 +475,20 @@
             return false;
         }
         const pending = [];
+        // Bundled MV loaders can finish configuring the database after onLoad.
+        // Leave their startup data untouched until the boot scene has ended.
+        let boot = null;
+        if (BUNDLE && typeof Scene_Boot !== "undefined" && typeof Scene_Boot.prototype.terminate === "function") {
+            boot = [];
+            const terminate = Scene_Boot.prototype.terminate;
+            Scene_Boot.prototype.terminate = function () {
+                const result = terminate.apply(this, arguments);
+                const documents = boot;
+                boot = null;
+                if (documents) for (const [src, obj] of documents) translateDocument(src, obj);
+                return result;
+            };
+        }
         const originalLoadDataFile = DataManager.loadDataFile;
         DataManager.loadDataFile = function (name, src) {
             pending.push({ name: name, src: src });
@@ -482,7 +504,8 @@
                     const entry = pending[i];
                     if (window[entry.name] === object) {
                         pending.splice(i, 1);
-                        translateDocument(entry.src, object);
+                        if (boot) boot.push([entry.src, object]);
+                        else translateDocument(entry.src, object);
                         return;
                     }
                 }
@@ -623,7 +646,50 @@
         }
     }
 
+    function installBundleCommands() {
+        if (!BUNDLE_COMMANDS.length || typeof Window_Command === "undefined") return;
+        const add = Window_Command.prototype.addCommand;
+        if (typeof add !== "function") return;
+        Window_Command.prototype.addCommand = function (name, symbol) {
+            for (const rule of BUNDLE_COMMANDS) {
+                if (rule[1] === symbol && rule[2] === name && this.constructor.name === rule[0]) {
+                    arguments[0] = translateString(name);
+                    break;
+                }
+            }
+            return add.apply(this, arguments);
+        };
+
+        // Some bundled title windows blit a sprite sheet by command symbol.
+        // Use the game's own command rectangles and selection instead, but
+        // only for an exact, translated caption from the static inventory.
+        if (typeof Window_TitleCommand === "undefined") return;
+        const title = Window_TitleCommand.prototype;
+        const draw = title.drawItem;
+        if (typeof title.drawCom !== "function" || typeof draw !== "function") return;
+        title.drawItem = function (index) {
+            const command = this._list[index];
+            if (!this._comBitmap || !command || !BUNDLE_COMMANDS.some(rule =>
+                rule[0] === "Window_TitleCommand" && rule[1] === command.symbol &&
+                rule[2] !== command.name && state.dict[rule[2]] === command.name)) {
+                return draw.apply(this, arguments);
+            }
+            const rect = this.itemRectForText(index);
+            const color = this.contents.textColor;
+            const opacity = this.contents.paintOpacity;
+            try {
+                this.changeTextColor(index === this.index() ? this.systemColor() : this.normalColor());
+                this.changePaintOpacity(this.isCommandEnabled(index));
+                this.drawText(command.name, rect.x, rect.y, rect.width, "center");
+            } finally {
+                this.contents.textColor = color;
+                this.contents.paintOpacity = opacity;
+            }
+        };
+    }
+
     loadDictionary();
+    installBundleCommands();
     translatePopups();
     installDataHook();
 

@@ -80,7 +80,11 @@ export function detectProject(startDir) {
   let generic = null;
   for (const adapter of ADAPTERS) {
     const result = adapter.detect(startDir);
-    if (result.ok) return { ok: true, project: result.project, adapter };
+    if (result.ok) {
+      const profile = adapter.profileFor?.(result.project);
+      return { ok: true, project: result.project,
+        adapter: profile && profile !== adapter.profile ? { ...adapter, profile } : adapter };
+    }
     if (result.code === "E_MULTI_ROOT") return result;
     if (!isGenericNotProject(result)) return result;
     if (!generic) generic = result;

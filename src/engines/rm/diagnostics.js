@@ -113,7 +113,7 @@ export function rmDiagnostics(project, options = {}) {
   const checks = [];
   let install;
 
-  if ((project.engine === "mv" || project.engine === "mz") && entry && installed.installed) {
+  if (!project.bundled && (project.engine === "mv" || project.engine === "mz") && entry && installed.installed) {
     const plugins = readPluginsFile(project.pluginsFile);
     const popup = popupIndex(plugins,project.engine);
     if (popup >= 0 && (plugins.findIndex(p => p?.name === PLUGIN_NAME) > popup ||
@@ -127,6 +127,8 @@ export function rmDiagnostics(project, options = {}) {
     install = { level: "info", message: "skipped: js/plugins.js is damaged" };
   } else if (!installed.installed && !entry) {
     install = { level: "info", message: "not installed - run: yakusha install <game>" };
+  } else if (project.bundled && entry && !entry.status) {
+    install = { level: "fail", message: "index.html script order changed - run install again" };
   } else if (installed.installed && entry && embedOutdated) {
     install = {
       level: "warn",
@@ -156,6 +158,11 @@ export function rmDiagnostics(project, options = {}) {
     }
   }
 
+  if (project.bundled) {
+    for (const check of [install, ...checks]) {
+      check.message = check.message.replace(/(?:js\/)?plugins\.js|\$plugins/g, "index.html");
+    }
+  }
   const dictPath = String((entry && entry.parameters && entry.parameters.dictionaryPath) || DEFAULT_DICT_PATH);
   let runtime;
   if (embed.embedded) {

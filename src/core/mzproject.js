@@ -13,8 +13,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import { readDataFile } from "./datafile.js";
+import { bundledMvVersion, databaseFiles } from "./mv-bundle.js";
 
-/** @typedef {{ root: string, engine: "mz"|"mv"|"unknown", pluginDir: string, dataDir: string, pluginsFile: string, indexPath: string, gameTitle: string|null, version: string|null }} Project */
+/** @typedef {{ root: string, engine: "mz"|"mv"|"unknown", pluginDir: string, dataDir: string, pluginsFile: string|null, indexPath: string, gameTitle: string|null, version: string|null, bundled?: boolean, styles?: string[], locale?: string }} Project */
 
 const MZ_CORE = path.join("js", "rmmz_core.js");
 const MV_CORE = path.join("js", "rpg_core.js");
@@ -27,7 +28,7 @@ export function looksLikeProject(dir) {
   try {
     return (
       fs.existsSync(path.join(dir, MZ_CORE)) ||
-      fs.existsSync(path.join(dir, MV_CORE))
+      fs.existsSync(path.join(dir, MV_CORE)) || Boolean(bundledMvVersion(dir))
     );
   } catch {
     return false;
@@ -215,7 +216,9 @@ export function openProject(start) {
   if (!fs.existsSync(dataDir)) {
     throw new Error("missing data/ directory in " + root);
   }
-  if (!fs.existsSync(pluginsFile)) {
+  const styles = [];
+  const bundled = bundledMvVersion(root, styles);
+  if (!bundled && !fs.existsSync(pluginsFile)) {
     throw new Error("missing js/plugins.js in " + root);
   }
 
@@ -234,10 +237,11 @@ export function openProject(start) {
     engine,
     pluginDir,
     dataDir,
-    pluginsFile,
+    pluginsFile: bundled ? null : pluginsFile,
+    ...(bundled ? {bundled:true, styles, locale:system?.locale} : {}),
     indexPath,
     gameTitle: system && typeof system.gameTitle === "string" ? system.gameTitle : null,
-    version,
+    version: bundled || version,
   };
 }
 
@@ -249,11 +253,7 @@ export function openProject(start) {
  * @returns {Array<{ name: string, file: string }>}
  */
 export function listDataFiles(project) {
-  const out = [];
-  for (const entry of fs.readdirSync(project.dataDir, { withFileTypes: true })) {
-    if (!entry.isFile() || !entry.name.toLowerCase().endsWith(".json")) continue;
-    out.push({ name: entry.name, file: path.join(project.dataDir, entry.name) });
-  }
+  const out = databaseFiles(project.dataDir,project.bundled);
   out.sort((a, b) => a.name.localeCompare(b.name));
   return out;
 }

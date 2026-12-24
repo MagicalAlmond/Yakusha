@@ -681,6 +681,39 @@ async function checkMemory(cdp, root, shots, timeout) {
   return {reused:1,excluded:1,protected:1,archived:1,monitor:true,undo:true};
 }
 
+async function checkBundledMv(cdp, games, timeout) {
+  const game = path.join(games, "BundledMV");
+  const root = path.join(game, "www");
+  const page = '<html><script src="js/game.js"></script></html>';
+  fs.mkdirSync(path.join(root,"js"),{recursive:true});
+  fs.mkdirSync(path.join(root,"data"));
+  fs.writeFileSync(path.join(root,"index.html"),page);
+  fs.writeFileSync(path.join(root,"js/game.js"),'Utils.RPGMAKER_NAME="MV";Utils.RPGMAKER_VERSION="1.6.1";' +
+    'DataManager.loadDataFile=function(){};DataManager.onLoad=function(){};' +
+    'Window_TitleCommand.prototype.makeCommandList=function(){this.addCommand("Start","newGame")}');
+  fs.writeFileSync(path.join(root,"data/System.json"),'{"locale":"en_US","gameTitle":"Example"}');
+  fs.writeFileSync(path.join(root,"data/Actors.fishwife"),"NoOwrgNgNgNA3gIgJYBMBEAuAjAGgEQB2AhgLYCmARAFwBEAygMYD2ArgC4BEAvgLpA");
+  await cdp.evaluate('showPage("overview");void run("scan",['+JSON.stringify(game)+'])');
+  await waitFor(cdp,'ui.engine==="mv" && ui.extracted && !playerView.busy() && sourceLang()==="en"',timeout,"bundled MV language");
+  const file = path.join(root,"yakusha/dictionary.json");
+  const data = JSON.parse(fs.readFileSync(file,"utf8"));
+  if (!data.entries.Scout || !data.entries.Start) throw new Error("bundled MV caption or actor missing");
+  data.entries.Scout.text = "侦察员";
+  data.entries.Start.text = "开始";
+  fs.writeFileSync(file,JSON.stringify(data));
+  for (const command of ["install","uninstall"]) {
+    await cdp.evaluate('void run("'+command+'")');
+    await waitFor(cdp,'$("player-confirm").open && $("confirm-info").textContent.includes("index.html")',timeout,"bundled MV "+command);
+    await clickJs(cdp,"#confirm-yes");
+    await waitFor(cdp,'!playerView.busy() && ui.installed === '+(command==="install"),timeout,"bundled MV "+command+" finished");
+    const actual = fs.readFileSync(path.join(root,"index.html"),"utf8");
+    if (command === "install" ? !actual.includes("YAKUSHA_Translator.js") : actual !== page) {
+      throw new Error("bundled MV entry mismatch at "+command);
+    }
+  }
+  return {language:"en", compressed:true, installed:true, restored:true};
+}
+
 async function checkRenpySource(cdp, games, shots, timeout) {
   const root = path.join(games, "JapanesePack");
   fs.cpSync(path.join(ROOT,"test/fixtures/renpy-extract/rpy"),root,{recursive:true});
@@ -1696,6 +1729,7 @@ async function main() {
     }
     if (options.qualityOnly) {
       summary.renpySource = await checkRenpySource(cdp, games, shots, options.timeout);
+      summary.bundledMv = await checkBundledMv(cdp, games, options.timeout);
       summary.memory = await checkMemory(cdp, prepared[0].dir, shots, options.timeout);
       summary.quality = await checkLargeDictionary(cdp, prepared[0].dir, shots, options.timeout);
       summary.ok = true;

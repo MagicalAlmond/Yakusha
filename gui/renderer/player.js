@@ -762,7 +762,7 @@ window.playerView = (() => {
         packChoiceRoot = result.japanesePack ? currentDir : null;
         outdated = false;
         $("find-game").value = "";
-        $("play-lang").value = $("source-lang").value = record().lang || sourceLang();
+        $("play-lang").value = $("source-lang").value = record().lang || result.sourceLanguage || sourceLang();
         const locale = $("launch-locale"); if (locale) locale.value = record().locale === "japanese" ? "japanese" : "native";
         $("expert").open = false;
         patch({ icon: ui.icon || "" });

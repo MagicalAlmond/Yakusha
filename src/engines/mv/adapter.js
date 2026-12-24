@@ -16,6 +16,7 @@ import {
   uninstallRuntime as uninstallRuntimeCore,
 } from "../rm/base.js";
 import { rmProfile } from "../profile.js";
+import { tokenize } from "../../core/textkey.js";
 import { rmDiagnostics } from "../rm/diagnostics.js";
 import { launchProject } from "../launch.js";
 
@@ -73,6 +74,20 @@ export const adapter = {
    * The frozen contract on `rules` is untouched; this field is additive.
    */
   profile: rmProfile,
+
+  profileFor(project) {
+    if (!project.styles?.length) return rmProfile;
+    const split = text => tokenize(text, project.styles);
+    const parts = (text, kind) => typeof text === "string"
+      ? split(text).filter(t => t.t === kind).map(t => t.v) : [];
+    const plainText = text => parts(text, "text").join("");
+    const grammar = {
+      tokenize: split, plainText,
+      controlCodes: text => parts(text, "code"),
+      visibleText: text => plainText(text).replace(/<[^>]*>/g, ""),
+    };
+    return { ...rmProfile, grammar };
+  },
 };
 
 export default adapter;

@@ -10,6 +10,7 @@
  */
 
 import path from "node:path";
+import { bundledMvVersion } from "../src/core/mv-bundle.js";
 import { installedEntry, isInstalled } from "../src/core/install.js";
 import { translationStatus } from "../src/engines/renpy/runtime.js";
 import { openKrkrProject } from "../src/engines/krkr/project.js";
@@ -62,6 +63,9 @@ export function projectState(root, engine) {
       result.needsRepair = result.native.installed && !result.installed;
     } else if (engine === "mz" || engine === "mv") {
       const project = { pluginDir: path.join(root, "js", "plugins"), pluginsFile: path.join(root, "js", "plugins.js") };
+      if (engine === "mv" && bundledMvVersion(root)) {
+        Object.assign(project, {root, bundled:true, indexPath:path.join(root, "index.html"), pluginsFile:null});
+      }
       const status = isInstalled(project);
       const registration = installedEntry(project);
       result.installed = status.installed && registration?.status === true;

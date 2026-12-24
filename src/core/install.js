@@ -29,6 +29,8 @@ import {
 import { VERSION } from "../version.js";
 import { copyFileAtomic, writeFileAtomic } from "./atomic.js";
 import { assertInsideRoot } from "./paths.js";
+import { collectBundleCommands } from "./mv-bundle.js";
+import { htmlEntry, htmlBackup, installHtml, uninstallHtml } from "./mv-html.js";
 import { popupIndex, questHeaders } from "./popups.js";
 
 export const PLUGIN_NAME = "YAKUSHA_Translator";
@@ -92,7 +94,8 @@ export function isInstalled(project) {
   if (!fs.existsSync(pluginPath)) return { installed: false, registered: false, pluginPath };
   let registered = false;
   try {
-    registered = readPluginsFile(project.pluginsFile).some((entry) => entry && entry.name === PLUGIN_NAME);
+    registered = project.bundled ? htmlEntry(project)?.status === true :
+      readPluginsFile(project.pluginsFile).some((entry) => entry && entry.name === PLUGIN_NAME);
   } catch {
     registered = false;
   }
@@ -130,6 +133,16 @@ function samePlugins(a, b) {
  * @returns {InstallResult}
  */
 export function installPlugin(project, options = {}) {
+  if (project.bundled) {
+    const commands = [];
+    collectBundleCommands(project.root, (text, context, locator) => {
+      commands.push([context.split(":")[1], locator.split("/").pop(), text]);
+    });
+    const template = replaceBlock(renderPlugin(options), "BUNDLE", JSON.stringify({styles: project.styles || []}));
+    const script = replaceBlock(template, "BUNDLE_COMMANDS", JSON.stringify(commands));
+    return installHtml(project, path.join(project.pluginDir, PLUGIN_FILE),
+      project.indexPath + BACKUP_SUFFIX, script, options.dryRun === true);
+  }
   const backupPath = project.pluginsFile + BACKUP_SUFFIX;
   const pluginPath = path.join(project.pluginDir, PLUGIN_FILE);
   // Check every path before touching the disk: a project object with a
@@ -218,6 +231,8 @@ export function installPlugin(project, options = {}) {
  */
 export function uninstallPlugin(project, options = {}) {
   const dryRun = options.dryRun === true;
+  if (project.bundled) return uninstallHtml(project, path.join(project.pluginDir, PLUGIN_FILE),
+    project.indexPath + BACKUP_SUFFIX, dryRun);
   const backupPath = project.pluginsFile + BACKUP_SUFFIX;
   const pluginPath = path.join(project.pluginDir, PLUGIN_FILE);
   assertInsideRoot(project, project.pluginsFile);
@@ -268,6 +283,7 @@ export function uninstallPlugin(project, options = {}) {
  */
 export function installedEntry(project) {
   try {
+    if (project.bundled) return htmlEntry(project);
     const plugins = readPluginsFile(project.pluginsFile);
     return plugins.find((plugin) => plugin && plugin.name === PLUGIN_NAME) || null;
   } catch {
@@ -284,6 +300,7 @@ export function installedEntry(project) {
  * @returns {{ path: string, exists: boolean, stale: boolean }}
  */
 export function backupStatus(project) {
+  if (project.bundled) return htmlBackup(project, project.indexPath + BACKUP_SUFFIX);
   const backupPath = project.pluginsFile + BACKUP_SUFFIX;
   if (!fs.existsSync(backupPath)) return { path: backupPath, exists: false, stale: false, readable: true };
   // A backup that already holds our entry is not a pre-install snapshot; it

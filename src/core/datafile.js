@@ -15,11 +15,12 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { bundledMvVersion, databaseFiles, unpackDatabase } from "./mv-bundle.js";
 
 /**
  * @typedef {object} DecodedData
  * @property {any} data parsed document, or null when decoding failed
- * @property {string} encoding "json" | "xor" | "empty"
+ * @property {string} encoding "json" | "xor" | "empty" | "lz-string"
  * @property {number} [key] single byte XOR key, when encoding is "xor"
  * @property {string} [error] reason the file could not be decoded
  */
@@ -38,6 +39,10 @@ export function readDataFile(file) {
     buffer = fs.readFileSync(file);
   } catch (error) {
     return { data: null, encoding: "json", error: "unreadable: " + error.message };
+  }
+  if (typeof file === "string" && file.endsWith(".fishwife")) {
+    try { return {data:unpackDatabase(buffer.toString("utf8")),encoding:"lz-string"}; }
+    catch { return {data:null,encoding:"lz-string",error:"invalid compressed MV database"}; }
   }
   return decodeBuffer(buffer);
 }
@@ -136,19 +141,15 @@ function attemptXor(buffer) {
  */
 export function readDataDir(dataDir) {
   const out = [];
-  let names;
+  let files;
   try {
-    names = fs
-      .readdirSync(dataDir, { withFileTypes: true })
-      .filter((entry) => entry.isFile() && entry.name.toLowerCase().endsWith(".json"))
-      .map((entry) => entry.name)
-      .sort();
+    files = databaseFiles(dataDir, bundledMvVersion(path.dirname(dataDir)));
   } catch {
     return out;
   }
-  for (const name of names) {
-    const decoded = readDataFile(path.join(dataDir, name));
-    out.push({ name, data: decoded.data, encoding: decoded.encoding, error: decoded.error });
+  for (const {name,file} of files) {
+    const decoded = readDataFile(file);
+    out.push({ name:decoded.error ? path.basename(file) : name, data: decoded.data, encoding: decoded.encoding, error: decoded.error });
   }
   return out;
 }

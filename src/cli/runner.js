@@ -1296,7 +1296,8 @@ async function commandInstall(dir, flags, sink) {
   const result = await pluginStep(() => adapter.installRuntime(project, { embed, native, dryRun: flags["dry-run"] === true }));
   if (result.staleBackup) {
     sink.warn(
-      "warning: plugins.js changed after the backup was taken; uninstall will keep those edits and only remove the yakusha entry\n"
+      "warning: " + (project.bundled ? "index.html" : "plugins.js") +
+      " changed after the backup was taken; uninstall will keep those edits and only remove the yakusha entry\n"
     );
   }
   if (result.native) {
@@ -1362,9 +1363,9 @@ async function commandUninstall(dir, flags, sink) {
   } else {
     sink.out(result.removed ? "plugin removed" : "plugin was not installed");
     if (result.restored) {
-      sink.out("plugins.js restored from backup");
+      sink.out((project.bundled ? "index.html" : "plugins.js") + " restored from backup");
     } else if (result.keptBackup) {
-      sink.out("plugins.js changed after install: removed only the yakusha entry");
+      sink.out((project.bundled ? "index.html" : "plugins.js") + " changed after install: removed only the yakusha entry");
       sink.out("backup kept : " + result.keptBackup);
     }
   }

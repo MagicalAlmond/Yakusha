@@ -868,7 +868,7 @@ function showProjectRoot(root, title) {
 }
 
 /** Show what the next Install will actually write, in the exact terms of docs/gui.md §6. */
-function showDelivery(caps) {
+function showDelivery(caps, bundled = false) {
   const card = $("delivery");
   if (!card) return;
   const tiers = typeof YAKUSHA_DELIVERY_TIERS !== "undefined" ? YAKUSHA_DELIVERY_TIERS : null;
@@ -878,8 +878,9 @@ function showDelivery(caps) {
   card.hidden = false;
   ui.delivery = tier.key;
   const title = tier.titleKey ? t(tier.titleKey) : tier.title;
-  const summary = tier.summaryKey ? t(tier.summaryKey) : tier.summary;
-  const cautionText = tier.cautionKey ? t(tier.cautionKey) : tier.caution || "";
+  const entry = text => bundled ? text.replace("js/plugins.js", "index.html") : text;
+  const summary = entry(tier.summaryKey ? t(tier.summaryKey) : tier.summary);
+  const cautionText = entry(tier.cautionKey ? t(tier.cautionKey) : tier.caution || "");
   setText("delivery-tier", tier.key);
   setText("delivery-title", title);
   setText("delivery-copy", summary);
@@ -1583,7 +1584,7 @@ async function executeCommand(command, args, flags) {
     showProjectRoot(e.root, e.gameTitle || t("project.untitled"));
     rememberProject(e);
     const caps = e.capabilities || null;
-    showDelivery(caps);
+    showDelivery(caps, e.bundled);
     pageOffsets.clear();
     $("workspace")?.scrollTo?.({top:0,behavior:"instant"});
     ui.launchers = []; ui.icon = ""; ui.readable = false; ui.repair = false;

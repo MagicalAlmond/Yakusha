@@ -10,6 +10,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { bundledMvVersion } from "../../core/mv-bundle.js";
 
 import {
   MAX_SEARCH_DEPTH,
@@ -72,7 +73,9 @@ export function detectFor(engineId, startDir) {
   if (!root) return detectFail("E_NOT_PROJECT", notProjectMessage(startDir));
 
   const coreFile = path.join(root, "js", engineId === "mz" ? "rmmz_core.js" : "rpg_core.js");
-  if (!fs.existsSync(coreFile)) return detectFail("E_NOT_PROJECT", notProjectMessage(startDir));
+  if (!fs.existsSync(coreFile) && !(engineId === "mv" && bundledMvVersion(root))) {
+    return detectFail("E_NOT_PROJECT", notProjectMessage(startDir));
+  }
 
   let project;
   try {
@@ -105,6 +108,7 @@ export function scanProject(project) {
     root: project.root,
     engine: project.engine,
     engineVersion: project.version,
+    ...(project.bundled ? {bundled:true, sourceLanguage:/^en(?:[_-]|$)/i.test(project.locale) ? "en" : undefined} : {}),
     gameTitle: project.gameTitle,
     dataFiles: listDataFiles(project).length,
     uniqueStrings: result.entries.size,

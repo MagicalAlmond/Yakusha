@@ -15,6 +15,7 @@ import { readPluginsFile } from "./pluginsfile.js";
 import { collectPopups } from "./popups.js";
 import { DB_FIELDS, SYSTEM_FIELDS, COMMAND_PATHS, collectAtPaths, pickParamsWithSlots, walkCommands } from "./fields.js";
 import { readDataDir } from "./datafile.js";
+import { collectBundleCommands } from "./mv-bundle.js";
 
 /** Files that hold nothing but records with event command lists. */
 const COMMAND_ONLY_FILES = new Set(["CommonEvents.json", "Troops.json"]);
@@ -190,6 +191,10 @@ export function extractProject(projectRoot, plan) {
     }
     collectPopups(plugins.filter(p => p?.name !== "YAKUSHA_Translator"), add, mz ? "mz" : "mv", projectRoot);
     if (result.totalStrings > before) result.perFile["plugins.js"] = result.totalStrings - before;
+  } else if (enginePlan === rmFilePlan) {
+    const before = result.totalStrings;
+    collectBundleCommands(projectRoot,add);
+    if (result.totalStrings > before) result.perFile["js/game.js"] = result.totalStrings - before;
   }
   return result;
 }
