@@ -85,12 +85,13 @@ export function buildGlossaryIndex(glossary) {
  * @param {GlossaryIndex} index
  * @param {Record<string, string>} glossary
  * @param {{ key: string }[]} items
+ * @param {string} [language] Apply word boundaries for English.
  * @returns {Record<string, string>}
  */
-export function matchGlossary(index, glossary, items) {
+export function matchGlossary(index, glossary, items, language) {
   const source = glossary || {};
   const out = Object.create(null);
-  const matched = mentionedKeys(index, items.map((item) => item.key).join("\u0000"));
+  const matched = mentionedKeys(index, items.map((item) => item.key).join("\u0000"), language);
   for (const key of index.keys) {
     if (matched.has(key)) out[key] = source[key];
   }
@@ -98,8 +99,18 @@ export function matchGlossary(index, glossary, items) {
 }
 
 /** Linear scan for a single line without walking every term in the game. */
-export function mentionedKeys(index, haystack) {
+export function mentionedKeys(index, haystack, language) {
   const matched = new Set();
+  // English names can be prefixes of unrelated words. Test each occurrence,
+  // so "Annex / Ann" still counts the second hit. Keep CJK substring matching.
+  function add(term, end) {
+    if (language === "en") {
+      const start = end + 1 - term.length;
+      if (/^[a-z]/i.test(term) && /[a-z]/i.test(haystack.charAt(start-1))) return;
+      if (/[a-z]$/i.test(term) && /[a-z]/i.test(haystack.charAt(end+1))) return;
+    }
+    matched.add(term);
+  }
   if (index.hasEmpty) matched.add("");
   let node = 0;
   for (let position = 0; position < haystack.length; position += 1) {
@@ -107,10 +118,10 @@ export function mentionedKeys(index, haystack) {
     while (node !== 0 && !index.nodes[node].next.has(character)) node = index.nodes[node].fail;
     const next = index.nodes[node].next.get(character);
     if (next !== undefined) node = next;
-    if (index.nodes[node].out !== null) matched.add(index.nodes[node].out);
+    if (index.nodes[node].out !== null) add(index.nodes[node].out, position);
     let link = index.nodes[node].outLink;
     while (link !== 0) {
-      if (index.nodes[link].out !== null) matched.add(index.nodes[link].out);
+      if (index.nodes[link].out !== null) add(index.nodes[link].out, position);
       link = index.nodes[link].outLink;
     }
   }

@@ -49,6 +49,9 @@
     //<<<BUNDLE>>>
     const BUNDLE = null;
     //<<<END-BUNDLE>>>
+    const nameplate = BUNDLE && new RegExp(BUNDLE.plate, "i");
+    const dynamicPlate = BUNDLE && new RegExp(BUNDLE.dynamic, "i");
+    const numericArgs = BUNDLE && new RegExp(BUNDLE.args);
     //<<<BUNDLE_COMMANDS>>>
     const BUNDLE_COMMANDS = [];
     //<<<END-BUNDLE_COMMANDS>>>
@@ -123,6 +126,8 @@
                 let j = i + 1;
                 while (j < text.length && /[A-Za-z]/.test(text[j])) j += 1;
                 if (text[j] === "[") {
+                    const args = numericArgs && numericArgs.exec(text.slice(j));
+                    if (args) token = text.slice(i, j + args[0].length);
                     let k = j + 1;
                     while (k < text.length && /[0-9]/.test(text[k])) k += 1;
                     if (text[k] === "]" && k > j + 1) token = text.slice(i, k + 1);
@@ -153,6 +158,12 @@
     }
 
     function sameCodes(a, b) {
+        if (nameplate) {
+            if (dynamicPlate.test(a) || dynamicPlate.test(b)) return a === b;
+            const src = nameplate.exec(a), dst = nameplate.exec(b);
+            if ((src || dst) && (!src || !dst || !dst[2].trim() ||
+                src[1] !== dst[1] || src[3] !== dst[3])) return false;
+        }
         const x = controlCodes(a);
         const y = controlCodes(b);
         if (x.length !== y.length) return false;

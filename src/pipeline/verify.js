@@ -233,7 +233,7 @@ export function verifyDictionary(dictionary, options = {}) {
 
   function auditTarget(key,entry,target) {
     if (termIndex) {
-      const hits = [...mentionedKeys(termIndex, key)];
+      const hits = [...mentionedKeys(termIndex, key, options.sourceLanguage)];
       for (const name of hits) {
         const expected = options.glossary[name];
         if (!name || !expected || target.includes(expected)) continue;
@@ -252,7 +252,9 @@ export function verifyDictionary(dictionary, options = {}) {
 
     const a = codesOf(key);
     const b = codesOf(target);
-    if (a.length !== b.length || a.some((code, i) => code !== b[i])) {
+    if (grammar?.samePlate && !grammar.samePlate(key, target)) {
+      report("codes", "error", key, target, "name box, font or portrait parameters changed");
+    } else if (a.length !== b.length || a.some((code, i) => code !== b[i])) {
       report(
         "codes",
         "error",
@@ -289,7 +291,10 @@ export function verifyDictionary(dictionary, options = {}) {
     // "……♡♡♡" is the correct translation, and labels that must stay verbatim
     // ("MAP001", "ＨＰ") are flagged too.
     const seenSource = visibleOf(key);
-    if (hanRe.test(seenSource) && !hanRe.test(seen) && !residualRe.test(seen)) {
+    if (grammar?.samePlate && options.profile.sourceLanguage === "en" &&
+        /[a-z]{3}/i.test(seenSource) && !/\p{L}/u.test(seen)) {
+      report("no-text", "error", key, target, "visible words lost in translation");
+    } else if (hanRe.test(seenSource) && !hanRe.test(seen) && !residualRe.test(seen)) {
       report("no-text", "warn", key, target, "no Han characters in the translation");
     }
 

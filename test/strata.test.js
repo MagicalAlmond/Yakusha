@@ -50,6 +50,30 @@ test("Strata blocks nonlocal URLs and never inherits cloud credentials",async ()
   }
 });
 
+test("Strata splits a failed local gateway batch once and keeps failures visible", async () => {
+  for (const mode of ["recover", "offline", "filter", "remote"]) {
+    const sizes = [];
+    const instance = provider({
+      ...(mode === "remote" ? {apiFormat:"chat-completions",apiKey:"test"} : {}),
+      fetchImpl:async (_url, req) => {
+        const items = JSON.parse(JSON.parse(req.body).messages[1].content).items;
+        sizes.push(items.length);
+        if (mode === "recover" && items.length <= 2) {
+          return completion(JSON.stringify({translations:items.map(({i})=>({i,t:"你好"}))}));
+        }
+        return Response.json({error:{code:mode === "filter" ? "content_filter" : "gateway"}},{status:502});
+      },
+    });
+    const entries = Object.fromEntries(["Hello","Morning","Welcome"].map(key=>[key,{text:"",contexts:[]}]));
+    const result = await translateDictionary({entries},{sourceLanguage:"en",provider:instance});
+    assert.deepEqual(sizes,["recover","offline"].includes(mode) ? [3,2,1] : [3]);
+    assert.equal(result.translated,mode === "recover" ? 3 : 0);
+    assert.equal(result.failed,["offline","remote"].includes(mode) ? 3 : 0);
+    assert.equal(result.recovered,mode === "recover" ? 3 : 0);
+    if (mode === "filter") assert.ok(Object.values(entries).every(e=>e.error==="E_CONTENT_FILTER"));
+  }
+});
+
 test("Strata uses one slot and JSON batches with normal prompt, terms and usage",async ()=>{
   const events = [], requests = [];
   let active=0, peak=0;

@@ -1,3 +1,5 @@
+import { plateAction } from "../core/mv-nameplate.js";
+
 /**
  * Speaker names carried inside a dialogue line.
  *
@@ -46,6 +48,9 @@ export function speakerTags(text) {
   /** @type {string[]} */
   const names = [];
   if (typeof text !== "string" || !text.includes("<")) return names;
+  // Only an explicit MV name box supplies evidence for a Latin name.
+  const plate = plateAction(text);
+  if (plate) return [plate.source];
   for (const match of text.matchAll(/<([^<>]*)>/g)) {
     const inner = match[1].trim();
     if (inner.length === 0 || inner.length > 40) continue;
@@ -68,6 +73,11 @@ export function speakerTags(text) {
  */
 export function rewriteSpeakerTags(text, replace) {
   if (typeof text !== "string" || !text.includes("<")) return text;
+  const plate = plateAction(text);
+  if (plate) {
+    const next = replace(plate.source, 0);
+    return typeof next === "string" && next.trim() ? plate.restore(next) || text : text;
+  }
   let index = -1;
   return text.replace(/<([^<>]*)>/g, (whole, inner) => {
     const name = inner.trim();
@@ -142,15 +152,15 @@ export function houseOf(index, source) {
   let bestTranslated = false;
   let translated = false;
   for (const [rendering, count] of bucket) {
-    const isKana = KANA.test(rendering);
-    if (!isKana) translated = true;
-    const isTranslation = !isKana && rendering !== source;
+    const leftover = KANA.test(rendering) || (rendering === source && /[a-z]{4}/i.test(source));
+    if (!leftover) translated = true;
+    const isTranslation = !leftover && rendering !== source;
     // A real translation outranks a copied source name; within the same tier the
     // bigger count wins, and an exact tie goes to the non-kana form.
     const better =
       (isTranslation && !bestTranslated) ||
       (isTranslation === bestTranslated &&
-        (count > best || (count === best && KANA.test(house) && !isKana)));
+        (count > best || (count === best && KANA.test(house) && !leftover)));
     if (better) {
       best = count;
       bestTranslated = isTranslation;

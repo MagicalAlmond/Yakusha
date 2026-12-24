@@ -14,6 +14,8 @@
  * @module core/textkey
  */
 
+import { numericArgs } from "./mv-nameplate.js";
+
 /** Single-character escape codes accepted by obtainEscapeCode(). */
 const SINGLE_CODES = new Set(["$", ".", "|", "^", "!", ">", "<", "{", "}", "\\"]);
 
@@ -51,6 +53,8 @@ export function tokenize(text, styles = null) {
       let j = i + 1;
       while (j < text.length && /[A-Za-z]/.test(text[j])) j += 1;
       if (text[j] === "[") {
+        const args = Array.isArray(styles) && numericArgs.exec(text.slice(j));
+        if (args) token = text.slice(i, j + args[0].length);
         let k = j + 1;
         while (k < text.length && /[0-9]/.test(text[k])) k += 1;
         if (text[k] === "]" && k > j + 1) {

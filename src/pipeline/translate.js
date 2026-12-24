@@ -24,6 +24,7 @@ import { buildGlossaryIndex, matchGlossary } from "./glossary.js";
 import { wrapText } from "./wrap.js";
 import { isPopup, validPopup } from "../core/popups.js";
 import { popupAction } from "./popup-action.js";
+import { dynamicPlate, nameplate } from "../core/mv-nameplate.js";
 import { sakuraHasText, sakuraPlan } from "./sakura.js";
 
 const japaneseMenus = new Map(Object.entries({
@@ -45,7 +46,7 @@ function japaneseMenuDefault(dict, item, options) {
 // Popup layouts have their own line break syntax and dynamic field widths.
 // Never insert a hard wrap inside a placeholder, even on a later re-wrap.
 function fitTranslation(entry, text, options) {
-  return isPopup(entry) ? text : wrapText(text, options.maxColumns, wrapOptions(options));
+  return isPopup(entry) || nameplate(text) ? text : wrapText(text, options.maxColumns, wrapOptions(options));
 }
 
 /**
@@ -258,12 +259,12 @@ export function systemPrompt(options = {}) {
  * @param {Record<string,string>} glossary
  * @param {PendingItem[]} items
  * @param {import("./glossary.js").GlossaryIndex} [index] prebuilt for this glossary
+ * @param {string} [language] Source language for word boundaries
  * @returns {Record<string,string>}
  */
-export function selectGlossary(glossary, items, index) {
+export function selectGlossary(glossary, items, index, language) {
   const source = glossary || {};
-  if (index) return matchGlossary(index, source, items);
-  return matchGlossary(buildGlossaryIndex(source), source, items);
+  return matchGlossary(index || buildGlossaryIndex(source), source, items, language);
 }
 
 /**
@@ -440,8 +441,16 @@ export function validateTranslation(source, target, options = {}, entry) {
   if (target === source && untranslated(source)) {
     return { ok: false, reason: "identical to source (untranslated echo)" };
   }
+  const grammar = options.profile?.grammar;
+  if (grammar?.samePlate && options.profile.sourceLanguage === "en" &&
+      /[a-z]{3}/i.test(grammar.visibleText(source)) && !/\p{L}/u.test(grammar.visibleText(target))) {
+    return { ok:false, reason:"visible words lost in translation" };
+  }
 
   if (strictCodes) {
+    if (options.profile?.grammar?.samePlate && !options.profile.grammar.samePlate(source, target)) {
+      return { ok:false, reason:"escape codes differ: name box, font or portrait parameters changed" };
+    }
     const a = codesOf(source);
     const b = codesOf(target);
     if (a.length !== b.length || a.some((code, i) => code !== b[i])) {
@@ -473,6 +482,27 @@ export function validateTranslation(source, target, options = {}, entry) {
   return { ok: true };
 }
 
+// On a local retry replace formatting with numbered, immutable slots. Keep
+// literal backslashes and existing placeholders out of this transformation.
+function protectedMvLine(key, grammar) {
+  if (/%\d+/.test(key) || nameplate(key)) return null;
+  const parts = grammar.tokenize(key);
+  if (parts.map(p => p.v).join("") !== key) return null;
+  const values = [];
+  const slot = text => "%" + values.push(text);
+  const source = parts.map(p => p.t === "code" ? slot(p.v) :
+    p.v.replace(/<br\s*\/?>|\r?\n/gi, slot)).join("");
+  // A digit immediately following a token would make %1 look like %1140.
+  const slots = source.match(/%\d+/g) || [];
+  if (!values.length || slots.length !== values.length || slots.some((token,i)=>token !== "%" + (i+1))) return null;
+  return {source, restore(text) {
+    let index = 0;
+    const received = text.match(/%\d+/g) || [];
+    if (received.length !== slots.length || received.some((token,i)=>token !== slots[i])) return "";
+    return text.replace(/%\d+/g, () => values[index++]);
+  }};
+}
+
 /**
  * Run one batch through the provider and keep only validated results.
  *
@@ -501,8 +531,11 @@ async function runBatch(batch, options, glossaryIndex, billing, queued) {
   while (queue.length && !billing.exhausted && !options.signal?.aborted) {
     const { pending, attempt, recovery, parent, queued:ready, section } = queue.shift();
     if (recovery && recoveryRequests >= 8) break;
-    const terms = selectGlossary(options.glossary, pending, glossaryIndex);
-    const actions = (provider.sakura || provider.strata) && (!options.sourceLanguage || options.sourceLanguage === "ja") &&
+    const terms = selectGlossary(options.glossary, pending, glossaryIndex, options.sourceLanguage);
+    const localRetry = attempt > 1 && provider.strata && options.sourceLanguage === "en" && options.profile?.grammar?.samePlate;
+    const actions = pending[0]?.plate ? pending.map(item => item.plate) :
+      localRetry ? pending.map(item => protectedMvLine(item.key, options.profile.grammar)) :
+      (provider.sakura || provider.strata) && (!options.sourceLanguage || options.sourceLanguage === "ja") &&
       (!options.targetLang || ["Simplified Chinese","zh","zh-CN"].includes(options.targetLang))
       ? pending.map(popupAction) : [];
     const inputs = actions.some(Boolean) ? pending.map((item,i) => actions[i] ? {...item,key:actions[i].source} : item) : pending;
@@ -520,6 +553,13 @@ async function runBatch(batch, options, glossaryIndex, billing, queued) {
       userPrompt: userPrompt(inputs),
       signal: options.signal,
     };
+    if (pending[0]?.plate) {
+      request.systemPrompt += "\nThese items are names or short labels in speaker boxes. Translate or transliterate each name into Chinese. Return only the name for each item.";
+    } else if (localRetry) {
+      const codes = inputs.map(item => item.key.match(/%\d+/g) || []);
+      request.systemPrompt += "\nTranslate even short labels, exclamations and sound effects into Chinese. Use Chinese transliterations for names. Required placeholders for each translation, indexed from 0: " +
+        JSON.stringify(codes) + ". An empty list means no codes. Never move a code to another item.";
+    }
     if (!plan && inputs.some((item,i) => !actions[i] && isPopup(item))) {
       request.systemPrompt += "\nFor plugin menus, quests and notifications, preserve line breaks and all template tokens in order, including \\I[_icon], _name, _num, _desc1, _desc2, \\G, \\n and colour codes. Translate only the surrounding words.";
     }
@@ -565,6 +605,15 @@ async function runBatch(batch, options, glossaryIndex, billing, queued) {
         continue;
       }
       if (options.signal?.aborted) break;
+      if (provider.strata && error?.localBatchFailure && !recovery &&
+          pending.length > 1 && recoveryRequests === 0) {
+        // A failed local batch gets a single split. Keep every affected
+        // entry pending until a smaller request passes normal validation.
+        const mid = Math.ceil(pending.length / 2);
+        next(pending.slice(0, mid), 1, true);
+        next(pending.slice(mid), 1, true);
+        continue;
+      }
       const message = error?.message || String(error);
       for (const { key } of pending) {
         rejections.delete(key);
@@ -614,6 +663,23 @@ async function runBatch(batch, options, glossaryIndex, billing, queued) {
   }
 
   return { accepted, failures, recoveryRequests, recovered, budgetHits, rejected: [...rejections.values()] };
+}
+
+// Resume with a previous rendering only when every translated pose agrees.
+// Keep ambiguous names for review and never feed broken boxes to the model.
+function translatedPlates(entries) {
+  const names = Object.create(null);
+  for (const [key, entry] of Object.entries(entries)) {
+    if (!entry.text || entry.error) continue;
+    const src = nameplate(key), dst = src && nameplate(entry.text);
+    if (!dst || src.prefix !== dst.prefix || src.suffix !== dst.suffix ||
+        src.name.length < 3 || !plainName(src.name)) continue;
+    const valid = plainName(dst.name) && /\p{Script=Han}/u.test(dst.name) && !/[a-z]{4}/i.test(dst.name);
+    if (!valid || Object.hasOwn(names, src.name) && names[src.name] !== dst.name) names[src.name] = null;
+    else names[src.name] = dst.name;
+  }
+  for (const key of Object.keys(names)) if (!names[key]) delete names[key];
+  return names;
 }
 
 /**
@@ -734,11 +800,16 @@ export async function translateDictionary(dict, options) {
 
   // Glossary hits need no model call at all.
   const remaining = [];
+  const plateFor = options.sourceLanguage === "en" && (!options.targetLang || ["Simplified Chinese","zh","zh-CN"].includes(options.targetLang))
+    ? options.profile?.grammar?.plateAction : null;
+  const knownNames = plateFor && options.prioritizeTerms ? translatedPlates(dict.entries) : {};
   let translated = 0;
   for (const item of items) {
     // Some RPG Maker messages use an ideographic space as a layout spacer.
     // Keep its exact bytes locally, even when retrying an old empty rejection.
-    if (item.key.length && (!item.key.trim() || provider.sakura && !sakuraHasText(item.key))) {
+    const box = plateFor && nameplate(item.key);
+    const immutable = plateFor && (dynamicPlate.test(item.key) || box && /^[?？]+$/.test(box.name));
+    if (item.key.length && (!item.key.trim() || provider.sakura && !sakuraHasText(item.key) || immutable)) {
       const entry = dict.entries[item.key];
       entry.text = item.key;
       delete entry.origin;
@@ -746,7 +817,10 @@ export async function translateDictionary(dict, options) {
       translated += 1;
       continue;
     }
-    const fixed = glossary[item.key] || japaneseMenuDefault(dict, item, options);
+    const plate = plateFor?.(item.key);
+    const fixedName = plate && (glossary[plate.source] || knownNames[plate.source]);
+    const fixed = glossary[item.key] || (typeof fixedName === "string" && plate.restore(fixedName)) ||
+      japaneseMenuDefault(dict, item, options);
     if (typeof fixed === "string" && fixed.length > 0) {
       if (validateTranslation(item.key, fixed, options, item).ok) {
         dict.entries[item.key].text = fitTranslation(item, fixed, options);
@@ -762,7 +836,17 @@ export async function translateDictionary(dict, options) {
   // Split only the already authorised selection. Never expand a limit or
   // retry names separately after a cancellation or a billing failure.
   const priority = [], body = [];
+  const plates = new Map();
   for (const item of remaining) {
+    // Group only authorised name boxes by exact spelling. Never make the
+    // model reproduce portrait IDs or translate the same name per pose.
+    const plate = plateFor?.(item.key);
+    if (plate) {
+      const group = plates.get(plate.source);
+      if (group) group.copies.push({...item, plate});
+      else plates.set(plate.source, {...item, plate, copies:[]});
+      continue;
+    }
     const first = options.prioritizeTerms && plainName(item.key) && categoryOf(dict.entries[item.key]);
     (first ? priority : body).push(item);
   }
@@ -792,6 +876,23 @@ export async function translateDictionary(dict, options) {
       const batch = batches[index];
       try {
         const result = await runBatch(batch, options, glossaryIndex, billing, queued);
+        if (batch[0].plate) {
+          for (const item of batch) {
+            const target = nameplate(result.accepted.get(item.key));
+            const failure = result.failures.find(row => row.key === item.key);
+            const refusal = result.rejected.find(row => row.key === item.key);
+            for (const copy of item.copies) {
+              if (failure) result.failures.push({...failure, key:copy.key});
+              else if (refusal) result.rejected.push({...refusal, key:copy.key});
+              else if (target) {
+                const value = copy.plate.restore(target.name);
+                const verdict = validateTranslation(copy.key, value, options, copy);
+                if (verdict.ok) result.accepted.set(copy.key, value);
+                else result.rejected.push({key:copy.key, reason:verdict.reason});
+              }
+            }
+          }
+        }
         failed += result.failures.length;
         budgetHits += result.budgetHits;
         for (const {key, network} of result.failures) {
@@ -821,23 +922,28 @@ export async function translateDictionary(dict, options) {
           if (entry && entry.error !== "E_CONTENT_FILTER") entry.error = rejection.reason;
         }
       } catch (error) {
-        failed += batch.length;
+        const affected = batch.flatMap(item => [item, ...(item.copies || [])]);
+        failed += affected.length;
         const message = error && error.message ? error.message : String(error);
-        for (const item of batch) {
+        for (const item of affected) {
           rejected.push({ key: item.key, reason: "request failed: " + message, requestFailed:true });
           const entry = dict.entries[item.key];
           if (!entry.text && entry.error !== "E_CONTENT_FILTER") entry.error = "E_REQUEST_FAILED";
         }
         if (typeof options.log === "function") options.log("batch failed: " + message);
       }
-      done += batch.length;
+      done += batch.reduce((n,item) => n + 1 + (item.copies?.length || 0), 0);
       report();
     }
   };
 
-  for (const phase of [priority, body]) {
+  const names = [...plates.values()];
+  for (const phase of [priority, names, body]) {
     if (!phase.length || billing.exhausted || options.signal?.aborted) continue;
     if (options.prioritizeTerms) options = { ...options, glossary:databaseGlossary(dict.entries, glossary) };
+    if (phase === body && plateFor && options.prioritizeTerms) {
+      options.glossary = Object.assign(translatedPlates(dict.entries), options.glossary);
+    }
     glossaryIndex = buildGlossaryIndex(options.glossary || {});
     batches = buildBatches(phase === body ? orderDialogue(phase, dict.entries) : phase, options);
     queued = Date.now();

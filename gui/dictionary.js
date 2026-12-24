@@ -12,6 +12,7 @@
 import fs from "node:fs";
 
 import * as dict from "../src/core/dict.js";
+import { samePlate } from "../src/core/mv-nameplate.js";
 import { isPopup, validPopup } from "../src/core/popups.js";
 
 /**
@@ -100,6 +101,9 @@ export function writeEntries(projectRoot, updates) {
   }
   for (const update of updates) {
     const entry = data.entries[update.key];
+    if (entry.engine === "mv" && update.text && !samePlate(update.key, update.text)) {
+      return fail("E_NAMEPLATE", "Keep the name box, font size and portrait parameters intact.");
+    }
     if (update.text && isPopup(entry) && !validPopup(update.key, update.text)) {
       return fail("E_POPUP_TOKENS", "Keep the popup icons, colours, line breaks and fields in order.");
     }

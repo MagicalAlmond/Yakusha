@@ -285,7 +285,13 @@ export function openaiProvider(options = {}) {
         }
         context.onResponse?.(response.status, body);
         checkProviderResult(body, response.status, maxTokens);
-        if (!response.ok) throw providerError("provider returned HTTP " + response.status);
+        if (!response.ok) {
+          const error = providerError("provider returned HTTP " + response.status);
+          // Only local Strata's gateway failures support the small-batch
+          // retry. Explicit filtering and token limits were classified above.
+          if (strata && response.status === 502) error.localBatchFailure = true;
+          throw error;
+        }
         const content = extractProviderText(body, apiFormat);
         if (content === null) throw providerError("provider returned no message content");
         return content;

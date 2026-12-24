@@ -17,6 +17,7 @@ import {
 } from "../rm/base.js";
 import { rmProfile } from "../profile.js";
 import { tokenize } from "../../core/textkey.js";
+import { nameplate, plateAction, samePlate } from "../../core/mv-nameplate.js";
 import { rmDiagnostics } from "../rm/diagnostics.js";
 import { launchProject } from "../launch.js";
 
@@ -76,15 +77,16 @@ export const adapter = {
   profile: rmProfile,
 
   profileFor(project) {
-    if (!project.styles?.length) return rmProfile;
-    const split = text => tokenize(text, project.styles);
+    if (!project.bundled) return rmProfile;
+    const split = text => tokenize(text, project.styles || []);
     const parts = (text, kind) => typeof text === "string"
       ? split(text).filter(t => t.t === kind).map(t => t.v) : [];
     const plainText = text => parts(text, "text").join("");
     const grammar = {
       tokenize: split, plainText,
       controlCodes: text => parts(text, "code"),
-      visibleText: text => plainText(text).replace(/<[^>]*>/g, ""),
+      visibleText: text => nameplate(text)?.name ?? plainText(text).replace(/<[^>]*>/g, ""),
+      plateAction, samePlate,
     };
     return { ...rmProfile, grammar };
   },

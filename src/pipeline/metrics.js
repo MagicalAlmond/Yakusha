@@ -27,7 +27,7 @@ function quality(entries, options, corrected) {
   const index = buildGlossaryIndex(glossary);
   let terms = 0, matched = 0;
   for (const [key, entry] of Object.entries(entries)) {
-    const hits = [...mentionedKeys(index, key)];
+    const hits = [...mentionedKeys(index, key, options.sourceLanguage)];
     for (const name of hits) {
       if (!glossary[name] || hits.some(other => other !== name && other.includes(name) && !key.replaceAll(other, "").includes(name))) continue;
       terms++;

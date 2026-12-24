@@ -30,6 +30,7 @@ import { VERSION } from "../version.js";
 import { copyFileAtomic, writeFileAtomic } from "./atomic.js";
 import { assertInsideRoot } from "./paths.js";
 import { collectBundleCommands } from "./mv-bundle.js";
+import { platePattern, numericArgs, dynamicPlate } from "./mv-nameplate.js";
 import { htmlEntry, htmlBackup, installHtml, uninstallHtml } from "./mv-html.js";
 import { popupIndex, questHeaders } from "./popups.js";
 
@@ -138,7 +139,9 @@ export function installPlugin(project, options = {}) {
     collectBundleCommands(project.root, (text, context, locator) => {
       commands.push([context.split(":")[1], locator.split("/").pop(), text]);
     });
-    const template = replaceBlock(renderPlugin(options), "BUNDLE", JSON.stringify({styles: project.styles || []}));
+    const template = replaceBlock(renderPlugin(options), "BUNDLE", JSON.stringify({
+      styles: project.styles || [], plate:platePattern.source, args:numericArgs.source, dynamic:dynamicPlate.source,
+    }));
     const script = replaceBlock(template, "BUNDLE_COMMANDS", JSON.stringify(commands));
     return installHtml(project, path.join(project.pluginDir, PLUGIN_FILE),
       project.indexPath + BACKUP_SUFFIX, script, options.dryRun === true);
