@@ -73,7 +73,7 @@ window.playerView = (() => {
   }
   function setService(envelope, reset = true, savedPreset) {
     const values = envelope.values || {};
-    service = Object.fromEntries(["provider", "baseUrl", "model", "apiFormat", "maxTokens", "reasoningEffort", "translationMode"].map(k => [k, configEntry(values[k])]));
+    service = Object.fromEntries(["provider", "baseUrl", "model", "apiFormat", "maxTokens", "reasoningEffort", "translationMode", "ocrScope", "ocrProvider"].map(k => [k, configEntry(values[k])]));
     if (savedPreset === "magpie" && service.provider === "compatible") write("yakusha.magpieEndpoint", service.baseUrl);
     if (reset) servicePreset = presetFor(service);
     serviceTip(reset);
@@ -290,7 +290,8 @@ window.playerView = (() => {
       const sakura = service.apiFormat === "sakura";
       const message = count => label(localFormat(service.apiFormat) ? service.apiFormat+"Send" : "send", {
         count, endpoint: flags["base-url"], model: flags.model,
-      }) + (!sakura && flags["batch-size"] ? "\n" + label("smallRetry", {count:flags["batch-size"]}) : "") + (!localFormat(service.apiFormat) && $("key-use").checked ? "\n" + label("credential") : "");
+      }) + (!sakura && flags["batch-size"] ? "\n" + label("smallRetry", {count:flags["batch-size"]}) : "") + (!localFormat(service.apiFormat) && $("key-use").checked ? "\n" + label("credential") : "")
+        + (ui.engine === "krkr" && service.translationMode === "ocr" ? "\nOCR · " + t("ocr."+(service.ocrScope || "all")) + " · " + t(service.ocrProvider === "remote" ? "ocr.remote" : "ocr.local") : "");
       let plan, preview;
       if (document.body.dataset.page === "overview") {
         flags.skipFiltered = true;
@@ -719,6 +720,7 @@ window.playerView = (() => {
       note = error.message || label("failed");
     } finally {
       if (result.corrections?.failed) summary.push(label("passCorrectionFailed"));
+      if (result.ocr?.scope) summary.push(t("ocr.outcome",result.ocr));
       if (result.ocr?.failed || result.ocr?.translationRejected) summary.push(label("passOcrFailed"));
       if (install) summary.push(label(installed ? "passInstalled" : "passStopped"));
       setText("pass-report",summary.join("\n"));
@@ -777,7 +779,7 @@ window.playerView = (() => {
           const retry = !result.stopReason && !result.cancelled && ui.pending && (result.rejected > (result.filtered || 0) || result.failedBatches);
           const retrySize = retry ? (record().retrySize ? 6 : 16) : 0;
           patch({ retry: Boolean(retry), retrySize });
-          if (ui.installed && (result.translated || result.seeded || result.overwritten)) patch({ dirty:true });
+          if (ui.installed && (result.translated || result.seeded || result.overwritten || result.ocr?.generated)) patch({ dirty:true });
           if (retry) {
             note = [
               ui.filtered && label("contentFiltered", {count:ui.filtered, pending:ui.pending}),

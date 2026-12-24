@@ -63,6 +63,7 @@ Windows 上无法满足 0600。0.10 的配置里没有秘密，分享游戏目�
 | `translationMode` | 字符串 | `simple` | `simple` 只翻译可导出的文本；`ocr` 在文本翻译完成后启用图片 OCR |
 | `translationPrompt` | 字符串 | 内置游戏本地化说明 | 支持换行，去除首尾空白后限 1 至 4,000 个字符。保存在用户配置中，所有游戏共用 |
 | `ocrProvider` | 字符串 | `local` | `local` 使用外部 Tesseract，`remote` 调用用户配置的 JSON OCR 服务 |
+| `ocrScope` | 字符串 | `all` | `all` 全部候选并生成支持的菜单，`menu` 仅菜单并使用词表，`review` 仅翻译供审核 |
 | `ocrUrl` | 字符串 | 无 | `remote` 必填，绝对 `http(s)` 地址，不含凭据、查询参数或片段 |
 | `ocrPath` | 字符串 | 自动搜索 PATH | Tesseract 可执行文件的绝对路径 |
 | `ocrLanguage` | 字符串 | `jpn` | Tesseract 语言模型代码 |
@@ -106,6 +107,10 @@ node bin/yakusha.js translate "<游戏目录>" --provider compatible --api-forma
 本机保留 RPG Maker 控制符、变量、换行与边缘空白。可翻译片段使用连续编号。丢号、重复、乱序或空行会拒收整次回包，多条时自动拆分，每个原始批次最多追加 8 次请求。单条仍不匹配时保留为未译。服务未提供的缓存、推理 Token 不填零。
 
 ### OCR 翻译模式
+
+使用 `translate <game> --translation-mode ocr --ocr-scope menu` 可单独处理日文菜单按钮。若正文已译完，本地 Tesseract 模式无需翻译服务。默认 `all` 会继续将其他图片的识别文字发给翻译服务。可用 `--ocr-scope review` 禁用新图片生成。三个范围均保留已批准记录和人工登记的替换图。
+
+三态自动处理限 Windows、简体中文目标、日语模型和横排三帧 PNG。识别程序对透明色带按钮提取单帧字形，本地以单行模式识别，远端复用已有响应。文件用途与常用菜单词表须相符，不能有接近的竞争词。优先使用匹配的项目术语。绘制依赖 Windows PowerShell、System.Drawing 和 Microsoft YaHei。原始读数保存在 `button.raw`，置信度不因纠错上调。生成结果写入 `yakusha/ocr-replacements/`，登记到 `image-overrides.json`，安装时核对两个文件的 SHA-256。
 
 默认 `translationMode=simple`，完全跳过图片扫描和 OCR。设置为 `ocr` 或在 GUI 中选择“OCR 翻译”后，Kirikiri 文本翻译完成会扫描疑似菜单图片。`ocrProvider=local` 调用本地 Tesseract，`ocrProvider=remote` 向 `ocrUrl` 发送 JSON 请求。请求体包含 `source`、`language`、`psm` 和 `image:{filename,mimeType,base64}`，服务可返回 `{text,confidence}` 或 `{segments:[{text,confidence,box}]}`，结果保存到游戏目录的 `yakusha/ocr-results.json`。远端密钥只从 `YAKUSHA_OCR_API_KEY` 或 `--ocr-api-key` 读取，不写入配置文件。OCR 失败不会回滚已经完成的纯文本翻译。图片替换仍需后续视觉细化，原始 XP3 不会被修改。
 
@@ -275,4 +280,4 @@ yakusha config unset <key>
 
 远端 OCR 对网络超时和 HTTP 408、425、429、500、502、503、504 进行有限重试，默认最多 3 次，单次请求返回的 `attempts` 会写入 OCR 结果。服务返回 `Retry-After` 时会遵循该等待时间并设置上限。达到上限或遇到其他 HTTP 状态后，当前图片标记为失败，已经完成的纯文本翻译不会回滚。
 
-远端 OCR 翻译结果是待审核数组。审核记录必须保存为 `review=approved` 后才能生成自动替换图。GUI 只把同尺寸、非空且有明显像素变化的 Canvas PNG 交给替换层，自动生成过程不修改原始 XP3，失败时清理临时生成文件。
+OCR 结果数组区分 `review=automatic`（三态自动生成）、`required`（待审）和 `approved`（人工确认）。手动生成或选择图片仍须先确认所选记录。自动生成时检查图片尺寸、可见像素变化和三帧文字，不修改原始 XP3。

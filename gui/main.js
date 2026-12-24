@@ -642,8 +642,8 @@ function registerIpc() {
     try { return { ok: true, ...writeImageOverride(root, source, replacement, expectedSourceSha256) }; }
     catch (error) { return { ok: false, error: { code: error?.code || "E_IMAGE", message: error?.message || String(error) } }; }
   });
-  ipcMain.handle("gui:ocr-image-load", (_event, root, source) => {
-    try { return { ok: true, ...readOcrImage(root, source) }; }
+  ipcMain.handle("gui:ocr-image-load", (_event, root, source, label) => {
+    try { return { ok: true, ...readOcrImage(root, source, label) }; }
     catch (error) { return { ok: false, error: { code: error?.code || "E_OCR_IMAGE", message: error?.message || String(error) } }; }
   });
   ipcMain.handle("gui:image-override-reviewed", (_event, root, recordFile, replacement, index, visualCheck) => {

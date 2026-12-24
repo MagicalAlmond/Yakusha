@@ -20,6 +20,16 @@ import zlib from "node:zlib";
 
 import { adler32 } from "../src/engines/krkr/xp3.js";
 
+export function menuStripFixture() {
+  const width=480, height=40, rgba=new Uint8Array(width*height*4);
+  for (let y=0; y<height; y++) for (let x=0; x<width; x++) {
+    const state=Math.floor(x/160), u=x%160;
+    if (y>=16 && y<24) rgba.set([80,110+state*20,110,255],4*(y*width+x));
+    if (u>=40 && u<120 && u%20<8 && y>=4 && y<36) rgba.set([255,230-state*70,220,255],4*(y*width+x));
+  }
+  return {width,height,rgba};
+}
+
 function u16(value) {
   const buffer = Buffer.alloc(2);
   buffer.writeUInt16LE(value);

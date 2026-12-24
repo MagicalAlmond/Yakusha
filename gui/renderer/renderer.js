@@ -669,6 +669,7 @@ function summaryFor(command, envelope) {
     if (e.filtered) details.push(t("retry.filtered") + " " + e.filtered);
     if (e.truncated) details.push(t("player.truncated", {count:e.truncated}));
     if (e.budgetHits) details.push(t(e.reasoningBudget ? "player.budget" : "player.budgetRecovered", {hits:e.budgetHits, count:e.reasoningBudget}));
+    if (e.ocr?.scope) details.push(t("ocr.outcome",e.ocr));
     if (e.ocr?.budgetHits) details.push("OCR · " + t(e.ocr.reasoningBudget ? "player.budget" : "player.budgetRecovered",
       {hits:e.ocr.budgetHits, count:e.ocr.reasoningBudget}));
     if (e.networkFailed) details.push(t("player.network", {count:e.networkFailed}));
@@ -1225,6 +1226,7 @@ function applyConfig(envelope, savedPreset) {
   setValue("config-base-url", baseUrl);
   setValue("translation-mode", configEntry(values.translationMode) || "simple");
   setValue("ocr-provider", configEntry(values.ocrProvider) || "local");
+  setValue("ocr-scope", configEntry(values.ocrScope) || "all");
   setValue("ocr-url", configEntry(values.ocrUrl));
   setValue("ocr-path", configEntry(values.ocrPath));
   setValue("ocr-language", configEntry(values.ocrLanguage) || "jpn");
@@ -1298,7 +1300,7 @@ async function clearConfigForm() {
   try {
     const clearKeys = ["provider", "model", "baseUrl", "apiFormat"];
     if ($("config-max-tokens")) clearKeys.push("maxTokens", "reasoningEffort");
-    for (const key of ["translationMode", "ocrProvider", "ocrUrl", "ocrPath", "ocrLanguage", "ocrPsm", "tessdataDir"]) {
+    for (const key of ["translationMode", "ocrScope", "ocrProvider", "ocrUrl", "ocrPath", "ocrLanguage", "ocrPsm", "tessdataDir"]) {
       if (configValues && Object.hasOwn(configValues, key)) clearKeys.push(key);
     }
     for (const key of clearKeys) {
@@ -1314,6 +1316,7 @@ async function clearConfigForm() {
     setValue("config-reasoning", "default");
     setValue("config-model", "");
     setValue("config-base-url", "");
+    setValue("ocr-scope", "all");
     setValue("translation-mode", "simple"); setValue("ocr-provider", "local"); setValue("ocr-url", ""); setValue("ocr-path", ""); setValue("ocr-language", "jpn"); setValue("ocr-psm", "6"); setValue("ocr-tessdata", "");
     updateOcrProviderFields();
     clearModelChoices();
@@ -1334,6 +1337,7 @@ async function saveOcrConfig() {
   const jobs = [
     ["translationMode", $("translation-mode")?.value || "simple"],
     ["ocrProvider", $("ocr-provider")?.value || "local"],
+    ["ocrScope", $("ocr-scope")?.value || "all"],
     ["ocrLanguage", $("ocr-language")?.value.trim() || "jpn"],
     ["ocrPsm", $("ocr-psm")?.value.trim() || "6"],
   ];
@@ -1850,29 +1854,39 @@ function openOcrResults() {
 }
 
 let imageReviewState = null;
+let labelTimer;
 async function refreshImageReplacementPreview() {
   if (!imageReviewState || typeof window.yakusha.loadOcrImage !== "function" || typeof Image !== "function") return;
   const canvas = $("image-review-preview");
   if (!canvas || typeof canvas.getContext !== "function") return;
   try {
-    const loaded = imageReviewState.sourceDataUrl
+    const state = imageReviewState;
+    const label = state.record.button && imageReviewCorrections()[0]?.translation.trim();
+    const loaded = label ? await window.yakusha.loadOcrImage(currentDir, state.record.source, label)
+      : imageReviewState.sourceDataUrl
       ? { ok: true, dataUrl: imageReviewState.sourceDataUrl }
       : await window.yakusha.loadOcrImage(currentDir, imageReviewState.record.source);
-    if (!loaded?.ok || !loaded.dataUrl) return;
-    imageReviewState.sourceDataUrl = loaded.dataUrl;
-    const image = imageReviewState.previewImage || await new Promise((resolve, reject) => {
+    if (state !== imageReviewState) return;
+    if (!loaded?.ok || !loaded.dataUrl) {
+      if (label) { canvas.width = 0; setText("image-review-hint",t("ocr.autoUnavailable")); }
+      return;
+    }
+    if (!label) state.sourceDataUrl = loaded.dataUrl;
+    const image = (!label && state.previewImage) || await new Promise((resolve, reject) => {
       const element = new Image();
       element.onload = () => resolve(element);
       element.onerror = () => reject(new Error("cannot decode source image"));
       element.src = loaded.dataUrl;
     });
-    imageReviewState.previewImage = image;
+    if (state !== imageReviewState) return;
+    if (!label) state.previewImage = image;
     canvas.width = image.naturalWidth || image.width;
     canvas.height = image.naturalHeight || image.height;
     const context = canvas.getContext("2d");
     if (!context || !canvas.width || !canvas.height) return;
     context.clearRect(0, 0, canvas.width, canvas.height);
     context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    if (label) { setText("image-review-hint", t("ocr.automatic")); return; }
     const rows = imageReviewCorrections();
     for (const correction of rows) {
       const segment = imageReviewState.record.segments?.[correction.index];
@@ -1974,6 +1988,7 @@ async function saveImageReview(withReplacement) {
     return;
   }
   imageReviewState.replacement = picked;
+  window.playerView?.edited();
   setValue("image-replacement-path", picked);
   showToast({ title: t("cmd.ocr"), detail: t("ocr.overrideSaved"), kind: "success" });
   setText("image-review-hint", t("ocr.overrideSaved"));
@@ -1987,7 +2002,8 @@ async function generateImageReview() {
     return;
   }
   imageReviewState.record = reviewed.record || imageReviewState.record;
-  const source = await window.yakusha.loadOcrImage(currentDir, imageReviewState.record.source);
+  const record = imageReviewState.record;
+  const source = await window.yakusha.loadOcrImage(currentDir, record.source, record.button ? record.segments[0]?.translation : undefined);
   if (!source?.ok || !source.dataUrl) {
     showToast({ title: t("cmd.ocr"), detail: source?.error?.message || t("player.failed"), kind: "error" });
     return;
@@ -2009,7 +2025,7 @@ async function generateImageReview() {
     const context = canvas.getContext("2d");
     if (!context || !canvas.width || !canvas.height) throw new Error("canvas is unavailable");
     context.drawImage(image, 0, 0, canvas.width, canvas.height);
-    const segments = (imageReviewState.record.segments || []).filter((segment) => segment.translation && segment.translation.trim());
+    const segments = record.button ? [] : (record.segments || []).filter((segment) => segment.translation && segment.translation.trim());
     for (let i = 0; i < segments.length; i += 1) {
       const segment = segments[i];
       const box = segment.box || {};
@@ -2029,6 +2045,7 @@ async function generateImageReview() {
     const saved = await window.yakusha.saveGeneratedImageOverride(currentDir, imageReviewState.file, dataUrl, imageReviewState.index);
     if (!saved?.ok) throw Object.assign(new Error(saved?.error?.message || t("player.failed")), { code: saved?.error?.code });
     imageReviewState.replacement = saved.generated || "";
+    window.playerView?.edited();
     setValue("image-replacement-path", imageReviewState.replacement);
     showToast({ title: t("cmd.ocr"), detail: t("ocr.autoSaved"), kind: "success" });
     setText("image-review-hint", t("ocr.autoSaved"));
@@ -2044,7 +2061,11 @@ $("image-review-auto")?.addEventListener("click", generateImageReview);
 $("image-review-prev")?.addEventListener("click", () => imageReviewState && openImageReview(imageReviewState.file, imageReviewState.index - 1));
 $("image-review-next")?.addEventListener("click", () => imageReviewState && openImageReview(imageReviewState.file, imageReviewState.index + 1));
 $("image-review-list")?.addEventListener("input", (event) => {
-  if (event.target?.dataset?.field === "translation") refreshImageReplacementPreview();
+  if (event.target?.dataset?.field === "translation") {
+    clearTimeout(labelTimer);
+    if (imageReviewState?.record.button) labelTimer = setTimeout(refreshImageReplacementPreview, 450);
+    else refreshImageReplacementPreview();
+  }
 });
 $("ocr-review-run")?.addEventListener("click", openOcrResults);
 

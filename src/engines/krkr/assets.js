@@ -1,9 +1,6 @@
 /**
- * Read-only inventory and manual replacement support for Kirikiri image
- * resources.  Image text cannot be translated safely from pixels without
- * human review, so Yakusha exposes candidates and accepts user-made
- * replacement images.  The replacement is copied into the normal Kirikiri
- * patch archive and the shipped XP3 archives remain untouched.
+ * Inventory and replacement support for Kirikiri images. Automatic mappings
+ * are bound to both files. A manual replacement always takes precedence.
  *
  * @module engines/krkr/assets
  */
@@ -11,10 +8,12 @@
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
+import { writeFileAtomic } from "../../core/atomic.js";
 
 import { openXp3 } from "./xp3.js";
 import { decodeKs } from "./ks.js";
 
+const hash = data => crypto.createHash("sha256").update(data).digest("hex");
 const IMAGE = /\.(?:png|bmp|jpe?g|webp)$/i;
 const JAPANESE = /[\u3040-\u30ff\u3400-\u9fff]/;
 const OVERRIDES = path.join("yakusha", "image-overrides.json");
@@ -61,7 +60,7 @@ export function imageOverridesPath(project) {
 }
 
 /**
- * Load and validate manual image replacements. Invalid rows are returned as
+ * Load and validate image replacements. Invalid rows are returned as
  * diagnostics rather than making scan fail.
  * @param {{root:string}} project
  * @returns {{entries:Array<{source:string,replacement:string,sourceKey:string}>, problems:string[], file:string}}
@@ -72,6 +71,7 @@ export function loadImageOverrides(project) {
   const rows = Array.isArray(raw) ? raw : raw && Array.isArray(raw.entries) ? raw.entries : [];
   const entries = [];
   const problems = [];
+  if (fs.existsSync(file) && !Array.isArray(raw) && !Array.isArray(raw?.entries)) problems.push("invalid image override configuration");
   const seen = new Set();
   for (const row of rows) {
     if (!row || typeof row.source !== "string" || typeof row.replacement !== "string") {
@@ -90,7 +90,8 @@ export function loadImageOverrides(project) {
       problems.push("replacement image not found: " + row.replacement);
       continue;
     }
-    entries.push({ source, replacement, sourceKey });
+    const metadata = row.automatic === true ? {automatic:true, sourceSha256:row.sourceSha256, replacementSha256:row.replacementSha256} : {};
+    entries.push({ source, replacement, sourceKey, ...metadata });
   }
   return { entries, problems, file };
 }
@@ -184,7 +185,8 @@ export function buildImageOverrides(project, skipArchive = null) {
     let archive; try { archive = openXp3(archivePath); } catch { continue; }
     for (const entry of archive.entries) {
       if (!IMAGE.test(entry.name)) continue;
-      available.set(imageKey(entry.name), entry.name);
+      const key = imageKey(entry.name);
+      available.set(key, {entry, ambiguous:available.has(key)});
       const basename = path.posix.basename(entry.name).toLowerCase();
       basenameCounts.set(basename, (basenameCounts.get(basename) || 0) + 1);
       if (!entry.name.includes("/")) rootNames.add(basename);
@@ -197,8 +199,13 @@ export function buildImageOverrides(project, skipArchive = null) {
       problems.push("image override source is not present in the game: " + row.source);
       continue;
     }
-    const sourceName = available.get(row.sourceKey);
+    const {entry, ambiguous} = available.get(row.sourceKey);
+    const sourceName = entry.name;
     const data = fs.readFileSync(row.replacement);
+    if (row.automatic && (ambiguous || hash(entry.read()) !== row.sourceSha256 || hash(data) !== row.replacementSha256)) {
+      problems.push("automatic replacement changed since OCR; run OCR again: " + row.source);
+      continue;
+    }
     files.push({ name: sourceName, data });
     // KAG projects commonly register only the archive root as an auto path.
     // Keep the original path for engines that support full archive paths, and
@@ -258,15 +265,21 @@ export function saveImageOverride(project, source, replacement, options = {}) {
   if (loaded.problems.length > 0) throw codedAsset("E_IMAGE_CONFIG", loaded.problems[0]);
   const relative = path.relative(project.root, replacementFile).replaceAll(path.sep, "/");
   const replacementValue = relative && !relative.startsWith("..") ? relative : replacementFile;
-  const entries = loaded.entries.map((row) => ({ source: row.source, replacement: path.isAbsolute(row.replacement) ? row.replacement : path.relative(project.root, row.replacement).replaceAll(path.sep, "/") }));
-  const existing = entries.find((row) => imageKey(row.source) === sourceKey);
-  if (existing) existing.replacement = replacementValue;
-  else entries.push({ source: sourceName, replacement: replacementValue });
+  const entries = loaded.entries.map(({sourceKey, ...row}) => {
+    const local = path.relative(project.root, row.replacement).replaceAll(path.sep, "/");
+    return {...row, replacement:local.startsWith("..") ? row.replacement : local};
+  });
+  const existing = entries.findIndex(row => imageKey(row.source) === sourceKey);
+  if (options.automatic && existing >= 0 && !entries[existing].automatic) {
+    throw codedAsset("E_IMAGE_MANUAL", "cannot overwrite a manual image replacement");
+  }
+  const mapping = {source:sourceName, replacement:replacementValue};
+  if (options.automatic) Object.assign(mapping, {automatic:true, sourceSha256:hash(sourceData), replacementSha256:hash(replacementData)});
+  if (existing >= 0) entries[existing] = mapping;
+  else entries.push(mapping);
   const file = imageOverridesPath(project);
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  const temp = file + ".tmp-" + process.pid + "-" + Date.now();
-  fs.writeFileSync(temp, JSON.stringify({ entries }, null, 2) + "\n", "utf8");
-  fs.renameSync(temp, file);
+  writeFileAtomic(file, JSON.stringify({entries}, null, 2) + "\n");
   return { file, source: sourceName, replacement: replacementValue, archive: sourceArchive, sourceSize, replacementSize, entries: entries.length, changed: true };
 }
 

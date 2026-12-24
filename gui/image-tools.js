@@ -7,6 +7,7 @@ import { openKrkrProject } from "../src/engines/krkr/project.js";
 import { imageOverridesPath, saveImageOverride } from "../src/engines/krkr/assets.js";
 import { readKrkrImage, reviewOcrRecord } from "../src/engines/krkr/ocr.js";
 import { comparePngImages } from "../src/engines/krkr/visual.js";
+import { analyseStrip, renderStrip } from "../src/engines/krkr/buttons.js";
 
 function fail(code, message) {
   const error = new Error(message);
@@ -99,9 +100,15 @@ export function writeGeneratedImageOverride(projectRoot, recordFile, dataUrl, in
 }
 
 /** Return original image bytes as a data URL for the renderer canvas. */
-export function readOcrImage(projectRoot, source) {
+export function readOcrImage(projectRoot, source, label) {
   const project = openKrkrProject(path.resolve(String(projectRoot || "")));
   const image = readKrkrImage(project, source);
+  if (label !== undefined) {
+    const strip = analyseStrip(image.data);
+    if (!strip) fail("E_IMAGE_VISUAL", "unsupported button layout");
+    try { image.data = renderStrip(image.data, strip, label); }
+    catch { fail("E_IMAGE_VISUAL", "cannot fit the translated label on all button states"); }
+  }
   const ext = path.extname(image.name).toLowerCase();
   const mime = ({ ".png": "image/png", ".bmp": "image/bmp", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp" })[ext] || "application/octet-stream";
   return { source: image.name, dataUrl: "data:" + mime + ";base64," + image.data.toString("base64"), bytes: image.data.length };

@@ -81,6 +81,7 @@ const USAGE = [
   "  --ocr-api-key <key> remote OCR key (prefer $YAKUSHA_OCR_API_KEY)",
   "  --ocr-path <file>   Tesseract executable for OCR mode",
   "  --ocr-lang <code>   Tesseract language model (default jpn)",
+  "  --ocr-scope <mode>  all (default), menu (offline labels only), or review (no generation)",
   "  --ocr-psm <n>       Tesseract page segmentation mode (default 6)",
   "  --tessdata-dir <d>  optional Tesseract model directory",
   "",

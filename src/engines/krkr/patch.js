@@ -493,12 +493,13 @@ function buildPatchFiles(project, dict, skipArchive) {
   }
 
   const images = buildImageOverrides(project, skipArchive);
+  if (images.problems.length) throw coded("E_IMAGE_CONFIG", images.problems.join("; "));
   return {
     files: files.concat(images.files),
     entries,
     imageEntries: images.files.length,
     skipped,
-    undecodable: undecodable.concat(images.problems),
+    undecodable,
   };
 }
 

@@ -28,7 +28,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { writeRgssProject } from "../test/rgss-fixture.js";
 import { localServiceUrl } from "../src/pipeline/local-service.js";
-import { writeKrkrProject } from "../test/krkr-fixture.js";
+import { writeKrkrProject, menuStripFixture } from "../test/krkr-fixture.js";
+import { encodePngRgba } from "../src/engines/krkr/visual.js";
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const ELECTRON = path.join(ROOT, "node_modules", "electron", "dist", "electron.exe");
@@ -545,6 +546,33 @@ async function checkConfigForm(cdp, logFile, artifacts, timeout) {
   await clickSelector(cdp, "#config-save");
   await waitFor(cdp, 'document.getElementById("config-state").textContent === "Service saved"', timeout, "config restore");
   return { savedScreenshot: savedShot, model: "demo-model", baseUrl: "http://127.0.0.1:9/v1", apiFormat: "responses", fetchedModels: [firstModel] };
+}
+
+async function checkMenuOcr(cdp, games) {
+  const source = "graphic/title_bt_newgame.png";
+  const {root} = writeKrkrProject(games, {name:"ocr",archives:[{archiveName:"data.xp3", files:[
+    {name:"scenario/main.ks",data:Buffer.from("こんにちは\n")},
+    {name:source,data:encodePngRgba(menuStripFixture())},
+  ]}]});
+  let requests = 0;
+  const server = http.createServer((req,res) => {
+    requests++;
+    req.resume();
+    res.setHeader("Content-Type","application/json");
+    res.end(JSON.stringify({text:"ニューゲーム",confidence:95}));
+  });
+  await new Promise(resolve => server.listen(0,"127.0.0.1",resolve));
+  try {
+    const invoke = (cmd,flags={}) => cdp.evaluate(`window.yakusha.run("${cmd}",[${JSON.stringify(root)}],${JSON.stringify(flags)},0,false)`);
+    if (!(await invoke("extract")).ok) throw Error("OCR fixture extraction failed");
+    const result = await invoke("translate",{provider:"mock","translation-mode":"ocr","ocr-scope":"menu",
+      "ocr-provider":"remote","ocr-url":"http://127.0.0.1:"+server.address().port+"/ocr"});
+    if (requests!==1 || result.ocr?.generatedStates!==3) throw Error("OCR worker failed: "+JSON.stringify(result.ocr || result.error));
+    const preview = await cdp.evaluate(`window.yakusha.loadOcrImage(${JSON.stringify(root)},"${source}","新的游戏")`);
+    if (!preview?.ok || !preview.dataUrl?.startsWith("data:image/png")) throw Error("button preview unavailable");
+    if (!(await invoke("install")).ok || !(await invoke("uninstall")).ok) throw Error("OCR fixture install or rollback failed");
+    return {requests, states:result.ocr.generatedStates, preview:true, rollback:true};
+  } finally { server.close(); }
 }
 
 async function checkLocaleLauncherConfig(cdp) {
@@ -1654,6 +1682,18 @@ async function main() {
     summary.rail = await checkRailCollapse(cdp, shots, options.timeout);
     summary.config = await checkConfigForm(cdp, logFile, shots, options.timeout);
     summary.localeLauncher = await checkLocaleLauncherConfig(cdp);
+    await clickJs(cdp, "#tab-translation");
+    for (const scope of ["menu", "review", "all"]) {
+      const saved = await cdp.evaluate(`(async () => {
+        $("translation-mode").value = ${JSON.stringify(scope === "all" ? "simple" : "ocr")};
+        $("ocr-scope").value = ${JSON.stringify(scope)};
+        await saveOcrConfig();
+        return (await window.yakusha.run("config", ["list"], {}, 0, false)).values.ocrScope;
+      })()`);
+      if (saved?.value !== scope || saved.source !== "file") throw Error("OCR scope did not persist: " + scope);
+    }
+    summary.ocrScopes = true;
+    if (process.platform === "win32") summary.ocrButtons = await checkMenuOcr(cdp,games);
     await sleep(4500);
     for (const item of prepared) {
       summary.chains.push(await runChain(cdp, item.chain, item.dir, logFile, shots, options.timeout));

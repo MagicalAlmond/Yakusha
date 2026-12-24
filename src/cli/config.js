@@ -37,7 +37,7 @@ export const API_FORMATS = ["chat-completions", "responses", "sakura", "strata"]
 /** Keys a user may read or write with the config command. */
 export const CONFIG_KEYS = [
   "provider", "model", "baseUrl", "apiFormat", "fallbackService", "maxTokens", "reasoningEffort",
-  "translationMode", "translationPrompt", "ocrProvider", "ocrUrl", "ocrPath", "ocrLanguage", "ocrPsm", "tessdataDir",
+  "translationMode", "translationPrompt", "ocrScope", "ocrProvider", "ocrUrl", "ocrPath", "ocrLanguage", "ocrPsm", "tessdataDir",
 ];
 
 /** Names that would turn the config file into a secret store. Never used or shown. */
@@ -182,6 +182,9 @@ export function validateConfigValue(key, value) {
     const normalised = value.trim().toLowerCase();
     if (!["simple", "ocr"].includes(normalised)) return { ok: false, message: "translationMode must be simple or ocr" };
     return { ok: true, value: normalised };
+  }
+  if (key === "ocrScope") {
+    return ["all","menu","review"].includes(value) ? {ok:true,value} : {ok:false,message:"ocrScope must be all, menu or review"};
   }
   if (key === "ocrProvider") {
     if (typeof value !== "string") return { ok: false, message: "ocrProvider must be a string" };
@@ -423,6 +426,7 @@ export function resolveEffective(loaded, options = {}) {
     translationPrompt: fileValue("translationPrompt", DEFAULT_TRANSLATION_PROMPT),
     fallbackService: fileValue("fallbackService", null),
     ocrProvider: ocrValue("ocrProvider", "YAKUSHA_OCR_PROVIDER", "local"),
+    ocrScope: fileValue("ocrScope", "all"),
     ocrUrl: ocrValue("ocrUrl", "YAKUSHA_OCR_URL", null),
     ocrPath: fileValue("ocrPath", null),
     ocrLanguage: fileValue("ocrLanguage", "jpn"),

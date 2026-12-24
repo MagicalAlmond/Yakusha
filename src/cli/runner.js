@@ -33,7 +33,9 @@ import { repairSpeakerNames } from "../pipeline/speaker.js";
 import { SOURCE_LANGUAGES, sourceLanguage } from "../languages/index.js";
 import { databaseGlossary, sourceTerms } from "../pipeline/lexicon.js";
 import { mineTerms, toGlossary } from "../pipeline/terms.js";
-import { inspectKrkrImages } from "../engines/krkr/assets.js";
+import { inspectKrkrImages, loadImageOverrides } from "../engines/krkr/assets.js";
+import { menuRole } from "../engines/krkr/buttons.js";
+import { processMenuButton } from "../engines/krkr/menu-ocr.js";
 import { ocrKrkrImage, ocrRemoteKrkrImage } from "../engines/krkr/ocr.js";
 import {
   API_FORMATS,
@@ -890,11 +892,15 @@ async function commandTranslate(dir, flags, sink, onProgress, opts = {}) {
     }
   }
   const translationMode = selectedKeys ? "simple" : String(flags["translation-mode"] || effective.translationMode?.value || "simple").trim().toLowerCase();
+  const ocrScope = flags["ocr-scope"] || effective.ocrScope?.value || "all";
+  if (!["all", "menu", "review"].includes(ocrScope)) throw new CliError("E_USAGE", "--ocr-scope must be all, menu or review");
   if (!["simple", "ocr"].includes(translationMode)) {
     throw new CliError("E_USAGE", "--translation-mode must be simple or ocr");
   }
   // 0.10 has no default provider: the flag, the config file or nothing.
-  const providerName = glossaryOnly ? null : dryRun ? "mock" : effective.provider.value;
+  const menuOnly = translationMode === "ocr" && ocrScope === "menu" && project.engine === "krkr" &&
+    !flags.overwrite && !dictStats(data).pending;
+  const providerName = glossaryOnly ? null : dryRun ? "mock" : menuOnly ? "menu" : effective.provider.value;
   if (!glossaryOnly && !dryRun && !providerName) {
     throw new CliError(
       "E_CONFIG",
@@ -920,8 +926,8 @@ async function commandTranslate(dir, flags, sink, onProgress, opts = {}) {
   const memoryOnly = flags.passVersion && translationMode === "simple" && !dictStats(data).pending;
   let provider;
   try {
-    provider = glossaryOnly || memoryOnly
-      ? { name: glossaryOnly ? "glossary" : "memory", complete: () => Promise.reject(new Error("offline mode makes no requests")) }
+    provider = glossaryOnly || memoryOnly || menuOnly
+      ? { name: glossaryOnly ? "glossary" : menuOnly ? "menu" : "memory", complete: () => Promise.reject(new Error("offline mode makes no requests")) }
       : createProvider(providerName, {
           baseUrl: effective.baseUrl.value || undefined,
           model: effective.model.value || undefined,
@@ -1035,17 +1041,30 @@ async function commandTranslate(dir, flags, sink, onProgress, opts = {}) {
       sink.warn("warning: OCR mode is currently available for Kirikiri only; text translation was kept");
     } else {
       const manifest = inspectKrkrImages(project);
-      const candidates = manifest.images.filter((image) => image.candidate);
+      const candidates = manifest.images.filter(image => image.candidate && (ocrScope !== "menu" || menuRole(image.name)));
+      const manual = new Set(loadImageOverrides(project).entries.filter(entry => !entry.automatic).map(entry => entry.sourceKey));
+      const current = [];
+      Object.assign(ocr, {scope:ocrScope, generated:0, generatedStates:0, preserved:0, needsReview:0});
       const resultsFile = path.join(project.root, "yakusha", "ocr-results.json");
-      const previous = (() => { try { return JSON.parse(fs.readFileSync(resultsFile, "utf8")); } catch { return []; } })();
-      const records = Array.isArray(previous) ? previous : [];
+      let records = [];
+      if (fs.existsSync(resultsFile)) {
+        try { records = JSON.parse(fs.readFileSync(resultsFile, "utf8")); }
+        catch { records = null; }
+        if (!Array.isArray(records)) throw new CliError("E_OCR_REVIEW", "Cannot safely update ocr-results.json. Check the existing file.");
+      }
       const bySource = new Map(records.filter((item) => item && item.source).map((item) => [String(item.source).toLowerCase(), item]));
       for (const image of candidates) {
+        // Give the worker a chance to receive a cancel message between local OCR calls.
+        await new Promise(resolve => setImmediate(resolve));
+        if (opts.signal?.aborted) { result.cancelled = true; break; }
+        const key = image.name.toLowerCase();
+        if (bySource.get(key)?.review === "approved" || manual.has(key)) { ocr.preserved++; continue; }
         ocr.scanned += 1;
         try {
           const ocrProvider = String(flags["ocr-provider"] || effective.ocrProvider?.value || "local").toLowerCase();
           if (!['local', 'remote'].includes(ocrProvider)) throw new CliError("E_USAGE", "--ocr-provider must be local or remote");
           const ocrOptions = {
+            signal: opts.signal,
             ocrPath: flags["ocr-path"] || effective.ocrPath?.value || undefined,
             tessdataDir: flags["tessdata-dir"] || effective.tessdataDir?.value || undefined,
             lang: flags["ocr-lang"] || effective.ocrLanguage?.value || "jpn",
@@ -1053,23 +1072,30 @@ async function commandTranslate(dir, flags, sink, onProgress, opts = {}) {
             url: flags["ocr-url"] || effective.ocrUrl?.value || undefined,
             apiKey: flags["ocr-api-key"] || process.env.YAKUSHA_OCR_API_KEY || undefined,
           };
-          const record = ocrProvider === "remote"
-            ? await ocrRemoteKrkrImage(project, image.name, ocrOptions)
-            : ocrKrkrImage(project, image.name, ocrOptions);
-          bySource.set(String(record.source).toLowerCase(), { ...record, mode: "ocr", translated: false });
+          const remote = ocrProvider === "remote" ? await ocrRemoteKrkrImage(project, image.name, ocrOptions) : null;
+          if (opts.signal?.aborted) { result.cancelled = true; break; }
+          const automatic = ocrScope !== "review" && menuRole(image.name) &&
+            (sourceLangFlag(flags) || "ja") === "ja" && ocrOptions.lang.split("+").includes("jpn") &&
+            (!flags["target-lang"] || ["Simplified Chinese","zh","zh-CN"].includes(flags["target-lang"]));
+          const button = automatic ? processMenuButton(project,image.name,ocrOptions,glossary,remote) : null;
+          const record = button || remote || ocrKrkrImage(project, image.name, ocrOptions);
+          record.mode = "ocr";
+          if (record.review === "automatic") { ocr.generated++; ocr.generatedStates += record.button.frames; }
+          else ocr.needsReview++;
+          current.push(record);
+          bySource.set(key,record);
           ocr.recognized += 1;
         } catch (error) {
+          if (opts.signal?.aborted) { result.cancelled = true; break; }
           ocr.failed += 1;
           sink.warn("warning: OCR failed for " + image.name + ": " + sanitizeMessage(error.message));
         }
       }
       ocr.records = [...bySource.values()];
-      // OCR text is translated automatically in the same run. It is kept in
-      // the OCR sidecar because pixels are not dictionary entries and still
-      // need a later image-rendering step. A failed OCR translation never
-      // rolls back the already completed plain-text dictionary translation.
+      // Never send historical, manually reviewed or locally resolved text.
       const imageSources = new Map();
-      for (const record of ocr.records) {
+      for (const record of current) {
+        if (record.translated || ocrScope === "menu" || result.cancelled) continue;
         for (const segment of record.segments || []) {
           const source = String(segment.text || "").trim();
           if (source && !imageSources.has(source)) imageSources.set(source, []);
@@ -1111,7 +1137,13 @@ async function commandTranslate(dir, flags, sink, onProgress, opts = {}) {
         }
       }
       fs.mkdirSync(path.dirname(resultsFile), { recursive: true });
-      fs.writeFileSync(resultsFile, JSON.stringify(ocr.records, null, 2) + "\n", "utf8");
+      for (const record of current) {
+        record.translated = record.segments.length > 0 && record.segments.every(s => !!s.translation?.trim());
+      }
+      ocr.menuTranslated = current.filter(r => r.button && r.translated).length;
+      ocr.translated = (ocr.translated || 0) + ocr.menuTranslated;
+      writeFileAtomic(resultsFile, JSON.stringify(ocr.records, null, 2) + "\n");
+      sink.out("OCR       : " + ocr.generated + " generated, " + ocr.needsReview + " for review, " + ocr.preserved + " preserved");
       ocr.file = resultsFile;
       finishTrace?.();
     }
@@ -1682,6 +1714,7 @@ async function commandConfig(args, sink) {
     sink.out("translationPrompt: " + resolved.translationPrompt.source);
     sink.out("fallbackService: " + configEntryText(resolved.fallbackService));
     sink.out("ocrProvider: " + configEntryText(resolved.ocrProvider));
+    sink.out("ocrScope   : " + configEntryText(resolved.ocrScope));
     sink.out("ocrUrl: " + configEntryText(resolved.ocrUrl));
     sink.out("ocrPath: " + configEntryText(resolved.ocrPath));
     sink.out("ocrLanguage: " + configEntryText(resolved.ocrLanguage));
@@ -1705,6 +1738,7 @@ async function commandConfig(args, sink) {
           translationPrompt: { ...resolved.translationPrompt, defaultValue:DEFAULT_TRANSLATION_PROMPT },
           fallbackService: resolved.fallbackService,
           ocrProvider: resolved.ocrProvider,
+          ocrScope: resolved.ocrScope,
           ocrUrl: resolved.ocrUrl,
           ocrPath: resolved.ocrPath,
           ocrLanguage: resolved.ocrLanguage,

@@ -56,8 +56,9 @@ export function decodePngRgba(input) {
     throw visualError("E_IMAGE_FORMAT", "visual check supports non-interlaced 8-bit PNG color types 0, 2, 3, 4 and 6");
   }
   const channels = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 }[colorType];
+  if (width * height > 16777216) throw visualError("E_IMAGE_FORMAT", "PNG exceeds the visual inspection limit");
   const stride = width * channels;
-  const raw = zlib.inflateSync(Buffer.concat(idat));
+  const raw = zlib.inflateSync(Buffer.concat(idat),{maxOutputLength:(stride+1)*height});
   const rgba = new Uint8Array(width * height * 4);
   let cursor = 0;
   let previous = Buffer.alloc(stride);
@@ -93,6 +94,26 @@ export function decodePngRgba(input) {
     previous = row;
   }
   return { width, height, rgba };
+}
+
+export function encodePngRgba({width,height,rgba}) {
+  function chunk(type, data) {
+    const bytes = Buffer.alloc(12+data.length);
+    bytes.writeUInt32BE(data.length);
+    bytes.write(type,4,4,"ascii");
+    bytes.set(data,8);
+    bytes.writeUInt32BE(zlib.crc32(bytes.subarray(4,-4)),bytes.length-4);
+    return bytes;
+  }
+  const header=Buffer.alloc(13);
+  header.writeUInt32BE(width);
+  header.writeUInt32BE(height,4);
+  header[8]=8;
+  header[9]=6;
+  const stride=width*4;
+  const raw=Buffer.alloc((stride+1)*height);
+  for(let y=0;y<height;y++) raw.set(rgba.subarray(y*stride,(y+1)*stride),y*(stride+1)+1);
+  return Buffer.concat([SIGNATURE,chunk("IHDR",header),chunk("IDAT",zlib.deflateSync(raw)),chunk("IEND",Buffer.alloc(0))]);
 }
 
 function imageStats(image) {

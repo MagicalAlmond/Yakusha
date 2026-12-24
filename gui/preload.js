@@ -82,7 +82,7 @@ contextBridge.exposeInMainWorld(WORLD, {
   loadOcr: (file, index) => index === undefined ? ipcRenderer.invoke("gui:ocr-load", file) : ipcRenderer.invoke("gui:ocr-load", file, index),
   saveOcrReview: (file, corrections, index) => index === undefined ? ipcRenderer.invoke("gui:ocr-review", file, corrections) : ipcRenderer.invoke("gui:ocr-review", file, corrections, index),
   saveImageOverride: (root, source, replacement, expectedSourceSha256) => ipcRenderer.invoke("gui:image-override", root, source, replacement, expectedSourceSha256),
-  loadOcrImage: (root, source) => ipcRenderer.invoke("gui:ocr-image-load", root, source),
+  loadOcrImage: (root, source, ...label) => ipcRenderer.invoke("gui:ocr-image-load", root, source, ...label),
   saveReviewedImageOverride: (root, recordFile, replacement, index, visualCheck) => ipcRenderer.invoke("gui:image-override-reviewed", root, recordFile, replacement, index, visualCheck),
   saveGeneratedImageOverride: (root, recordFile, dataUrl, index) => ipcRenderer.invoke("gui:image-override-generated", root, recordFile, dataUrl, index),
 
