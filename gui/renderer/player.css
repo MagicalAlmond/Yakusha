@@ -1,3 +1,13 @@
+#migration { width:min(720px,92vw); max-height:88vh; overflow:auto; color:var(--ink); background:var(--surface); border:0; border-radius:18px; padding:24px; }
+#migration::backdrop { background:#061f2c88; }
+#migration h2 { margin:0; font-size:21px; }
+#migration h3 { font-size:15px; margin:18px 0 6px; }
+#migration p { font-size:14px; white-space:pre-line; line-height:1.6; overflow-wrap:anywhere; }
+#migration-rows { max-height:36vh; overflow:auto; }
+#migration-rows label { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:10px; padding:9px 4px; border-bottom:1px solid var(--line); font-size:13px; overflow-wrap:anywhere; }
+#migration-rows label:has(:checked) { background:var(--teal-soft); }
+#migration .migration-warning { color:var(--clay); }
+#migration footer .hero-actions { justify-content:flex-end; }
 /* Player home and shared appearance */
 body[data-page="overview"] .app-shell { grid-template-columns: minmax(0,1fr); }
 body[data-page="overview"] .rail, body[data-page="overview"] .project-chip { display:none; }

@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import {assertInsideRoot} from "../core/paths.js";
 
-const layouts = {
+export const layouts = {
   rgss: {
     dirs:["", "Save"],
     include:/^save\d+\.(?:rxdata|rvdata2?)$/i,

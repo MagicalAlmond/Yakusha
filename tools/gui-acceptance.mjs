@@ -1012,6 +1012,11 @@ function preparePlayableMZ(root) {
 
 async function checkPlaythrough(cdp, root, shots, timeout) {
   preparePlayableMZ(root);
+  const mutedLauncher = fs.readFileSync(path.join(root,"Game.exe"));
+  function requireMutedHost() {
+    if (!mutedLauncher.includes(Buffer.from("--mute-audio ","utf16le")) ||
+        !mutedLauncher.equals(fs.readFileSync(path.join(root,"Game.exe")))) throw new Error("Unverified audio settings");
+  }
   const wait = (expr, name) => waitFor(cdp, expr, timeout, name);
   const click = selector => clickSelector(cdp,selector);
   const translate = text => text.replace("アリア","艾莉娅").replace("旅の途中で古い橋に差し掛かった…","旅途中，我们来到了一座古桥前……");
@@ -1069,6 +1074,21 @@ async function checkPlaythrough(cdp, root, shots, timeout) {
     await click("#backup-saves");
     await wait('!$("backup-saves").disabled', "manual backup");
     if (fs.readdirSync(backups).length !== 2) throw new Error("Manual backup failed");
+    await wait('!$("create-copy").hidden && !$("migrate-saves").hidden',"migration controls");
+    const copy = root + "-independent";
+    const migrate = async request => {
+      const result = await cdp.evaluate("window.yakusha.migration("+JSON.stringify({source:root,target:copy,...request})+")");
+      if (!result.ok) throw new Error("Migration failed: "+result.message);
+      return result;
+    };
+    await migrate({action:"create",exe:"Game.exe"});
+    const slot = "save/file1.rmmzsave";
+    if (fs.existsSync(path.join(copy,slot)) || !fs.existsSync(path.join(copy,"启动中文版.exe"))) throw new Error("Invalid copy");
+    const preview = await migrate({action:"preview"});
+    if (!preview.rows.some(r=>r.path===slot && r.status==="source-only")) throw new Error("Missing slot");
+    await migrate({action:"apply",token:preview.token,paths:[slot]});
+    const reverse = await migrate({action:"preview",source:copy,target:root});
+    if (!reverse.rows.some(r=>r.path===slot && r.status==="same")) throw new Error("Migration mismatch");
     await click("#export-patch");
     await wait('$("player-confirm").open && $("confirm-info").textContent.includes("YakushaPatch") && $("confirm-info").textContent.includes("Game.exe")', "offline patch preview");
     await capture(cdp,path.join(shots,"patch-preview.png"));
@@ -1092,6 +1112,7 @@ async function checkPlaythrough(cdp, root, shots, timeout) {
     await click("#play-action");
     await wait('$("launch-choice").open',"reopen launcher");
     await wait('$("launch-options").firstElementChild.textContent === "Game.exe"', "expected game executable");
+    requireMutedHost();
     await click("#launch-options button");
     await wait('!playerView.busy() && $("play-action").disabled', "prevent double launch");
     const first = await checkWindow("first-launch");
@@ -1104,9 +1125,11 @@ async function checkPlaythrough(cdp, root, shots, timeout) {
     await cdp.send("Input.dispatchMouseEvent",{type:"mouseMoved",...mouse});
     await wait('$("play-action").matches(":hover") && getComputedStyle($("play-action")).color === "rgb(52, 33, 18)"', "readable launch button");
     await capture(cdp,path.join(shots,"replay.png"));
+    requireMutedHost();
     await click("#play-action");
     const second = await checkWindow("replay-window");
     await wait('!$("play-action").disabled', "launch available again");
+    requireMutedHost();
     await click("#play-original");
     await checkWindow("original-window",true);
     await wait('!$("play-action").disabled', "original launch finished");

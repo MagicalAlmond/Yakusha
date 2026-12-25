@@ -60,6 +60,7 @@ const IPC_CHANNELS = [
   "gui:locale-check",
   "gui:open-folder",
   "gui:backup-saves",
+  "gui:migration",
   "gui:desktop-shortcut",
   "gui:open-log",
   "gui:pick-directory",

@@ -22,7 +22,7 @@ function read(project, file) {
 }
 
 // Fingerprint data without shipping the source files, their names or any paths.
-function databaseDigest(project) {
+export function databaseDigest(project) {
   const hash = createHash("sha256");
   const names = fs.readdirSync(project.dataDir).filter(n=>/\.(json|fishwife)$/i.test(n)).sort();
   if (!names.length) fail("No game data found");
@@ -32,7 +32,7 @@ function databaseDigest(project) {
   return hash.digest("hex");
 }
 
-function entryPlan(project) {
+export function entryPlan(project) {
   const file = project.bundled ? project.indexPath : project.pluginsFile;
   // Never publish the author's patched entry, including other plugins' settings.
   let original = file;

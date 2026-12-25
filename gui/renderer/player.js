@@ -644,6 +644,8 @@ window.playerView = (() => {
     $("play-compare").hidden = !ui.readable || !(ui.translatedCount > 0);
     const canPackage = (ui.shared || externalPair()) && ui.readable && ui.launchers?.length && ui.translatedCount > 0;
     setHidden("export-patch", !canPackage);
+    setHidden("create-copy", !canPackage);
+    setHidden("migrate-saves", !ui.readable || !(ui.shared || externalPair()));
     setHidden("desktop-shortcut", ui.shared?.external || !ui.shared?.target || !ui.installed);
     $("play-restore").hidden = !ui.installed && !ui.repair;
     setHidden("play-original", !ui.shared?.target || !ui.installed);
@@ -961,6 +963,126 @@ window.playerView = (() => {
   $("play-restore").onclick = () => run("uninstall");
   $("play-original").onclick = () => launchCurrent(true);
   $("play-dual").onclick = () => run("install",undefined,{dual:true});
+  function migrationRows(rows, selected, update) {
+    const list = $("migration-rows");
+    for (const kind of ["slot","thumbnail","global","system","unknown"]) {
+      const group = rows.filter(row => row.kind === kind);
+      if (!group.length) continue;
+      const heading = document.createElement("h3");
+      heading.textContent = label("kind." + kind);
+      list.appendChild(heading);
+      if (kind === "global" || kind === "system") {
+        const warning = document.createElement("p");
+        warning.className = "migration-warning";
+        warning.textContent = label(kind + "Warning");
+        list.appendChild(warning);
+      }
+      for (const {path,status} of group) {
+        const line = document.createElement("label");
+        const check = document.createElement("input");
+        check.type = "checkbox";
+        check.disabled = kind === "unknown" || !["source-only","conflict"].includes(status);
+        check.onchange = () => {
+          if (check.checked) selected.set(path,{kind,status});
+          else selected.delete(path);
+          update();
+        };
+        const file = document.createElement("span");
+        file.textContent = path;
+        const state = document.createElement("strong");
+        state.textContent = label("status." + status);
+        if (status === "conflict") state.className = "migration-warning";
+        line.append(check,file,state);
+        list.appendChild(line);
+      }
+    }
+  }
+
+  async function migrate(create) {
+    const root = currentDir;
+    if (!root || busy()) return;
+    const exe = create && (dualSetup(true).exe || await chooseLauncher(true));
+    if ((create && !exe) || root !== currentDir) return;
+    choosing = true;
+    const dialog = $("migration"), list = $("migration-rows"), apply = $("migration-apply");
+    const reverse = $("migration-reverse"), refresh = $("migration-refresh"), close = $("migration-close");
+    let source = root, target, token, pending = false;
+    const selected = new Map();
+    const route = () => label("route",{source,target});
+    const summary = () => label("selection",{
+      count:selected.size, conflicts:[...selected.values()].filter(row => row.status === "conflict").length,
+    });
+    function lock(value) {
+      pending = value;
+      close.disabled = reverse.disabled = refresh.disabled = value;
+      list.inert = value;
+      apply.disabled = value || !selected.size;
+    }
+    async function request(action) {
+      lock(true);
+      setText("migration-route",route());
+      setText("migration-status",label("working." + action));
+      const paths = [...selected.keys()];
+      selected.clear();
+      list.replaceChildren();
+      list.scrollTop = 0;
+      try {
+        const result = await window.yakusha.migration({action,source,target,exe,token,paths});
+        if (!result.ok) throw new Error(result.message || label("failed"));
+        if (action === "create") {
+          target = result.root;
+          setText("migration-route",route());
+          setText("migration-status",label("copyReady",{target}));
+        } else if (action === "preview") {
+          token = result.token;
+          migrationRows(result.rows,selected,() => {
+            apply.disabled = !selected.size;
+            setText("migration-status",summary());
+          });
+          setText("migration-status",result.rows.length ? summary() : label("noFiles"));
+        } else {
+          setText("migration-status",label("migrated",{count:result.files,backup:result.backup}));
+          if (target === currentDir) await refreshProjectState(root,ui.engine);
+        }
+      } catch (error) {
+        setText("migration-status",error.message);
+        if (action === "create") reverse.hidden = refresh.hidden = true;
+      } finally {
+        lock(false);
+      }
+    }
+    try {
+      target = create ? await window.yakusha.pickSaveFile("Yakusha-CN",label("copyDestination"),[]) :
+        await window.yakusha.pickDirectory();
+      if (!target || root !== currentDir) return;
+      if (create && !await ask(label("createCopy"),label("copyHelp",{exe}) + "\n" + route(),label("createCopy"))) return;
+      if (root !== currentDir) return;
+      reverse.hidden = refresh.hidden = false;
+      reverse.onclick = () => { [source,target] = [target,source]; request("preview"); };
+      refresh.onclick = () => request("preview");
+      close.onclick = () => dialog.close();
+      dialog.oncancel = event => { if (pending) event.preventDefault(); };
+      apply.onclick = async () => {
+        const warning = [...selected.values()].some(row => row.kind === "global") ? "\n" + label("globalWarning") : "";
+        if (await ask(label("applyMigration"),[route(),summary(),label("overwrite") + warning].join("\n"),
+          label("applyMigration")) && root === currentDir) await request("apply");
+      };
+      dialog.showModal();
+      dialog.scrollTop = 0;
+      const closed = new Promise(resolve => { dialog.onclose = resolve; });
+      await request(create ? "create" : "preview");
+      await closed;
+    } catch (error) {
+      showToast({title:label("migrate"),detail:error.message,kind:"error"});
+    } finally {
+      list.replaceChildren();
+      reverse.onclick = refresh.onclick = close.onclick = apply.onclick = dialog.onclose = dialog.oncancel = null;
+      choosing = false;
+      render();
+    }
+  }
+  $("create-copy").onclick = () => migrate(true);
+  $("migrate-saves").onclick = () => migrate(false);
   $("desktop-shortcut").onclick = async () => {
     const root = currentDir;
     if (!root || busy()) return;

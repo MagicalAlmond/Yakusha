@@ -35,7 +35,7 @@ function fileHash(project,file) {
 
 // The same relative-name ordering is used by the Windows runner. Only the
 // digest is distributed, not the source filenames or absolute paths.
-function fingerprint(project,sub,omit) {
+export function fingerprint(project,sub,omit) {
   const files = [];
   const kind = project.engine;
   function visit(dir) {
@@ -174,7 +174,7 @@ export function installPortable(project,dict,options={}) {
       (engine==="renpy" && [".rpy",".rpyc"].some(ext=>fs.existsSync(path.join(root,"game","yakusha_translation"+ext))))) {
     fail("请先卸载现有本地翻译，再设置双入口。");
   }
-  const {files,manifest}=portableFiles(project,dict,options.exe || previous?.target);
+  const {files,manifest}=portableFiles(options.copySource || project,dict,options.exe || previous?.target);
   const hashes=Object.fromEntries(Object.entries(files).map(([k,v])=>[k,sha(v)]));
   const translations=translationDigest(Object.entries(translatedOnly(dict)));
   files[receipt]=Buffer.from(JSON.stringify({engine,files:hashes,translations}));

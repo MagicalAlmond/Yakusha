@@ -29,6 +29,7 @@ import { app, BrowserWindow, dialog, ipcMain, safeStorage, shell } from "electro
 
 import { GUI_COMMANDS } from "./commands.js";
 import { runGuiCommandInWorker } from "./worker-host.js";
+import { Worker } from "node:worker_threads";
 import { appendGuiLog, ensureGuiLog, guiLogPath, readLogTail, sanitizeFlags } from "./log.js";
 import {
   clearApiKey,
@@ -342,6 +343,34 @@ function registerIpc() {
       }
       return {ok:false};
     } catch (error) { return {ok:false,message:error.message}; }
+  });
+  ipcMain.handle("gui:migration", async (_event, request) => {
+    if (activeRun) return {ok:false, message:"Another operation is in progress."};
+    const {action,source,target,exe,token,paths} = request || {};
+    if (!["create","preview","apply"].includes(action) ||
+        ![source,target].every(p => typeof p === "string" && path.isAbsolute(p)) ||
+        (action === "create" && (typeof exe !== "string" || !exe || path.basename(exe) !== exe)) ||
+        (action === "apply" && (typeof token !== "string" || !token || !Array.isArray(paths) ||
+          !paths.length || !paths.every(p => typeof p === "string" && p)))) {
+      return {ok:false, message:"Invalid migration request."};
+    }
+    // Copying an entire game can take minutes. Keep the window responsive.
+    activeRun = {command:"migration", controller:null};
+    try {
+      const result = await new Promise((resolve,reject) => {
+        const worker = new Worker(new URL("./migration-worker.js",import.meta.url), {
+          workerData:{action,source,target,exe,token,paths},
+        });
+        worker.once("message",resolve);
+        worker.once("error",reject);
+        worker.once("exit",() => reject(new Error("Migration worker exited without a result.")));
+      });
+      return {ok:true,...result};
+    } catch (error) {
+      return {ok:false,message:error.message};
+    } finally {
+      activeRun = null;
+    }
   });
   ipcMain.handle("gui:backup-saves", (_event, root) => {
     try {
@@ -773,7 +802,8 @@ function createWindow() {
     if (saved && saved.maximized) mainWindow.maximize();
     mainWindow.show();
   });
-  mainWindow.on("close", () => {
+  mainWindow.on("close", (event) => {
+    if (activeRun?.command === "migration") return event.preventDefault();
     if (!stateFile) return;
     try {
       if (mainWindow.isFullScreen && mainWindow.isFullScreen()) return;
