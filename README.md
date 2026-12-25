@@ -275,7 +275,7 @@ Kirikiri 的 doctor 输出同一形态：`sync` 一行是
 `ok data/patch.xp3 (N strings)`，verdict 为 `ready`。项目标题不解析，game 摘要行显示
 `(untitled)`。
 
-### 导出 Windows MV/MZ 独立汉化补丁
+### 导出 Windows 独立汉化补丁
 
 在首页点「导出汉化补丁」，或运行以下命令。目标游戏只有一个程序时可省略 `--exe`。
 
@@ -285,7 +285,9 @@ node bin/yakusha.js export "/games/MyGame" --format patch --exe Game.exe --out Y
 
 将 ZIP 中的 `YakushaPatch` 文件夹放在同版本原版游戏的启动程序旁边，双击「启动中文版.exe」。玩家无需安装 Yakusha，原程序仍可打开原版。详见[安装、更新与卸载](docs/gui.md#独立汉化补丁)。
 
-同版本游戏的译文有更新时，可用上一版完整 ZIP 生成差分包。保留每次发布的完整 ZIP，以便下次更新和新玩家安装。
+RGSS、Kirikiri 和 Ren’Py 也可以用 `node bin/yakusha.js install "/games/MyGame" --dual --exe Game.exe` 直接设置两个入口。请自行备份存档，按[三引擎使用说明](docs/gui.md#rgsskirikiri-和-renpy-双入口)处理区域启动、退出清理和更新。只分享有权分发的译文、脚本和图片。
+
+MV/MZ 同版本游戏的译文有更新时，可用上一版完整 ZIP 生成差分包。保留每次发布的完整 ZIP，以便下次更新和新玩家安装。
 
 ```bash
 node bin/yakusha.js export "/games/MyGame" --format delta --exe Game.exe --base YakushaPatch.zip --out YakushaUpdate.zip

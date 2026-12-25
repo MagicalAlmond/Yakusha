@@ -326,6 +326,8 @@ function checkUninstalled(chain, dir, envelope, originalPlugins, originalArchive
 }
 
 async function runChain(cdp, chain, dir, logFile, artifacts, timeout) {
+  const portable = ["renpy","rgss","krkr"].includes(chain.id);
+  if (portable) fs.writeFileSync(path.join(dir,"Game.exe"),"offline test stub",{flag:"wx"});
   await clickSelector(cdp, "#nav-overview");
   await waitFor(cdp, 'document.getElementById("page-overview").hidden === false', timeout, "overview before workflow");
   await clickSelector(cdp, "#nav-workflow");
@@ -405,6 +407,28 @@ async function runChain(cdp, chain, dir, logFile, artifacts, timeout) {
   await clickSelector(cdp, "#nav-overview");
   await sleep(300);
   const projectShot = await capture(cdp, path.join(artifacts, chain.id + "-project.png"));
+  if (portable) {
+    const wait=(expr,what)=>waitFor(cdp,expr,timeout,chain.id+" "+what);
+    await wait('!playerView.busy() && !$("export-patch").hidden && !$("play-dual").hidden',"portable controls");
+    await clickJs(cdp,"#export-patch");
+    await wait('$("player-confirm").open && $("delta-row").hidden && $("confirm-info").textContent.includes("YakushaPatch")',"full ZIP only");
+    await cdp.evaluate('$("player-confirm").close("cancel")');
+    await wait('!playerView.busy()',"cancel ZIP");
+    const out=path.join(artifacts,chain.id+"-patch.zip");
+    const exported=await cdp.evaluate('run("export",[currentDir],{format:"patch",exe:"Game.exe",out:'+JSON.stringify(out)+'})');
+    if (!exported.ok || exported.bytes!==fs.statSync(out).size) throw Error("Portable ZIP failed "+exported.error?.message);
+    await clickJs(cdp,"#play-dual");
+    await wait('$("player-confirm").open && $("confirm-info").textContent.includes("YakushaPatch")',"install pair");
+    await clickJs(cdp,"#confirm-yes");
+    await wait('!playerView.busy() && ui.shared?.external && !$("play-original").hidden && $("desktop-shortcut").hidden',"dual launch controls");
+    await capture(cdp,path.join(artifacts,chain.id+"-pair.png"));
+    await clickJs(cdp,"#play-restore");
+    await wait('$("player-confirm").open',"uninstall launchers");
+    await clickJs(cdp,"#confirm-yes");
+    await wait('!playerView.busy() && !ui.installed && !ui.shared',"restore standard mode");
+    if (fs.existsSync(path.join(dir,"YakushaPatch"))) throw Error("Launcher archive failed");
+    steps.push({command:"portable",ok:true,bytes:exported.bytes});
+  }
   await clickSelector(cdp, "#nav-workflow");
   steps.push({ screenshot: projectShot });
 

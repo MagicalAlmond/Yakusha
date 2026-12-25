@@ -21,6 +21,7 @@ import process from "node:process";
 import * as dict from "../core/dict.js";
 import { stats as dictStats, translatedOnly } from "../core/dict.js";
 import { buildPatch } from "../engines/rm/patch-export.js";
+import { assertPortableIdle, exportPortable, externalEngine, installPortable, launchPortable, portableState, uninstallPortable } from "../engines/portable.js";
 import { writeFileAtomic } from "../core/atomic.js";
 import { diagnose } from "../services/doctor.js";
 import { detectProject } from "../engines/registry.js";
@@ -1294,8 +1295,16 @@ async function commandInstall(dir, flags, sink) {
     embed = translatedOnly(dict.loadDictionary(file), {scenes:true});
     if (Object.keys(embed).length === 0) throw new CliError("E_NO_DICTIONARY", "--embed found no translated entries");
   }
-  if ((flags.dual && !["mv","mz"].includes(adapter.id)) || (flags.exe && !flags.dual)) {
-    throw new CliError("E_USAGE", "install --dual [--exe name.exe] requires MV or MZ");
+  if (flags.exe && !flags.dual) throw new CliError("E_USAGE","install --exe requires --dual");
+  if (externalEngine(adapter.id)) assertPortableIdle(project);
+  if (externalEngine(adapter.id) && (flags.dual || portableState(project))) {
+    const {data}=requireDictionary(project);
+    const review=verifyDictionary(data,{profile:adapter.profile,sourceLanguage:sourceLangFlag(flags)});
+    if (review.errors) throw new CliError("E_IO","请先修复 "+review.errors+" 个译文校验错误。");
+    const payload=installPortable(project,data,{exe:flags.exe,dryRun:flags["dry-run"]===true});
+    sink.out("launcher  : "+payload.pluginPath);
+    if (flags["dry-run"]) sink.out("dry run   : nothing written");
+    return {payload};
   }
   const result = await pluginStep(() => adapter.installRuntime(project, { embed, native, dryRun: flags["dry-run"] === true,
     ...(flags.dual ? {dual:true, exe:flags.exe} : {}) }));
@@ -1363,6 +1372,13 @@ async function commandInstall(dir, flags, sink) {
 async function commandUninstall(dir, flags, sink) {
   const dryRun = flags["dry-run"] === true;
   const { project, adapter } = requireProject(dir);
+  if (externalEngine(adapter.id)) {
+    const payload=uninstallPortable(project,dryRun);
+    if (payload) {
+      sink.out(dryRun ? "dry run   : nothing written" : "launchers archived: "+payload.backupPath);
+      return {payload};
+    }
+  }
   const result = await pluginStep(() => adapter.uninstallRuntime(project, { dryRun }));
   if (result.native) {
     sink.out(result.removed ? "native components removed" : "the native components are not installed");
@@ -1411,13 +1427,14 @@ async function commandExport(dir, flags, sink) {
       throw new CliError("E_USAGE","请选择上一版完整补丁和不同的输出文件，不能覆盖基准包。");
     }
     const {project,adapter} = requireProject(dir);
-    if (!["mv","mz"].includes(adapter.id)) throw new CliError("E_USAGE","Patch export requires Windows MV or MZ");
+    const external=externalEngine(adapter.id);
+    if ((!external && !["mv","mz"].includes(adapter.id)) || (external && formatName==="delta")) throw new CliError("E_USAGE","Delta export requires Windows MV or MZ");
     const {file,data} = requireDictionary(project);
     const out = path.resolve(rawOut);
     assertNotDictionaryTarget(out,file);
     const review = verifyDictionary(data,{profile:adapter.profile,sourceLanguage:sourceLangFlag(flags)});
     if (review.errors) throw new CliError("E_IO","请先修复 "+review.errors+" 个译文校验错误，再导出补丁。");
-    const {bytes,manifest} = await pluginStep(()=>buildPatch(project,data,flags.exe,flags.base));
+    const {bytes,manifest} = await pluginStep(()=>external ? exportPortable(project,data,flags.exe) : buildPatch(project,data,flags.exe,flags.base));
     writeExportFile(out,bytes,{force:flags.force === true});
     sink.out("exported "+manifest.entries+" translations to "+out+" ("+bytes.length+" B)");
     return {payload:{out,format:formatName,entries:manifest.entries,bytes:bytes.length,exe:manifest.exe,pending:review.pending}};
@@ -1608,7 +1625,10 @@ async function commandImport(dir, flags, sink) {
 async function commandLaunch(dir, flags, sink) {
   const { project, adapter } = requireProject(dir);
   const locale = flags.locale === undefined ? "native" : String(flags.locale);
-  const result = await adapter.launch(project, {
+  if (externalEngine(adapter.id)) assertPortableIdle(project);
+  const portable=portableState(project);
+  const launch=portable ? options=>launchPortable(project,portable,options) : options=>adapter.launch(project,options);
+  const result = await launch({
     exe: flags.exe,
     original: flags.original === true,
     locale,
@@ -1648,7 +1668,14 @@ async function commandDoctor(dir, flags, sink) {
     profile: adapter.profile,
     sourceLanguage: sourceLangFlag(flags),
     versions: adapter.versions || null,
-    diagnostics: adapter.diagnostics || null,
+    diagnostics: adapter.diagnostics && ((game,options)=>{
+      const own=adapter.diagnostics(game,options);
+      if (!externalEngine(game.engine)) return own;
+      const state=portableState(game,data && Object.entries(translatedOnly(data)));
+      if (!state) return own;
+      const mode=adapter.capabilities.runtime;
+      return {...own,delivery:{mode,exists:true,intact:true,path:state.launcher,entries:state.entries,dictionaryStale:state.dictionaryStale}};
+    }),
   });
   const game = result.game;
   sink.out(

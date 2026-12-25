@@ -504,14 +504,13 @@ function buildPatchFiles(project, dict, skipArchive) {
 }
 
 /**
- * Install (or refresh) the patch archive.
+ * Prepare a patch archive without modifying the game or its installed layer.
  *
  * @param {{ archives: string[], root: string, dataDir: string }} project
  * @param {object} dict loaded dictionary
- * @param {{ dryRun?: boolean }} [options]
- * @returns {{ path: string, archive: string, entries: number, files: number, created: boolean, changed: boolean, skipped: number, undecodable: string[], dictionaryHash: string, archiveHash: string, dryRun?: true }}
+ * @returns {{target: object, built: object, archive: Buffer, existingManifest: object|null}}
  */
-export function installPatch(project, dict, options = {}) {
+export function renderPatch(project, dict) {
   const existingManifest = readPatchManifest(project);
   const target = chooseArchive(project, existingManifest);
   const built = buildPatchFiles(project, dict, existingManifest ? existingManifest.archive : null);
@@ -522,6 +521,12 @@ export function installPatch(project, dict, options = {}) {
     );
   }
   const archive = buildXp3(built.files.map((file) => ({ name: file.name, data: file.data, mode: 1 })));
+  return {target,built,archive,existingManifest};
+}
+
+/** Install or refresh the archive, retaining the ownership checks. */
+export function installPatch(project, dict, options = {}) {
+  const {target,built,archive,existingManifest} = renderPatch(project,dict);
   const pairs = krkrPairs(dict);
   const nextManifest = {
     schema: 1,

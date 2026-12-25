@@ -193,8 +193,15 @@ window.playerView = (() => {
     });
   }
 
-  function dualSetup() {
-    if (!ui.shared || !ui.launchers?.length) return {};
+  function externalPair() {
+    return ["rgss","krkr","renpy"].includes(ui.engine);
+  }
+  function dualSetup(requested=false) {
+    if ((!ui.shared && !(requested && externalPair())) || !ui.launchers?.length) return {};
+    if (externalPair() && !ui.shared) {
+      const exe=preferredLauncher() || ui.launchers.find(n=>/^game\.exe$/i.test(n));
+      return exe ? {dual:true,exe} : {choose:true};
+    }
     if (ui.shared.conflict || ui.shared.unavailable) return {blocked:true};
     const names = ui.launchers;
     const previous = record().launcher || ui.shared.target;
@@ -210,23 +217,25 @@ window.playerView = (() => {
       return false;
     }
     if (!currentDir || !["translate", "install", "uninstall"].includes(command) || flags?.["glossary-only"]) return true;
-    let delivery = dualSetup();
+    let delivery = dualSetup(flags?.dual);
     if (command === "install") {
       if (delivery.blocked) {
         showToast({title:label("apply"),detail:label("conflict"),kind:"error"});
         return false;
       }
       if (delivery.choose) {
-        if (!await chooseLauncher(true)) return false;
-        delivery = dualSetup();
-        if (!delivery.dual) return false;
+        const chosen=await chooseLauncher(true);
+        if (!chosen) return false;
+        delivery = {dual:true,exe:chosen};
       }
       Object.assign(flags,delivery);
     }
     choosing = true;
     try {
-      const shared = command !== "uninstall" && delivery.dual && label("shared",{exe:delivery.exe,count:ui.shared.slots});
-      const info = [shared,$("delivery-copy").textContent, $("delivery-caution").textContent].filter(Boolean).join("\n");
+      const shared = command !== "uninstall" && delivery.dual && !externalPair() && label("shared",{exe:delivery.exe,count:ui.shared.slots});
+      const info = externalPair() && (delivery.dual || ui.shared?.external)
+        ? label(command==="uninstall" ? "archivePair" : "externalPair",{exe:delivery.exe || ui.shared.target})
+        : [shared,$("delivery-copy").textContent, $("delivery-caution").textContent].filter(Boolean).join("\n");
       if (command === "uninstall") return await ask(label("restore"), label("remove") + "\n" + info, label("restore"));
       if (command === "install") {
         let dict;
@@ -411,6 +420,7 @@ window.playerView = (() => {
     if (!names.length) return "";
     // A removed preferred executable can leave just an installer or a settings tool.
     if (names.length === 1 && !record().launcher && !/^(?:unins|uninstall|setup|install|settings|config)/i.test(names[0])) return names[0];
+    if (!force && ui.shared?.external) return ui.shared.target;
     if (!force && preferredLauncher()) return preferredLauncher();
     const dialog = $("launch-choice");
     const list = $("launch-options");
@@ -620,7 +630,7 @@ window.playerView = (() => {
     if (localeWrap) localeWrap.hidden = !ui.capabilities?.launch;
     const more = $("play-more");
     more.hidden = !has;
-    const original = ui.engine === "rgss" && ui.installed && ui.capabilities?.launch;
+    const original = ui.engine === "rgss" && !ui.shared?.external && ui.installed && ui.capabilities?.launch;
     more.textContent = label(original ? "original" : verifyState?.errors ? "fix" : "edit");
     more.onclick = original ? () => launchCurrent(true) : edit;
     more.disabled = busy();
@@ -631,13 +641,15 @@ window.playerView = (() => {
     $("play-memory").hidden = !ui.readable || !ui.extracted;
     setText("play-terms", ui.termCount ? t("terms.total", {count:ui.termCount}) : t("terms.open"));
     $("play-compare").hidden = !ui.readable || !(ui.translatedCount > 0);
-    setHidden("export-patch", !ui.shared || !ui.readable || !ui.launchers?.length || !(ui.translatedCount > 0));
-    setHidden("desktop-shortcut", !ui.shared?.target || !ui.installed);
+    const canPackage = (ui.shared || externalPair()) && ui.readable && ui.launchers?.length && ui.translatedCount > 0;
+    setHidden("export-patch", !canPackage);
+    setHidden("desktop-shortcut", ui.shared?.external || !ui.shared?.target || !ui.installed);
     $("play-restore").hidden = !ui.installed && !ui.repair;
     setHidden("play-original", !ui.shared?.target || !ui.installed);
     if ($("play-original")) $("play-original").disabled = $("play-action").disabled;
     setText("play-restore",label(ui.shared?.target ? "uninstall" : "restore"));
-    setHidden("play-dual", !ui.shared || !ui.installed || !ui.launchers?.length ||
+    setHidden("play-dual", externalPair() && !ui.shared ? (!canPackage || ui.installed || ui.repair) :
+      !ui.shared || !ui.installed || !ui.launchers?.length ||
       Boolean(ui.shared.target && (!preferredLauncher() || preferredLauncher() === ui.shared.target)));
     setHidden("save-controls", !ui.shared?.files && !ui.shared?.backups);
     setText("save-path",ui.shared?.dir || "");
@@ -946,7 +958,7 @@ window.playerView = (() => {
   $("play-check").onclick = prepare;
   $("play-restore").onclick = () => run("uninstall");
   $("play-original").onclick = () => launchCurrent(true);
-  $("play-dual").onclick = () => run("install");
+  $("play-dual").onclick = () => run("install",undefined,{dual:true});
   $("desktop-shortcut").onclick = async () => {
     const root = currentDir;
     if (!root || busy()) return;
@@ -966,15 +978,15 @@ window.playerView = (() => {
       showToast({title:label("exportPatch"),detail:t("quality.unsaved"),kind:"warning"});
       return;
     }
-    const exe = dualSetup().exe || await chooseLauncher(true);
+    const exe = dualSetup(true).exe || await chooseLauncher(true);
     if (!exe || currentDir !== root) return;
     choosing = true;
     let out,base;
     try {
-      const message = label("patchInfo",{exe,count:ui.translatedCount,pending:ui.pending});
-      const deltaInfo = label("deltaInfo",{exe,count:ui.translatedCount,pending:ui.pending});
+      const message = label(externalPair() ? "externalPatch" : "patchInfo",{exe,count:ui.translatedCount,pending:ui.pending});
+      const deltaInfo = !externalPair() && label("deltaInfo",{exe,count:ui.translatedCount,pending:ui.pending});
       if (!await ask(label("exportPatch"),message,label("savePatch"),null,null,deltaInfo)) return;
-      if ($("delta-mode").checked) {
+      if (deltaInfo && $("delta-mode").checked) {
         base = await window.yakusha.pickOpenFile(label("pickBase"),["zip"]);
         if (!base || currentDir !== root) return;
       }

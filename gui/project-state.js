@@ -18,6 +18,7 @@ import { patchStatus } from "../src/engines/krkr/patch.js";
 import { nativeStatus } from "../src/engines/rgss/native.js";
 import { readDictionary } from "./dictionary.js";
 import { sharedState } from "../src/engines/rm/shared.js";
+import { portableState } from "../src/engines/portable.js";
 
 /**
  * @param {string} root project root
@@ -34,8 +35,10 @@ export function projectState(root, engine) {
   };
   if (!root) return result;
 
+  let pairs;
   try {
     const dictionary = readDictionary(root);
+    if (engine!=="mv" && engine!=="mz") pairs=dictionary.entries.map(row=>[row.key,row.text]);
     const filtered = dictionary.entries.filter(row => row.pending && row.error === "E_CONTENT_FILTER").length;
     result.dictionary = {
       exists: true,
@@ -57,7 +60,12 @@ export function projectState(root, engine) {
   }
 
   try {
-    if (engine === "rgss") {
+    const portable=portableState({root,engine},pairs);
+    if (portable) {
+      result.shared=portable;
+      result.installed=true;
+      result.needsRepair=portable.dictionaryStale;
+    } else if (engine === "rgss") {
       const status = nativeStatus({ root });
       result.native = { installed: status.installed === true, intact: status.intact === true };
       result.installed = result.native.installed && result.native.intact;

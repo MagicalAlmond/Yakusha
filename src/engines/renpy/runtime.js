@@ -268,11 +268,12 @@ function build(pairs, options = {}) {
   // config.default_language = None in init -1500 and copies it into
   // _preferences.language at init 1500, on the first launch only. Landing in
   // between is what makes the assignment take effect at all.
-  lines.push("init python:");
-  // Guarded on purpose: config.default_language is shared with the player's own
-  // choice from the settings screen, and an explicit choice must keep winning.
-  lines.push("    if config.default_language is None:");
-  lines.push("        config.default_language = " + JSON.stringify(language));
+  if (!options.external) {
+    lines.push("init python:");
+    // Preserve an explicit choice from the settings screen.
+    lines.push("    if config.default_language is None:");
+    lines.push("        config.default_language = " + JSON.stringify(language));
+  }
   lines.push("");
   lines.push("translate " + language + " strings:");
   lines.push("");

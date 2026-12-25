@@ -1665,7 +1665,7 @@ async function executeCommand(command, args, flags) {
   }
   if (command === "install" && envelope.ok) { ui.installed = true; ui.verified = true; updateTask(); }
   if (command === "uninstall" && envelope.ok) { ui.installed = false; ui.verified = false; updateTask(); }
-  if (ui.shared && envelope.ok && (command === "install" || command === "uninstall")) {
+  if ((ui.shared || envelope.shared?.external) && envelope.ok && (command === "install" || command === "uninstall")) {
     await refreshProjectState(currentDir,ui.engine);
   }
   return envelope;
