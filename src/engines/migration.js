@@ -56,7 +56,7 @@ function version(project) {
   return databaseDigest(project)+digest(core)+entryPlan(project).entry;
 }
 
-function classify(project,name) {
+function classify(project,name,bytes) {
   const {engine}=project;
   if (engine==="mv" || engine==="mz") {
     if (/^(file|save)\d+\.(png|jpe?g)$/i.test(name)) return "thumbnail";
@@ -68,7 +68,15 @@ function classify(project,name) {
   }
   if (!layouts[engine].include.test(name)) return "unknown";
   if (engine==="rgss" && !name.toLowerCase().endsWith([null,".rxdata",".rvdata",".rvdata2"][project.version])) return "unknown";
-  if (engine==="krkr" && /\.bmp$/i.test(name)) return "thumbnail";
+  if (engine==="krkr" && /\.bmp$/i.test(name)) {
+    // KAG appends the bookmark after the BMP's declared file size. The entire
+    // file is needed to load that slot. Never split or interpret the bookmark.
+    if (bytes.length>=54 && bytes.toString("latin1",0,2)==="BM") {
+      const size=bytes.readUInt32LE(2), pixels=bytes.readUInt32LE(10);
+      if (pixels>=26 && pixels<size && size<bytes.length) return "slot";
+    }
+    return "thumbnail";
+  }
   return layouts[engine].slot.test(name) ? "slot" : "system";
 }
 
@@ -89,7 +97,8 @@ function scan(project) {
       const relative=dir ? dir+"/"+name : name;
       const key=relative.toLowerCase();
       if (files.has(key)) fail("存档文件名重复。");
-      files.set(key,{path:relative,kind:classify(project,name),hash:digest(file)});
+      const bytes=fs.readFileSync(file);
+      files.set(key,{path:relative,kind:classify(project,name,bytes),hash:hash(bytes)});
     }
   }
   return files;

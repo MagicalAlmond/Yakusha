@@ -260,6 +260,24 @@ test("preview refuses different RGSS save layouts",t=>{
   assert.throws(()=>previewMigration(source,target),/RGSS/);
 });
 
+test("KAG bookmarks appended to a BMP migrate as complete slots, plain thumbnails stay separate",t=>{
+  const {source,target}=pair(t,"krkr");
+  const image=Buffer.alloc(58);
+  image.write("BM");
+  image.writeUInt32LE(image.length,2);
+  image.writeUInt32LE(54,10);
+  const slot="savedata/data0.bmp", thumb="savedata/data1.bmp";
+  const bookmark=Buffer.concat([image,Buffer.from("bookmark")]);
+  put(source,slot,bookmark);
+  put(source,thumb,image);
+  const {rows,token}=previewMigration(source,target);
+  assert.equal(rows.find(r=>r.path===slot).kind,"slot");
+  assert.equal(rows.find(r=>r.path===thumb).kind,"thumbnail");
+  applyMigration(source,target,token,[slot]);
+  assert.deepEqual(fs.readFileSync(path.join(target,slot)),bookmark);
+  assert.equal(exists(target,thumb),false);
+});
+
 for (const [engine,save] of [
   ["rgss","Save/Save1.rvdata2"],["krkr","savedata/data1.ksd"],
   ["renpy","game/saves/1-2-LT1.save"],["mz","save/file1.rmmzsave"],
