@@ -152,17 +152,102 @@ export function restoreStrip({image,w,h,glyph,bg}) {
   return encodePngRgba({...image,rgba});
 }
 
+// Fonts are tried in order and must both be installed and actually map every
+// character of the label. Segoe UI is a Latin fallback; it is rejected for Han
+// text by the glyph check instead of being assumed to cover Chinese.
+export const MENU_FONTS = Object.freeze([
+  "Microsoft YaHei",
+  "Microsoft YaHei UI",
+  "SimHei",
+  "SimSun",
+  "NSimSun",
+  "DengXian",
+  "FangSong",
+  "KaiTi",
+  "Microsoft JhengHei",
+  "MingLiU",
+  "PMingLiU",
+  "MS Gothic",
+  "MS UI Gothic",
+  "MS PGothic",
+  "Yu Gothic",
+  "Yu Gothic UI",
+  "Meiryo",
+  "Meiryo UI",
+  "Malgun Gothic",
+  "Segoe UI",
+]);
+
 // Fixed script, no interpolation of project content. Send both the PNG and
 // the label as JSON over stdin and keep translation credentials out of GDI+.
+const fontProbe = `using System;
+using System.Runtime.InteropServices;
+public static class GlyphProbe {
+    [DllImport("gdi32.dll", CharSet=CharSet.Unicode, ExactSpelling=true, SetLastError=true)]
+    static extern IntPtr CreateCompatibleDC(IntPtr hdc);
+    [DllImport("gdi32.dll", CharSet=CharSet.Unicode, ExactSpelling=true, SetLastError=true)]
+    static extern IntPtr CreateFontW(int h, int w, int esc, int ori, int weight, uint italic, uint underline, uint strikeOut, uint charset, uint outPrecision, uint clipPrecision, uint quality, uint pitchAndFamily, string face);
+    [DllImport("gdi32.dll", ExactSpelling=true, SetLastError=true)]
+    static extern IntPtr SelectObject(IntPtr hdc, IntPtr h);
+    [DllImport("gdi32.dll", CharSet=CharSet.Unicode, ExactSpelling=true, SetLastError=true)]
+    static extern uint GetGlyphIndicesW(IntPtr hdc, [MarshalAs(UnmanagedType.LPWStr)] string s, int c, [Out] ushort[] glyphs, uint flags);
+    [DllImport("gdi32.dll", ExactSpelling=true)]
+    static extern bool DeleteObject(IntPtr h);
+    [DllImport("gdi32.dll", ExactSpelling=true)]
+    static extern bool DeleteDC(IntPtr hdc);
+    public static bool Covers(string family, string text) {
+        IntPtr dc=CreateCompatibleDC(IntPtr.Zero);
+        if(dc==IntPtr.Zero)return false;
+        IntPtr font=IntPtr.Zero,old=IntPtr.Zero;
+        try {
+            font=CreateFontW(-32,0,0,0,400,0,0,0,1,0,0,0,0,family);
+            if(font==IntPtr.Zero)return false;
+            old=SelectObject(dc,font);
+            if(old==IntPtr.Zero || old==new IntPtr(-1))return false;
+            ushort[] glyphs=new ushort[text.Length];
+            uint count=GetGlyphIndicesW(dc,text,text.Length,glyphs,1);
+            if(count==0xFFFFFFFF || count==0)return false;
+            for(int i=0;i<glyphs.Length;i++)if(glyphs[i]==0xFFFF)return false;
+            return true;
+        } catch { return false; }
+        finally {
+            if(old!=IntPtr.Zero && old!=new IntPtr(-1))SelectObject(dc,old);
+            if(font!=IntPtr.Zero)DeleteObject(font);
+            DeleteDC(dc);
+        }
+    }
+}`;
+
 const script = String.raw`
 $ErrorActionPreference='Stop'
+[Console]::OutputEncoding=[Text.Encoding]::UTF8
 Add-Type -AssemblyName System.Drawing
+Add-Type -TypeDefinition @'
+${fontProbe}
+'@
 $inputData=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([Console]::In.ReadToEnd())) | ConvertFrom-Json
+$text=[string]$inputData.text
+$family=$null
+$selected=''
+foreach ($name in @($inputData.fonts)) {
+  $name=[string]$name
+  if (-not $name) {continue}
+  try { $candidate=[Drawing.FontFamily]::new($name) } catch { continue }
+  $face=$candidate.GetName(1033)
+  if ([string]::IsNullOrEmpty($face)) { $face=$candidate.Name }
+  if ([GlyphProbe]::Covers($face,$text)) { $family=$candidate; $selected=$name; break }
+}
+$mode=[string]$inputData.mode
+if ($null -eq $family) {
+  if ($mode -eq 'probe') { exit 0 }
+  [Console]::Error.WriteLine('no installed font covers the menu label')
+  exit 3
+}
+if ($mode -eq 'probe') { [Console]::Out.Write($selected); exit 0 }
 $stream=[IO.MemoryStream]::new([Convert]::FromBase64String($inputData.png))
 $bitmap=[Drawing.Bitmap]::new($stream)
 $graphics=[Drawing.Graphics]::FromImage($bitmap)
 $graphics.SmoothingMode='AntiAlias'
-$family=[Drawing.FontFamily]::new('Microsoft YaHei')
 $outline=[Drawing.Pen]::new([Drawing.Color]::FromArgb(255,22,19,27),[single]$inputData.stroke)
 $outline.LineJoin='Round'
 $shape=[Drawing.Drawing2D.GraphicsPath]::new()
@@ -190,19 +275,40 @@ $bitmap.Save($out,[Drawing.Imaging.ImageFormat]::Png)
 [Console]::Write([Convert]::ToBase64String($out.ToArray()))
 `;
 
-export function renderStrip(source,strip,text) {
+function runMenuScript(request) {
+  const {SystemRoot,TEMP,TMP}=process.env;
+  const exe=path.join(SystemRoot,"System32","WindowsPowerShell","v1.0","powershell.exe");
+  return execFileSync(exe,["-NoProfile","-NonInteractive","-EncodedCommand",Buffer.from(script,"utf16le").toString("base64")],{
+    windowsHide:true,env:{SystemRoot,TEMP,TMP},timeout:15000,maxBuffer:8*1024*1024,
+    input:Buffer.from(JSON.stringify(request)).toString("base64"),stdio:["pipe","pipe","pipe"],encoding:"utf8",
+  });
+}
+
+// Return the first installed candidate that covers every character of text.
+// Returns null on non-Windows or when no candidate can render the label.
+export function resolveMenuFont(text, candidates = MENU_FONTS) {
+  if (process.platform!=="win32") return null;
+  const name=runMenuScript({mode:"probe",text:String(text),fonts:Array.from(candidates,String)}).trim();
+  return name || null;
+}
+
+export function renderStrip(source,strip,text,options={}) {
   if (process.platform!=="win32" || !/^[\p{Script=Han}A-Za-z0-9 ]{1,12}$/u.test(text) || !text.trim()) {
     throw Error("unsupported menu label or platform");
   }
   const {w,h,fg,box}=strip;
-  const request={png:restoreStrip(strip).toString("base64"),text,fg,
+  const fonts=Array.isArray(options.fonts) ? options.fonts : MENU_FONTS;
+  const request={mode:"render",fonts:Array.from(fonts,String),png:restoreStrip(strip).toString("base64"),text,fg,
     width:Math.floor(w*0.88),height:Math.min(box.height,Math.floor(h*0.74)),stroke:Math.max(2,h/14)};
-  const {SystemRoot,TEMP,TMP}=process.env;
-  const exe=path.join(SystemRoot,"System32","WindowsPowerShell","v1.0","powershell.exe");
-  const out=execFileSync(exe,["-NoProfile","-NonInteractive","-EncodedCommand",Buffer.from(script,"utf16le").toString("base64")],{
-    windowsHide:true,env:{SystemRoot,TEMP,TMP},timeout:15000,maxBuffer:8*1024*1024,
-    input:Buffer.from(JSON.stringify(request)).toString("base64"),stdio:["pipe","pipe","pipe"],encoding:"ascii",
-  });
+  let out;
+  try {
+    out=runMenuScript(request);
+  } catch (error) {
+    if (error && error.status===3) {
+      throw Object.assign(Error("no installed font covers the menu label"),{code:"E_MENU_FONT"});
+    }
+    throw error;
+  }
   const png=Buffer.from(out,"base64");
   comparePngImages(source,png);
   const rendered=decodePngRgba(png);

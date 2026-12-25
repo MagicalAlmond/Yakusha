@@ -58,8 +58,12 @@ export function processMenuButton(project, source, options, glossary, remote = n
   record.translated = true;
   record.segments = [{text:label.source, translation:label.translation, box:strip.box, confidence:record.confidence}];
   let png;
-  try { png = renderStrip(image.data,strip,label.translation); }
-  catch { record.button.renderFailed = true; return record; }
+  try { png = renderStrip(image.data,strip,label.translation,options.fonts ? {fonts:options.fonts} : {}); }
+  catch (error) {
+    record.button.renderFailed = true;
+    if (error && error.code === "E_MENU_FONT") record.button.fontUnavailable = true;
+    return record;
+  }
   const file = path.join(project.root,"yakusha","ocr-replacements",hash(png)+".png");
   writeBytesAtomic(file,png);
   const saved = saveImageOverride(project,source,file,{automatic:true,expectedSourceSha256:record.sourceSha256});

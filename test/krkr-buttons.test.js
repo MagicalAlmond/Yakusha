@@ -4,8 +4,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import http from "node:http";
-import { analyseStrip, resolveLabel, restoreStrip, glyphSample } from "../src/engines/krkr/buttons.js";
-import { remoteLabel } from "../src/engines/krkr/menu-ocr.js";
+import { analyseStrip, resolveLabel, restoreStrip, glyphSample, resolveMenuFont, renderStrip, MENU_FONTS } from "../src/engines/krkr/buttons.js";
+import { remoteLabel, processMenuButton } from "../src/engines/krkr/menu-ocr.js";
 import { decodePngRgba, encodePngRgba } from "../src/engines/krkr/visual.js";
 import { buildXp3 } from "../src/engines/krkr/xp3writer.js";
 import { loadImageOverrides, saveImageOverride } from "../src/engines/krkr/assets.js";
@@ -59,6 +59,26 @@ test("PNG strips keep alpha and state palettes while removing old lettering",()=
   layout.image.rgba[4*480*17]=3;
   assert.throws(()=>restoreStrip(layout),/complex/);
 });
+test("menu font selection requires installed glyph coverage and degrades without writing files",t=>{
+  if(process.platform!=="win32") return;
+  assert.equal(resolveMenuFont("开始游戏",["No Such Menu Font","Segoe UI"]),null);
+  assert.equal(resolveMenuFont("开始游戏",[]),null);
+  assert.ok(resolveMenuFont("Start",["Segoe UI"]));
+  const chosen=resolveMenuFont("开始游戏",MENU_FONTS);
+  if(chosen) assert.ok(MENU_FONTS.includes(chosen));
+  const game=fixture(t), png=encodePngRgba(strip()), layout=analyseStrip(png);
+  assert.throws(()=>renderStrip(png,layout,"开始游戏",{fonts:[]}),error=>error.code==="E_MENU_FONT");
+  const remote={source:name,confidence:97,review:"required",translated:false,segments:[{text:"ニューゲーム"}]};
+  const record=processMenuButton(game,name,{fonts:[]},{},remote);
+  assert.equal(record.review,"required");
+  assert.equal(record.button.renderFailed,true);
+  assert.equal(record.button.fontUnavailable,true);
+  assert.equal(record.translated,true);
+  assert.equal(record.segments[0].translation,"开始游戏");
+  assert.equal(loadImageOverrides(game).entries.length,0);
+  assert.equal(fs.existsSync(path.join(game.root,"yakusha","ocr-replacements")),false);
+  assert.equal(fs.existsSync(path.join(game.root,"YakushaPatch")),false);
+});
 test("automatic image mappings are pinned to both images and give way to manual edits",t=>{
   const game=fixture(t);
   const file=path.join(game.root,"image.png"), png=encodePngRgba(strip());
@@ -104,11 +124,23 @@ test("remote OCR menu automation, opt-out, and rerun preserve approved records",
   assert.equal(menu.menuTranslated,1);
   assert.equal(menu.records[0].segments[0].translation,"开始游戏");
   if(process.platform==="win32"){
-    assert.equal(menu.generated,1);
-    assert.equal(menu.generatedStates,3);
-    assert.equal(menu.records[0].review,"automatic");
-    assert.equal(loadImageOverrides(game).entries[0].automatic,true);
-    assert.equal(installPatch(game,{entries:{}}).imageEntries,2);
+    if(resolveMenuFont("开始游戏")){
+      assert.equal(menu.generated,1);
+      assert.equal(menu.generatedStates,3);
+      assert.equal(menu.records[0].review,"automatic");
+      assert.equal(loadImageOverrides(game).entries[0].automatic,true);
+      assert.equal(installPatch(game,{entries:{}}).imageEntries,2);
+    } else {
+      assert.equal(menu.generated,0);
+      assert.equal(menu.needsReview,1);
+      assert.equal(menu.records[0].review,"required");
+      assert.equal(menu.records[0].translated,true);
+      assert.equal(menu.records[0].button.renderFailed,true);
+      assert.equal(menu.records[0].button.fontUnavailable,true);
+      assert.equal(loadImageOverrides(game).entries.length,0);
+      assert.equal(fs.existsSync(path.join(game.root,"yakusha","ocr-replacements")),false);
+      assert.equal(fs.existsSync(path.join(game.root,"YakushaPatch")),false);
+    }
   } else assert.equal(menu.needsReview,1);
   const rows=[{...menu.records[0],review:"approved"},{source:"old.png",segments:[{text:"過去"}]}];
   fs.writeFileSync(menu.file,JSON.stringify(rows));
