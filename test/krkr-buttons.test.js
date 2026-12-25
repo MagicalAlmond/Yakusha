@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import http from "node:http";
-import { analyseStrip, resolveLabel, restoreStrip, glyphSample, resolveMenuFont, renderStrip, MENU_FONTS } from "../src/engines/krkr/buttons.js";
+import { analyseStrip, resolveLabel, restoreStrip, glyphSample, resolveMenuFont, renderStrip, MENU_FONTS, CJK_MENU_FONTS } from "../src/engines/krkr/buttons.js";
 import { remoteLabel, processMenuButton } from "../src/engines/krkr/menu-ocr.js";
 import { decodePngRgba, encodePngRgba } from "../src/engines/krkr/visual.js";
 import { buildXp3 } from "../src/engines/krkr/xp3writer.js";
@@ -59,17 +59,19 @@ test("PNG strips keep alpha and state palettes while removing old lettering",()=
   layout.image.rgba[4*480*17]=3;
   assert.throws(()=>restoreStrip(layout),/complex/);
 });
-test("menu font selection requires installed glyph coverage and degrades without writing files",t=>{
+test("menu font selection uses installed families, keeps Latin-only fonts out of Han labels, and degrades without writing files",t=>{
   if(process.platform!=="win32") return;
   assert.equal(resolveMenuFont("开始游戏",["No Such Menu Font","Segoe UI"]),null);
+  assert.equal(resolveMenuFont("开始游戏",["Segoe UI"]),null);
   assert.equal(resolveMenuFont("开始游戏",[]),null);
   assert.ok(resolveMenuFont("Start",["Segoe UI"]));
   const chosen=resolveMenuFont("开始游戏",MENU_FONTS);
-  if(chosen) assert.ok(MENU_FONTS.includes(chosen));
+  if(chosen) assert.ok(CJK_MENU_FONTS.includes(chosen));
   const game=fixture(t), png=encodePngRgba(strip()), layout=analyseStrip(png);
+  assert.throws(()=>renderStrip(png,layout,"开始游戏",{fonts:["Segoe UI"]}),error=>error.code==="E_MENU_FONT");
   assert.throws(()=>renderStrip(png,layout,"开始游戏",{fonts:[]}),error=>error.code==="E_MENU_FONT");
   const remote={source:name,confidence:97,review:"required",translated:false,segments:[{text:"ニューゲーム"}]};
-  const record=processMenuButton(game,name,{fonts:[]},{},remote);
+  const record=processMenuButton(game,name,{fonts:["Segoe UI"]},{},remote);
   assert.equal(record.review,"required");
   assert.equal(record.button.renderFailed,true);
   assert.equal(record.button.fontUnavailable,true);

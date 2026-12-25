@@ -152,10 +152,10 @@ export function restoreStrip({image,w,h,glyph,bg}) {
   return encodePngRgba({...image,rgba});
 }
 
-// Fonts are tried in order and must both be installed and actually map every
-// character of the label. Segoe UI is a Latin fallback; it is rejected for Han
-// text by the glyph check instead of being assumed to cover Chinese.
-export const MENU_FONTS = Object.freeze([
+// Installed-font fallback. Han labels only try CJK families; Segoe UI (Latin
+// only) is allowed only for ASCII labels, so a Latin-only runner degrades to
+// review instead of rendering missing-glyph boxes.
+export const CJK_MENU_FONTS = Object.freeze([
   "Microsoft YaHei",
   "Microsoft YaHei UI",
   "SimHei",
@@ -175,72 +175,51 @@ export const MENU_FONTS = Object.freeze([
   "Meiryo",
   "Meiryo UI",
   "Malgun Gothic",
-  "Segoe UI",
 ]);
+export const MENU_FONTS = Object.freeze([...CJK_MENU_FONTS, "Segoe UI"]);
+const LATIN_ONLY_FONTS = new Set(["segoe ui"]);
+const HAS_HAN = /\p{Script=Han}/u;
+function candidateFonts(text, candidates) {
+  const names = Array.from(candidates, String).filter(Boolean);
+  return HAS_HAN.test(text) ? names.filter(name => !LATIN_ONLY_FONTS.has(name.toLowerCase())) : names;
+}
 
 // Fixed script, no interpolation of project content. Send both the PNG and
 // the label as JSON over stdin and keep translation credentials out of GDI+.
-const fontProbe = `using System;
-using System.Runtime.InteropServices;
-public static class GlyphProbe {
-    [DllImport("gdi32.dll", CharSet=CharSet.Unicode, ExactSpelling=true, SetLastError=true)]
-    static extern IntPtr CreateCompatibleDC(IntPtr hdc);
-    [DllImport("gdi32.dll", CharSet=CharSet.Unicode, ExactSpelling=true, SetLastError=true)]
-    static extern IntPtr CreateFontW(int h, int w, int esc, int ori, int weight, uint italic, uint underline, uint strikeOut, uint charset, uint outPrecision, uint clipPrecision, uint quality, uint pitchAndFamily, string face);
-    [DllImport("gdi32.dll", ExactSpelling=true, SetLastError=true)]
-    static extern IntPtr SelectObject(IntPtr hdc, IntPtr h);
-    [DllImport("gdi32.dll", CharSet=CharSet.Unicode, ExactSpelling=true, SetLastError=true)]
-    static extern uint GetGlyphIndicesW(IntPtr hdc, [MarshalAs(UnmanagedType.LPWStr)] string s, int c, [Out] ushort[] glyphs, uint flags);
-    [DllImport("gdi32.dll", ExactSpelling=true)]
-    static extern bool DeleteObject(IntPtr h);
-    [DllImport("gdi32.dll", ExactSpelling=true)]
-    static extern bool DeleteDC(IntPtr hdc);
-    public static bool Covers(string family, string text) {
-        IntPtr dc=CreateCompatibleDC(IntPtr.Zero);
-        if(dc==IntPtr.Zero)return false;
-        IntPtr font=IntPtr.Zero,old=IntPtr.Zero;
-        try {
-            font=CreateFontW(-32,0,0,0,400,0,0,0,1,0,0,0,0,family);
-            if(font==IntPtr.Zero)return false;
-            old=SelectObject(dc,font);
-            if(old==IntPtr.Zero || old==new IntPtr(-1))return false;
-            ushort[] glyphs=new ushort[text.Length];
-            uint count=GetGlyphIndicesW(dc,text,text.Length,glyphs,1);
-            if(count==0xFFFFFFFF || count==0)return false;
-            for(int i=0;i<glyphs.Length;i++)if(glyphs[i]==0xFFFF)return false;
-            return true;
-        } catch { return false; }
-        finally {
-            if(old!=IntPtr.Zero && old!=new IntPtr(-1))SelectObject(dc,old);
-            if(font!=IntPtr.Zero)DeleteObject(font);
-            DeleteDC(dc);
-        }
-    }
-}`;
-
+// Font selection uses only System.Drawing's installed families and available
+// styles; there is no per-call dynamic compilation.
 const script = String.raw`
 $ErrorActionPreference='Stop'
 [Console]::OutputEncoding=[Text.Encoding]::UTF8
-Add-Type -AssemblyName System.Drawing
-Add-Type -TypeDefinition @'
-${fontProbe}
-'@
+[void][System.Reflection.Assembly]::Load('System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a')
 $inputData=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([Console]::In.ReadToEnd())) | ConvertFrom-Json
-$text=[string]$inputData.text
+$installed=@{}
+foreach ($f in [Drawing.FontFamily]::Families) {
+  $installed[$f.Name]=$f
+  try {
+    $english=$f.GetName(1033)
+    if (-not [string]::IsNullOrEmpty($english)) { $installed[$english]=$f }
+  } catch {}
+}
 $family=$null
 $selected=''
+$style=1
 foreach ($name in @($inputData.fonts)) {
   $name=[string]$name
   if (-not $name) {continue}
-  try { $candidate=[Drawing.FontFamily]::new($name) } catch { continue }
-  $face=$candidate.GetName(1033)
-  if ([string]::IsNullOrEmpty($face)) { $face=$candidate.Name }
-  if ([GlyphProbe]::Covers($face,$text)) { $family=$candidate; $selected=$name; break }
+  if (-not $installed.ContainsKey($name)) {continue}
+  $candidate=$installed[$name]
+  $bold=$false
+  $regular=$false
+  try { $bold=[bool]$candidate.IsStyleAvailable([Drawing.FontStyle]::Bold) } catch {}
+  try { $regular=[bool]$candidate.IsStyleAvailable([Drawing.FontStyle]::Regular) } catch {}
+  if ($bold) { $family=$candidate; $selected=$name; $style=1; break }
+  if ($regular) { $family=$candidate; $selected=$name; $style=0; break }
 }
 $mode=[string]$inputData.mode
 if ($null -eq $family) {
   if ($mode -eq 'probe') { exit 0 }
-  [Console]::Error.WriteLine('no installed font covers the menu label')
+  [Console]::Error.WriteLine('no installed menu font is available for the menu label')
   exit 3
 }
 if ($mode -eq 'probe') { [Console]::Out.Write($selected); exit 0 }
@@ -251,7 +230,7 @@ $graphics.SmoothingMode='AntiAlias'
 $outline=[Drawing.Pen]::new([Drawing.Color]::FromArgb(255,22,19,27),[single]$inputData.stroke)
 $outline.LineJoin='Round'
 $shape=[Drawing.Drawing2D.GraphicsPath]::new()
-$shape.AddString($inputData.text,$family,1,100,[Drawing.PointF]::Empty,[Drawing.StringFormat]::GenericTypographic)
+$shape.AddString($inputData.text,$family,$style,100,[Drawing.PointF]::Empty,[Drawing.StringFormat]::GenericTypographic)
 $bounds=$shape.GetBounds()
 $scale=[Math]::Min([double]($inputData.width/$bounds.Width),[double]($inputData.height/$bounds.Height))
 if ($scale*$bounds.Height -lt 14) {throw 'caption too small'}
@@ -284,11 +263,13 @@ function runMenuScript(request) {
   });
 }
 
-// Return the first installed candidate that covers every character of text.
-// Returns null on non-Windows or when no candidate can render the label.
+// Return the first installed candidate with an available style for text.
+// Returns null on non-Windows, for unusable candidates or when none is installed.
 export function resolveMenuFont(text, candidates = MENU_FONTS) {
   if (process.platform!=="win32") return null;
-  const name=runMenuScript({mode:"probe",text:String(text),fonts:Array.from(candidates,String)}).trim();
+  const fonts=candidateFonts(text,candidates);
+  if (!fonts.length) return null;
+  const name=runMenuScript({mode:"probe",text:String(text),fonts}).trim();
   return name || null;
 }
 
@@ -297,15 +278,18 @@ export function renderStrip(source,strip,text,options={}) {
     throw Error("unsupported menu label or platform");
   }
   const {w,h,fg,box}=strip;
-  const fonts=Array.isArray(options.fonts) ? options.fonts : MENU_FONTS;
-  const request={mode:"render",fonts:Array.from(fonts,String),png:restoreStrip(strip).toString("base64"),text,fg,
+  const fonts=candidateFonts(text,Array.isArray(options.fonts) ? options.fonts : MENU_FONTS);
+  if (!fonts.length) {
+    throw Object.assign(Error("no installed menu font is available for the menu label"),{code:"E_MENU_FONT"});
+  }
+  const request={mode:"render",fonts,png:restoreStrip(strip).toString("base64"),text,fg,
     width:Math.floor(w*0.88),height:Math.min(box.height,Math.floor(h*0.74)),stroke:Math.max(2,h/14)};
   let out;
   try {
     out=runMenuScript(request);
   } catch (error) {
     if (error && error.status===3) {
-      throw Object.assign(Error("no installed font covers the menu label"),{code:"E_MENU_FONT"});
+      throw Object.assign(Error("no installed menu font is available for the menu label"),{code:"E_MENU_FONT"});
     }
     throw error;
   }
