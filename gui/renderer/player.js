@@ -646,7 +646,7 @@ window.playerView = (() => {
     setHidden("export-patch", !canPackage);
     setHidden("create-copy", !canPackage);
     setHidden("migrate-saves", !ui.readable || !(ui.shared || externalPair()));
-    setHidden("desktop-shortcut", ui.shared?.external || !ui.shared?.target || !ui.installed);
+    setHidden("desktop-shortcut", !ui.shared?.target || !ui.installed);
     $("play-restore").hidden = !ui.installed && !ui.repair;
     setHidden("play-original", !ui.shared?.target || !ui.installed);
     if ($("play-original")) $("play-original").disabled = $("play-action").disabled;

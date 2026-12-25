@@ -425,7 +425,7 @@ async function runChain(cdp, chain, dir, logFile, artifacts, timeout) {
     await clickJs(cdp,"#play-dual");
     await wait('$("player-confirm").open && $("confirm-info").textContent.includes("YakushaPatch")',"install pair");
     await clickJs(cdp,"#confirm-yes");
-    await wait('!playerView.busy() && ui.shared?.external && !$("play-original").hidden && $("desktop-shortcut").hidden',"dual launch controls");
+    await wait('!playerView.busy() && ui.shared?.external && !$("play-original").hidden && !$("desktop-shortcut").hidden',"dual launch controls");
     await wait('ui.saves?.slots===1 && !$("backup-saves").hidden && !$("open-backups").hidden',"local save controls");
     const parent=path.join(dir,"yakusha","save-backups");
     if (fs.readdirSync(parent).length!==1) throw Error("First install should back up once");
@@ -437,7 +437,7 @@ async function runChain(cdp, chain, dir, logFile, artifacts, timeout) {
     await clickJs(cdp,"#play-restore");
     await wait('$("player-confirm").open',"uninstall launchers");
     await clickJs(cdp,"#confirm-yes");
-    await wait('!playerView.busy() && !ui.installed && !ui.shared',"restore standard mode");
+    await wait('!playerView.busy() && !ui.installed && !ui.shared && $("desktop-shortcut").hidden',"restore standard mode");
     if (fs.existsSync(path.join(dir,"YakushaPatch"))) throw Error("Launcher archive failed");
     if (fs.readFileSync(path.join(dir,slot),"utf8")!=="original slot") throw Error("Uninstall changed save");
     steps.push({command:"portable",ok:true,bytes:exported.bytes,backups:copies.length});

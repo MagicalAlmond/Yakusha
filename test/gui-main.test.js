@@ -179,7 +179,7 @@ test("gui-main: only the save action backs up a Ren'Py game, and only from its d
   assert.equal(fs.readFileSync(path.join(result.backup.folder,"game/saves/1-1.save"),"utf8"),"progress");
 });
 
-test("gui-main: desktop shortcut requires an intact dual install and preserves unrelated links",
+for (const engine of ["mz","rgss","krkr","renpy"]) test("gui-main: "+engine+" desktop shortcut requires an intact dual install and preserves unrelated links",
   {skip:process.platform !== "win32"},async t=>{
   const {detectProject} = await import("../src/engines/registry.js");
   const {installShared} = await import("../src/engines/rm/shared.js");
@@ -187,7 +187,18 @@ test("gui-main: desktop shortcut requires an intact dual install and preserves u
   const dir = fs.mkdtempSync(path.join(os.tmpdir(),"yakusha-link-"));
   t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
   const root = path.join(dir,"Game");
-  fs.cpSync(new URL("./fixtures/mini-mz",import.meta.url),root,{recursive:true});
+  if (engine==="mz") fs.cpSync(new URL("./fixtures/mini-mz",import.meta.url),root,{recursive:true});
+  if (engine==="renpy") {
+    fs.mkdirSync(path.join(root,"game"),{recursive:true});
+    fs.writeFileSync(path.join(root,"game","script.rpy"),'label start:\n    "Hello"\n');
+  }
+  if (engine==="rgss") {
+    fs.mkdirSync(root);
+    (await import("./rgss-fixture.js")).writeRgssProject(root);
+  }
+  if (engine==="krkr") (await import("./krkr-fixture.js")).writeKrkrProject(dir,{name:"Game",archives:[{
+    archiveName:"data.xp3",files:[{name:"scenario/story.ks",data:Buffer.from("こんにちは\n[p]\n"),mode:1}],
+  }]});
   fs.writeFileSync(path.join(root,"Game.exe"),"game");
   const get = stub.app.getPath;
   t.after(()=>{stub.app.getPath=get;delete stub.shell.writeShortcutLink;delete stub.shell.readShortcutLink;});
@@ -204,16 +215,36 @@ test("gui-main: desktop shortcut requires an intact dual install and preserves u
   const run = ()=>stub.ipcMain.__invoke("gui:desktop-shortcut",null,root);
   assert.equal((await run()).ok,false);
   const {project} = detectProject(root);
-  installShared(project,{dual:true},options=>installPlugin(project,options));
+  assert.equal(project.engine,engine);
+  if (engine==="mz") installShared(project,{dual:true},options=>installPlugin(project,options));
+  else {
+    const {runGuiCommand} = await import("../gui/handlers.js");
+    for (const [command,flags] of [["extract",{}],["translate",{provider:"mock","source-lang":engine==="renpy"?"en":"ja"}],["install",{dual:true}]]) {
+      const result = await runGuiCommand(command,[root],{flags});
+      assert.ok(result.ok,result.error?.message);
+    }
+  }
   const result = await run();
   assert.ok(result.ok,result.message);
   assert.equal(result.file,path.join(dir,"Game - 中文版 (2).lnk"));
   assert.equal((await run()).file,result.file);
   assert.equal(writes.length,1);
-  assert.equal(writes[0].details.target,path.join(root,"启动中文版.exe"));
+  const folder = engine==="mz" ? root : path.join(root,"YakushaPatch");
+  assert.equal(writes[0].details.target,path.join(folder,"启动中文版.exe"));
+  assert.equal(writes[0].details.cwd,root);
   assert.equal(writes[0].details.icon,path.join(root,"Game.exe"));
   assert.equal(fs.readFileSync(unrelated,"utf8"),"other");
+  fs.unlinkSync(path.join(root,"Game.exe"));
+  assert.equal((await run()).ok,false);
+  fs.writeFileSync(path.join(root,"Game.exe"),"game");
   fs.appendFileSync(writes[0].details.target,"modified");
+  assert.equal((await run()).ok,false);
+  if (engine==="mz") return;
+  const receipt = path.join(folder,".yakusha-local.json");
+  const record = JSON.parse(fs.readFileSync(receipt));
+  const {createHash} = await import("node:crypto");
+  record.files["启动中文版.exe"]=createHash("sha256").update(fs.readFileSync(writes[0].details.target)).digest("hex");
+  fs.writeFileSync(receipt,JSON.stringify(record));
   assert.equal((await run()).ok,false);
 });
 

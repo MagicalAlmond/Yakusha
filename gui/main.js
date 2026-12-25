@@ -47,7 +47,8 @@ import { createTrace } from "../src/pipeline/metrics.js";
 import { localFormat, localServiceUrl } from "../src/pipeline/local-service.js";
 import { monitorHistory } from "./monitor.js";
 import { getAdapter, detectProject } from "../src/engines/registry.js";
-import { backupSaves, sharedState } from "../src/engines/rm/shared.js";
+import { verifiedPortableLauncher } from "../src/engines/portable.js";
+import { backupSaves } from "../src/engines/rm/shared.js";
 import { backupLocalSaves } from "../src/engines/save-files.js";
 import { dictionaryPath, loadDictionary } from "../src/core/dict.js";
 import { databaseGlossary } from "../src/pipeline/lexicon.js";
@@ -319,11 +320,13 @@ function registerIpc() {
     try {
       if (process.platform !== "win32" || typeof root !== "string" || !path.isAbsolute(root)) return {ok:false};
       const result = detectProject(root);
-      if (!result.ok || !["mv","mz"].includes(result.adapter.id)) return {ok:false};
-      const {target} = sharedState(result.project.root);
-      const cwd = launchDirectory(result.project);
-      if (!target || !listExecutables(cwd).includes(target) || !projectState(result.project.root,result.adapter.id).installed) return {ok:false};
-      const launcher = path.join(cwd,GAME_LAUNCHER);
+      if (!result.ok) return {ok:false};
+      const {shared,installed} = projectState(result.project.root,result.adapter.id);
+      if (!installed || !shared?.target) return {ok:false};
+      const {target} = shared;
+      const cwd = shared.external ? result.project.root : launchDirectory(result.project);
+      if (!listExecutables(cwd).includes(target)) return {ok:false};
+      const launcher = shared.external ? verifiedPortableLauncher(shared) : path.join(cwd,GAME_LAUNCHER);
       const desktop = app.getPath("desktop");
       const title = path.basename(cwd)+" - 中文版";
       for (let i=1; i<=100; i++) {

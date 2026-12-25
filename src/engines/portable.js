@@ -206,14 +206,19 @@ export function installPortable(project,dict,options={}) {
   return result;
 }
 
+export function verifiedPortableLauncher(state, original = false) {
+  const exe=path.join(state.dir,launchers[original ? 1 : 0]);
+  // A package can contain a matching receipt for an untrusted executable.
+  if (!fs.readFileSync(exe).equals(fs.readFileSync(runner))) fail("请使用当前版本重新安装双入口。");
+  return exe;
+}
+
 export async function launchPortable(project,state,options) {
   const {root}=project;
   if (process.platform!=="win32") fail("双入口需要 Windows。");
   const game=selectExecutable(root,options.exe || state.target);
   if (path.basename(game).toLowerCase()!==state.target.toLowerCase()) fail("启动程序已变更，请重新设置双入口。");
-  const exe=path.join(state.dir,launchers[options.original ? 1 : 0]);
-  // Never invoke arbitrary executables from a package for automatic checks.
-  if (!fs.readFileSync(exe).equals(fs.readFileSync(runner))) fail("请使用当前版本重新安装双入口。");
+  const exe=verifiedPortableLauncher(state,options.original);
   const env=childEnvironment();
   delete env.YAKUSHA_LOCALE_PATH;
   if (options.locale==="japanese") {
