@@ -275,6 +275,16 @@ Kirikiri 的 doctor 输出同一形态：`sync` 一行是
 `ok data/patch.xp3 (N strings)`，verdict 为 `ready`。项目标题不解析，game 摘要行显示
 `(untitled)`。
 
+### 导出 Windows MV/MZ 独立汉化补丁
+
+在首页点「导出汉化补丁」，或运行以下命令。目标游戏只有一个程序时可省略 `--exe`。
+
+```bash
+node bin/yakusha.js export "/games/MyGame" --format patch --exe Game.exe --out YakushaPatch.zip
+```
+
+将 ZIP 中的 `YakushaPatch` 文件夹放在同版本原版游戏的启动程序旁边，双击「启动中文版.exe」。玩家无需安装 Yakusha，原程序仍可打开原版。详见[安装、更新与卸载](docs/gui.md#独立汉化补丁)。
+
 ### 可选：export 导出译文
 
 译文要备份、做校对或交给别人时，导出一份 JSON 快照（不是字典备份），或者导出成

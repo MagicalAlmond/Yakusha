@@ -622,6 +622,7 @@ window.playerView = (() => {
     $("play-memory").hidden = !ui.readable || !ui.extracted;
     setText("play-terms", ui.termCount ? t("terms.total", {count:ui.termCount}) : t("terms.open"));
     $("play-compare").hidden = !ui.readable || !(ui.translatedCount > 0);
+    setHidden("export-patch", !ui.shared || !ui.readable || !ui.launchers?.length || !(ui.translatedCount > 0));
     $("play-restore").hidden = !ui.installed && !ui.repair;
     setHidden("play-original", !ui.shared?.target || !ui.installed);
     if ($("play-original")) $("play-original").disabled = $("play-action").disabled;
@@ -936,6 +937,27 @@ window.playerView = (() => {
   $("play-restore").onclick = () => run("uninstall");
   $("play-original").onclick = () => launchCurrent(true);
   $("play-dual").onclick = () => run("install");
+  $("export-patch").onclick = async () => {
+    const root = currentDir;
+    if (!root || busy()) return;
+    const entry = dictionaryEntries().find(e => e.key === dictSelectedKey);
+    if (entry && $("dict-text").value !== entry.text) {
+      showToast({title:label("exportPatch"),detail:t("quality.unsaved"),kind:"warning"});
+      return;
+    }
+    const exe = dualSetup().exe || await chooseLauncher(true);
+    if (!exe || currentDir !== root) return;
+    choosing = true;
+    let out;
+    try {
+      const message = label("patchInfo",{exe,count:ui.translatedCount,pending:ui.pending});
+      if (!await ask(label("exportPatch"),message,label("savePatch"))) return;
+      out = await window.yakusha.pickSaveFile("YakushaPatch.zip",label("exportPatch"),["zip"]);
+    } finally { choosing = false; }
+    if (out && currentDir === root) await run("export",[root],{
+      format:"patch",exe,out,force:true,"source-lang":sourceLang(),
+    });
+  };
   $("open-saves").onclick = () => window.yakusha.openFolder(ui.shared.dir);
   $("open-backups").onclick = () => window.yakusha.openFolder(ui.shared.backups);
   $("backup-saves").onclick = async () => {

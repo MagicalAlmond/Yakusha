@@ -914,7 +914,7 @@ function preparePlayableMZ(root) {
     using System.Diagnostics;
     class Launcher {
       static void Main() {
-        Process.Start(@"${ELECTRON.replaceAll('"','""')}", "--no-sandbox --disable-gpu resources/app");
+        Process.Start(@"${ELECTRON.replaceAll('"','""')}", "--mute-audio --no-sandbox --disable-gpu resources/app");
       }
     }
   `);
@@ -934,6 +934,7 @@ function preparePlayableMZ(root) {
     setTimeout(() => app.exit(1), 12000);
     app.whenReady().then(async () => {
       const win = new BrowserWindow({width:760,height:440,autoHideMenuBar:true,webPreferences:{preload:path.join(__dirname,"bridge.js")}});
+      win.webContents.setAudioMuted(true);
       await win.loadFile(path.join(root,"index.html"));
       const result = await win.webContents.executeJavaScript("window.result");
       await new Promise(resolve => setTimeout(resolve,350));
@@ -1031,6 +1032,14 @@ async function checkPlaythrough(cdp, root, shots, timeout) {
     await click("#backup-saves");
     await wait('!$("backup-saves").disabled', "manual backup");
     if (fs.readdirSync(backups).length !== 2) throw new Error("Manual backup failed");
+    await click("#export-patch");
+    await wait('$("player-confirm").open && $("confirm-info").textContent.includes("YakushaPatch") && $("confirm-info").textContent.includes("Game.exe")', "offline patch preview");
+    await capture(cdp,path.join(shots,"patch-preview.png"));
+    await cdp.evaluate('$("player-confirm").close("cancel")');
+    await wait('!playerView.busy()', "cancel patch export");
+    const out = path.join(root,"patch.zip");
+    const patch = await cdp.evaluate('run("export",[currentDir],{format:"patch",exe:"Game.exe",out:'+JSON.stringify(out)+'})');
+    if (!patch.ok || patch.entries !== 32 || patch.bytes !== fs.statSync(out).size) throw new Error("Offline patch export failed: "+patch.error?.code);
     await click("#play-action");
     await wait('$("launch-choice").open',"choose executable");
     await capture(cdp,path.join(shots,"launch-choice.png"));
@@ -1691,7 +1700,7 @@ async function main() {
   // A covered test window still needs animation frames for dialog close events.
   const launchArgs = [
     ...(options.exe ? [] : ["gui/main.js"]),
-    "--remote-debugging-port=" + port, "--user-data-dir=" + profile, "--disable-gpu", "--no-sandbox",
+    "--remote-debugging-port=" + port, "--user-data-dir=" + profile, "--mute-audio", "--disable-gpu", "--no-sandbox",
     "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding", "--disable-features=CalculateNativeWinOcclusion",
   ];
   const child = spawn(executable, launchArgs, {

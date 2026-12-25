@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+- Windows MV/MZ 可从首页或 `export --format patch` 导出独立汉化 ZIP。玩家可离线启动中文版、共享原版存档、更新译文和卸载。支持校验游戏版本、备份已有存档和保护外部修改。见[操作说明](docs/gui.md#独立汉化补丁)。
+
 - Windows MV/MZ 支持在当前游戏目录生成「启动中文版.exe」。原版与中文版共用存档，首次设置前备份已有本地存档，之后可在首页手动备份。支持单脚本 MV 和命令行 `install --dual`。
 - 双入口下，旧存档中与数据库默认值一致的角色姓名、昵称和简介按当前语言显示。保留底层原值和不同于默认值的自定义姓名。
 

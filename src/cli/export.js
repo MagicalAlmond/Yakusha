@@ -112,7 +112,7 @@ function indentValue(text) {
  * exactly as it was, and the temporary file is removed.
  *
  * @param {string} file absolute target path
- * @param {string} text complete file contents
+ * @param {string|Buffer} text complete file contents
  * @param {{ force?: boolean }} [options]
  * @returns {{ bytes: number }}
  */

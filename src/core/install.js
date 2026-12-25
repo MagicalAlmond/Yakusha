@@ -60,12 +60,17 @@ export function renderPlugin(options = {}) {
   // source of truth (docs/engines.md §11), so render it on every install.
   const versionPattern = /const VERSION = "[^"]*";/;
   if (!versionPattern.test(template)) throw new Error("plugin template is missing the VERSION constant");
-  const versioned = template.replace(versionPattern, "const VERSION = " + JSON.stringify(VERSION) + ";")
+  let versioned = template.replace(versionPattern, "const VERSION = " + JSON.stringify(VERSION) + ";")
     .replace("const DUAL_START = false;", "const DUAL_START = " + (options.dual === true) + ";");
+  if (options.portable) {
+    versioned = versioned.replace('const PLUGIN_NAME = "YAKUSHA_Translator";','const PLUGIN_NAME = "YAKUSHA_Portable";')
+      .replace("params.questHeaders", () => JSON.stringify(JSON.stringify(options.portable.headers)));
+  }
   const rules = JSON.stringify(buildRules());
   const withRules = replaceBlock(versioned, "RULES", rules);
   if (!options.embed) return withRules;
-  return replaceBlock(withRules, "EMBEDDED", JSON.stringify(options.embed));
+  const json = JSON.stringify(options.embed);
+  return replaceBlock(withRules, "EMBEDDED", options.portable ? "JSON.parse(" + JSON.stringify(json) + ")" : json);
 }
 
 /**
@@ -132,18 +137,27 @@ function samePlugins(a, b) {
 /**
  * @param {import("./mzproject.js").Project} project
  * @param {{ embed?: Record<string,string>|null, parameters?: Record<string,string>, dryRun?: boolean }} [options]
- * @returns {InstallResult}
+ * @returns {string}
  */
+export function renderProjectPlugin(project, options = {}) {
+  if (!project.bundled) return renderPlugin(options);
+  const commands = [];
+  collectBundleCommands(project.root, (text, context, locator) => {
+    commands.push([context.split(":")[1], locator.split("/").pop(), text]);
+  });
+  const template = replaceBlock(renderPlugin(options), "BUNDLE", JSON.stringify({
+    styles: project.styles || [], plate:platePattern.source, args:numericArgs.source, dynamic:dynamicPlate.source,
+  }));
+  return replaceBlock(template, "BUNDLE_COMMANDS", JSON.stringify(commands));
+}
+
+/** @returns {InstallResult} */
 export function installPlugin(project, options = {}) {
+  if (fs.existsSync(path.join(project.pluginDir,"YAKUSHA_Portable.js"))) {
+    throw Object.assign(new Error("请先从 YakushaPatch 卸载独立汉化补丁，再使用本地安装。"),{code:"E_IO"});
+  }
   if (project.bundled) {
-    const commands = [];
-    collectBundleCommands(project.root, (text, context, locator) => {
-      commands.push([context.split(":")[1], locator.split("/").pop(), text]);
-    });
-    const template = replaceBlock(renderPlugin(options), "BUNDLE", JSON.stringify({
-      styles: project.styles || [], plate:platePattern.source, args:numericArgs.source, dynamic:dynamicPlate.source,
-    }));
-    const script = replaceBlock(template, "BUNDLE_COMMANDS", JSON.stringify(commands));
+    const script = renderProjectPlugin(project,options);
     return installHtml(project, path.join(project.pluginDir, PLUGIN_FILE),
       project.indexPath + BACKUP_SUFFIX, script, options.dryRun === true);
   }

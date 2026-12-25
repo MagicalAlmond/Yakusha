@@ -114,7 +114,7 @@ const COMMAND_OPTIONS = {
   ocr: ["image", "ocr-provider", "ocr-url", "ocr-api-key", "ocr-path", "tessdata-dir", "lang", "psm", "out"],
   extract: ["prune","renpy-source"],
   status: [],
-  export: ["out", "format", "flat", "force"],
+  export: ["out", "format", "flat", "force", "exe", "source-lang"],
   import: ["from", "format", "strategy", "dry-run", "create"],
   launch: ["exe", "original", "locale", "locale-path"],
   uninstall: ["dry-run"],
