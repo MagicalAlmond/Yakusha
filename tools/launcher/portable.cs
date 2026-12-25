@@ -330,6 +330,30 @@ static class Portable {
     static void ReleaseLink(object link) {
         if(link!=null && Marshal.IsComObject(link))Marshal.FinalReleaseComObject(link);
     }
+    [DllImport("kernel32.dll", CharSet=CharSet.Unicode, EntryPoint="GetLongPathNameW", ExactSpelling=true, SetLastError=true)]
+    static extern uint GetLongPathNameW([MarshalAs(UnmanagedType.LPWStr)] string shortPath,
+        [Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder longPath, uint cchBuffer);
+    static string TrimPath(string value) {
+        string trimmed=value.TrimEnd('\\','/');
+        if(trimmed.Length==2 && trimmed[1]==':')trimmed+="\\";
+        return trimmed;
+    }
+    static string NormalizePath(string value) {
+        if(String.IsNullOrEmpty(value))return "";
+        string full;
+        try { full=TrimPath(Path.GetFullPath(value)); } catch { return value; }
+        var buffer=new StringBuilder(32768);
+        uint length=GetLongPathNameW(full,buffer,(uint)buffer.Capacity);
+        if(length>0 && length<(uint)buffer.Capacity) {
+            string expanded=buffer.ToString(0,(int)length);
+            try { expanded=TrimPath(Path.GetFullPath(expanded)); } catch {}
+            if(expanded.Length>0)full=expanded;
+        }
+        return full;
+    }
+    static bool SamePath(string left,string right) {
+        return String.Equals(NormalizePath(left),NormalizePath(right),StringComparison.OrdinalIgnoreCase);
+    }
     static void SaveLink(string file,string target,string cwd,string icon,string description) {
         IShellLinkW link=NewLink();
         try {
@@ -388,10 +412,10 @@ static class Portable {
                         old=OpenLink(dest);
                         int iconIndex;
                         string iconPath=LinkIconLocation(old,out iconIndex);
-                        if(String.Equals(LinkTarget(old),launcher,StringComparison.OrdinalIgnoreCase) &&
+                        if(SamePath(LinkTarget(old),launcher) &&
                            String.IsNullOrEmpty(LinkArguments(old)) &&
-                           String.Equals(LinkWorkingDirectory(old),Root,StringComparison.OrdinalIgnoreCase) &&
-                           String.Equals(iconPath,game,StringComparison.OrdinalIgnoreCase) && iconIndex==0)return;
+                           SamePath(LinkWorkingDirectory(old),Root) &&
+                           SamePath(iconPath,game) && iconIndex==0)return;
                     } catch(COMException) {
                         /* Preserve unreadable links. */
                     } finally { ReleaseLink(old); }

@@ -187,6 +187,34 @@ static class Patch {
         } catch { Write(runtime,basis,true); throw; }
     }
 
+    [DllImport("kernel32.dll", CharSet=CharSet.Unicode, EntryPoint="GetLongPathNameW", ExactSpelling=true, SetLastError=true)]
+    static extern uint GetLongPathNameW([MarshalAs(UnmanagedType.LPWStr)] string shortPath,
+        [Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder longPath, uint cchBuffer);
+
+    static string TrimPath(string value) {
+        string trimmed = value.TrimEnd('\\','/');
+        if (trimmed.Length == 2 && trimmed[1] == ':') trimmed += "\\";
+        return trimmed;
+    }
+
+    static string NormalizePath(string value) {
+        if (String.IsNullOrEmpty(value)) return "";
+        string full;
+        try { full = TrimPath(Path.GetFullPath(value)); } catch { return value; }
+        var buffer = new StringBuilder(32768);
+        uint length = GetLongPathNameW(full,buffer,(uint)buffer.Capacity);
+        if (length > 0 && length < (uint)buffer.Capacity) {
+            string expanded = buffer.ToString(0,(int)length);
+            try { expanded = TrimPath(Path.GetFullPath(expanded)); } catch {}
+            if (expanded.Length > 0) full = expanded;
+        }
+        return full;
+    }
+
+    static bool SamePath(string left, string right) {
+        return String.Equals(NormalizePath(left),NormalizePath(right),StringComparison.OrdinalIgnoreCase);
+    }
+
     static IShellLinkW NewLink() {
         return (IShellLinkW)Activator.CreateInstance(
             Type.GetTypeFromCLSID(new Guid("00021401-0000-0000-C000-000000000046")));
@@ -230,6 +258,18 @@ static class Patch {
         return LinkText(buffer);
     }
 
+    static string LinkWorkingDirectory(IShellLinkW link) {
+        var buffer = new StringBuilder(32768);
+        link.GetWorkingDirectory(buffer,buffer.Capacity);
+        return LinkText(buffer);
+    }
+
+    static string LinkIconLocation(IShellLinkW link, out int index) {
+        var buffer = new StringBuilder(32768);
+        link.GetIconLocation(buffer,buffer.Capacity,out index);
+        return LinkText(buffer);
+    }
+
     static void Shortcut(string dir, string package, string game) {
         string launcher = Child(package,"启动中文版.exe");
         Require(File.Exists(launcher) && Directory.Exists(dir),"找不到中文启动器或桌面目录。");
@@ -240,16 +280,19 @@ static class Patch {
             for (int i=1; i<=100; i++) {
                 string dest = Child(dir,title+(i==1 ? "" : " ("+i+")")+".lnk");
                 if (File.Exists(dest)) {
-                    string target = null, arguments = null;
+                    string target = null, arguments = null, cwd = null, icon = null;
+                    int iconIndex = -1;
                     IShellLinkW previous = null;
                     try {
                         previous = OpenLink(dest);
                         target = LinkTarget(previous);
                         arguments = LinkArguments(previous);
+                        cwd = LinkWorkingDirectory(previous);
+                        icon = LinkIconLocation(previous,out iconIndex);
                     } catch (COMException) { /* Preserve unreadable links. */ }
                     finally { ReleaseLink(previous); }
-                    if (String.Equals(target,launcher,StringComparison.OrdinalIgnoreCase) &&
-                        String.IsNullOrEmpty(arguments)) return;
+                    if (SamePath(target,launcher) && String.IsNullOrEmpty(arguments) &&
+                        SamePath(cwd,Host) && SamePath(icon,game) && iconIndex == 0) return;
                     continue;
                 }
                 File.Move(temp,dest);
