@@ -1,5 +1,14 @@
 # 开发交接文档（DEVLOG）
 
+## 2026-12-26 · 有序外部存档目录的逐项管理（Yakusha开发 群）
+
+**基线**　`7b9c7253d2b108b29f50565e81ebc7c6dbc52c59`（当前 `origin/main`）；本地分支 `feat/external-save-manager`，只追加本地提交，未推送、未开 PR、未改写历史。工作树从固定基线新建，不修改主目录旧稿或其它 worktree。
+
+- **选择理由**　上一轮交付了最多 8 个有序外部存档目录，但首页只能追加和“清除全部”，无法逐项移除或调整顺序；而迁移按添加顺序配对，调整顺序只能清空后重新添加，容易误操作。补齐逐项管理是当前最合理、边界最清晰且无需真实游戏样本的确定性缺口；自动发现 AppData/云端、商业 Ren’Py/第三方插件、原生 MZ 宿主和日志窗口文字仍缺少可复现样本或会扩大自动扫描风险，继续留作未验项。
+- **UI 与失败语义**　首页在有外部目录时显示「管理外部存档目录…」对话框：逐项列出路径，提供上移、下移、移除和添加目录，最多仍受后端 8 个目录/重复/包含/链接校验约束。每次操作立即通过既有 `gui:external-saves` 数组 IPC 写回；请求期间锁定按钮并显示进行中文案，成功后用返回的 `externals` 刷新列表，失败时保留当前列表、保留旧配置并同时显示行内错误与 toast；关闭对话框时刷新首页状态。原有快速添加、清除全部、旧字符串/`null` IPC 和 schema 1/2 配置保持兼容。
+- **测试与文档**　扩展 `test/external-saves.test.js` 验证引擎层重排、移除与 schema 1/2 切换，扩展 `test/gui-main.test.js` 验证数组 IPC 重排、移除以及重复/缺失/游戏目录内/超上限失败时原配置不变，`test/gui-renderer.test.js` 增加 `player.js` 引用 ID 的页面存在性检查。全量 `node --test --test-reporter=spec "test/*.test.js"` 在本地 Node 24.14.0 为 **1309/1309** 通过（本地 Windows 验证将 `TEMP`/`TMP` 指向工作区内目录以避开沙箱临时目录删除限制）。同步更新 `docs/gui.md`、`docs/limitations.md`、`docs/games.md`、`docs/roadmap.md` 与 `CHANGELOG.md`。
+- **未验项**　未做真实 GUI 窗口点击验收（仅静态页面 ID、i18n 与 IPC/引擎测试）；未自动发现 AppData/文档/云端或第三方插件路径，未在真实第三方插件或商业 Ren’Py 样本上验证布局，未合并索引，未启动真实游戏；本轮未修改 C# 或 `.exe`。
+
 ## 2026-12-26 · 最多 8 个有序外部存档目录（Yakusha开发 群）
 
 **基线**　`e6ec9ac53fa1f3f4e76e8c5ff34201daf23fa25c`（当前 `origin/main`）；本地分支 `feat/multiple-external-saves`，只追加本地提交，未推送、未开 PR、未改写历史。工作树从固定基线新建，不修改主目录旧稿或其它 worktree。

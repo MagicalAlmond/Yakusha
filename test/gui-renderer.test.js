@@ -553,6 +553,12 @@ test("every id the renderer looks up exists in the page", () => {
   for (const id of ids) {
     assert.match(html, new RegExp('id="' + id + '"'), "index.html is missing #" + id);
   }
+  const player = fs.readFileSync(path.join(ROOT, "gui", "renderer", "player.js"), "utf8");
+  const playerIds = new Set([...player.matchAll(/\$\("([^"]+)"\)/g)].map((match) => match[1]));
+  assert.ok(playerIds.size > 0);
+  for (const id of playerIds) {
+    assert.match(html, new RegExp('id="' + id + '"'), "index.html is missing #" + id);
+  }
 });
 
 test("the workspace includes translation monitoring, settings tabs and no SmartScreen note", () => {

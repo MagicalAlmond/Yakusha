@@ -224,6 +224,28 @@ test("gui-main: external save folder is configured per game and included in back
   assert.equal(multiBackup.backup.files,3);
   assert.equal(fs.readFileSync(path.join(multiBackup.backup.folder,"external/1/2-2.save"),"utf8"),"external");
   assert.equal(fs.readFileSync(path.join(multiBackup.backup.folder,"external/2/3-3.save"),"utf8"),"external two");
+  const reordered=await call("external-saves",{root,dir:[second,external]});
+  assert.equal(reordered.ok,true,reordered.message);
+  assert.deepEqual(reordered.externals,[path.resolve(second),path.resolve(external)]);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(root,"yakusha","save-paths.json"),"utf8")),
+    {schema:2,external:[path.resolve(second),path.resolve(external)]});
+  const removed=await call("external-saves",{root,dir:[second]});
+  assert.equal(removed.ok,true,removed.message);
+  assert.deepEqual(removed.externals,[path.resolve(second)]);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(root,"yakusha","save-paths.json"),"utf8")),
+    {schema:1,external:path.resolve(second)});
+  for (const bad of [
+    [second,path.join(base,"missing")],
+    [second,second],
+    [second,game],
+    Array.from({length:9},()=>second),
+  ]) {
+    const failed=await call("external-saves",{root,dir:bad});
+    assert.equal(failed.ok,false);
+    assert.ok(failed.message);
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(root,"yakusha","save-paths.json"),"utf8")),
+      {schema:1,external:path.resolve(second)});
+  }
   const cleared=await call("external-saves",{root,dir:null});
   assert.equal(cleared.ok,true,cleared.message);
   assert.equal(cleared.external,"");

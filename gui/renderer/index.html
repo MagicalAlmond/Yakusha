@@ -145,6 +145,7 @@
                 <button id="backup-saves" type="button" data-i18n="player.backup" hidden></button>
                 <button id="open-backups" type="button" data-i18n="player.backups" hidden></button>
                 <button id="external-saves" type="button" data-i18n="player.externalSaves" hidden></button>
+                <button id="manage-external-saves" type="button" data-i18n="player.manageExternalSaves" hidden></button>
                 <button id="clear-external-saves" type="button" data-i18n="player.clearExternalSaves" hidden></button>
                 <span id="save-path" dir="auto"></span>
               </div>
@@ -604,6 +605,16 @@
         <button class="btn" id="migration-close" type="button" data-i18n="player.dismiss"></button>
         <button class="btn primary" id="migration-apply" type="button" data-i18n="player.applyMigration" disabled></button>
       </div>
+    </footer>
+  </dialog>
+  <dialog id="external-saves-dialog" aria-labelledby="external-saves-title">
+    <h2 id="external-saves-title" data-i18n="player.manageExternalSaves"></h2>
+    <p data-i18n="player.externalManagerHelp"></p>
+    <div id="external-saves-list"></div>
+    <p id="external-saves-status" role="status"></p>
+    <footer class="hero-actions">
+      <button class="btn" id="external-saves-add" type="button" data-i18n="player.externalAdd"></button>
+      <button class="btn primary" id="external-saves-done" type="button" data-i18n="player.externalDone"></button>
     </footer>
   </dialog>
   <dialog id="launch-choice" aria-labelledby="launch-heading">

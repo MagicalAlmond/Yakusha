@@ -25,6 +25,7 @@ window.playerView = (() => {
   let mode = read("yakusha.theme", "auto");
   let active = "", started = 0, note = "", choosing = false, guided = false;
   let service = {}, coverRoot, stars = false, pricePerMillion = 0, plannedTokens = 0;
+  let externalManager = null;
   const busy = () => Boolean(active || choosing);
   const configured = () => service.model && ["openai", "compatible"].includes(service.provider);
   const serviceName = () => service.provider === "mock" ? label("demo") : configured() ? service.model : label("need");
@@ -195,6 +196,10 @@ window.playerView = (() => {
 
   function externalPair() {
     return ["rgss","krkr","renpy"].includes(ui.engine);
+  }
+  function currentExternals() {
+    const saves = ui.saves || ui.shared;
+    return saves?.externals || (saves?.external ? [saves.external] : []);
   }
   function dualSetup(requested=false) {
     if ((!ui.shared && !(requested && externalPair())) || !ui.launchers?.length) return {};
@@ -655,7 +660,7 @@ window.playerView = (() => {
       !ui.shared || !ui.installed || !ui.launchers?.length ||
       Boolean(ui.shared.target && (!preferredLauncher() || preferredLauncher() === ui.shared.target)));
     const saves = ui.saves || ui.shared;
-    const externals = saves?.externals || (saves?.external ? [saves.external] : []);
+    const externals = currentExternals();
     setHidden("save-controls", !has || (!ui.readable && !saves?.unavailable));
     setText("save-path", saves?.unavailable ? label("unsafeSaves") :
       [saves?.dir && (saves.files || saves.backups) && !externals.includes(saves.dir) ? saves.dir : "",
@@ -667,6 +672,8 @@ window.playerView = (() => {
     setHidden("open-backups", !saves?.backups);
     setHidden("external-saves", !ui.readable);
     setText("external-saves", label("externalSaves"));
+    setHidden("manage-external-saves", !ui.readable || !externals.length);
+    setText("manage-external-saves", label("manageExternalSaves"));
     setHidden("clear-external-saves", !externals.length);
     for (const el of $("game-controls").querySelectorAll("button, select")) el.disabled = busy();
     $("vx-menu").hidden = !(ui.engine === "rgss" && String(ui.engineVersion) === "2" && sourceLang() === "ja" && ui.extracted);
@@ -1169,16 +1176,13 @@ window.playerView = (() => {
     if (!root || busy()) return;
     const dir = await window.yakusha.pickDirectory();
     if (!dir || root !== currentDir) return;
-    const current = (ui.saves || ui.shared)?.externals ||
-      ((ui.saves || ui.shared)?.external ? [(ui.saves || ui.shared).external] : []);
-    try { await updateExternalSaves(root,[...current,dir],dir); }
+    try { await updateExternalSaves(root,[...currentExternals(),dir],dir); }
     catch (error) { showToast({title:label("externalSaves"),kind:"error",detail:error.message}); }
     finally { render(); }
   };
   $("clear-external-saves").onclick = async () => {
     const root = currentDir;
-    const paths = (ui.saves || ui.shared)?.externals ||
-      ((ui.saves || ui.shared)?.external ? [(ui.saves || ui.shared).external] : []);
+    const paths = currentExternals();
     if (!root || !paths.length || busy()) return;
     if (!await ask(label("clearExternalSaves"),label("clearExternalHelp",{paths:paths.join("\n")}),label("clearExternalSaves"))) return;
     if (root !== currentDir) return;
@@ -1186,6 +1190,117 @@ window.playerView = (() => {
     catch (error) { showToast({title:label("clearExternalSaves"),kind:"error",detail:error.message}); }
     finally { render(); }
   };
+  const externalDialog = $("external-saves-dialog");
+  function renderExternalManager() {
+    const list = $("external-saves-list");
+    list.replaceChildren();
+    const manager = externalManager;
+    if (!manager) return;
+    const locked = Boolean(manager.busy || manager.picking);
+    if (!manager.dirs.length) {
+      const empty = document.createElement("p");
+      empty.textContent = label("externalEmpty");
+      list.append(empty);
+    }
+    manager.dirs.forEach((dir,index) => {
+      const row = document.createElement("div");
+      row.className = "external-save-row";
+      const path = document.createElement("span");
+      path.className = "external-save-path";
+      path.dir = "auto";
+      path.textContent = dir;
+      path.title = dir;
+      const actions = document.createElement("div");
+      actions.className = "external-save-actions";
+      const addButton = (key, disabled, handler) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "btn small";
+        button.textContent = label(key);
+        button.disabled = Boolean(disabled || locked);
+        button.onclick = handler;
+        actions.append(button);
+      };
+      addButton("externalMoveUp", index === 0, () => reorderExternal(index, index - 1));
+      addButton("externalMoveDown", index === manager.dirs.length - 1, () => reorderExternal(index, index + 1));
+      addButton("externalRemove", false, () => applyExternalManager(manager.dirs.filter((_, position) => position !== index), "removed", dir));
+      row.append(path, actions);
+      list.append(row);
+    });
+    $("external-saves-add").disabled = locked;
+    $("external-saves-done").disabled = locked;
+    $("external-saves-add").textContent = label("externalAdd");
+    $("external-saves-done").textContent = label("externalDone");
+  }
+  function reorderExternal(from, to) {
+    const manager = externalManager;
+    if (!manager || manager.busy || manager.picking || to < 0 || to >= manager.dirs.length || from === to) return;
+    const next = [...manager.dirs];
+    const [moved] = next.splice(from, 1);
+    next.splice(to, 0, moved);
+    applyExternalManager(next, "reordered");
+  }
+  async function applyExternalManager(nextDirs, outcome, path) {
+    const manager = externalManager;
+    if (!manager || manager.busy || manager.picking) return;
+    const root = manager.root;
+    manager.busy = true;
+    setText("external-saves-status", label("externalWorking"));
+    renderExternalManager();
+    try {
+      const result = await window.yakusha.externalSaves(root, nextDirs);
+      if (manager !== externalManager || root !== currentDir) return;
+      if (!result?.ok) throw new Error(result?.message || label("failed"));
+      manager.dirs = result.externals || [];
+      setText("external-saves-status", outcome === "removed" ? label("externalRemoved", {path}) :
+        outcome === "reordered" ? label("externalReordered") :
+        label("externalSaved", {path:path || result.external || ""}));
+    } catch (error) {
+      if (manager !== externalManager) return;
+      setText("external-saves-status", error.message);
+      showToast({title:label("externalSaves"),kind:"error",detail:error.message});
+    } finally {
+      if (manager === externalManager) {
+        manager.busy = false;
+        renderExternalManager();
+      }
+    }
+  }
+  $("manage-external-saves").onclick = () => {
+    const root = currentDir;
+    if (!root || busy()) return;
+    externalManager = {root, dirs:[...currentExternals()], busy:false, picking:false};
+    setText("external-saves-status", "");
+    renderExternalManager();
+    externalDialog.showModal();
+  };
+  $("external-saves-add").onclick = async () => {
+    const manager = externalManager;
+    if (!manager || manager.busy || manager.picking) return;
+    manager.picking = true;
+    renderExternalManager();
+    let dir;
+    try { dir = await window.yakusha.pickDirectory(); }
+    finally {
+      manager.picking = false;
+      if (manager === externalManager) renderExternalManager();
+    }
+    if (!dir || manager !== externalManager || manager.root !== currentDir) return;
+    await applyExternalManager([...manager.dirs, dir], "added", dir);
+  };
+  $("external-saves-done").onclick = () => {
+    if (externalManager?.busy || externalManager?.picking) return;
+    externalDialog.close();
+  };
+  externalDialog.addEventListener("cancel", event => {
+    if (externalManager?.busy || externalManager?.picking) event.preventDefault();
+  });
+  externalDialog.addEventListener("close", async () => {
+    const root = externalManager?.root;
+    externalManager = null;
+    setText("external-saves-status", "");
+    if (root && root === currentDir) await refreshProjectState(root, ui.engine);
+  });
   $("play-import").onclick = () => $("import-run").click();
   $("play-lang").onchange = () => {
     $("source-lang").value = $("play-lang").value;

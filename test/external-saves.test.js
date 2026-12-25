@@ -132,6 +132,13 @@ test("multiple external save directories use ordered schema 2 and reject overlap
     assert.throws(()=>setExternalSaveDirs(project,bad),{code:"E_IO"});
     assert.deepEqual(externalSaveDirs(project),[path.resolve(first),path.resolve(second)]);
   }
+  assert.deepEqual(setExternalSaveDirs(project,[second,first]),[path.resolve(second),path.resolve(first)]);
+  assert.deepEqual(externalSaveDirs(project),[path.resolve(second),path.resolve(first)]);
+  assert.deepEqual(JSON.parse(read(root,"yakusha/save-paths.json")),
+    {schema:2,external:[path.resolve(second),path.resolve(first)]});
+  assert.deepEqual(setExternalSaveDirs(project,[first]),[path.resolve(first)]);
+  assert.deepEqual(JSON.parse(read(root,"yakusha/save-paths.json")),{schema:1,external:path.resolve(first)});
+  assert.deepEqual(setExternalSaveDirs(project,[first,second]),[path.resolve(first),path.resolve(second)]);
   for (let index=0;index<MAX_EXTERNAL_DIRS;index+=1) fs.mkdirSync(path.join(base,"slot-"+index));
   const many=Array.from({length:MAX_EXTERNAL_DIRS},(_,index)=>path.join(base,"slot-"+index));
   assert.deepEqual(setExternalSaveDirs(project,many),many.map(dir=>path.resolve(dir)));
