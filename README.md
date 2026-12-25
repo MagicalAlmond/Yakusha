@@ -283,7 +283,7 @@ Kirikiri 的 doctor 输出同一形态：`sync` 一行是
 node bin/yakusha.js export "/games/MyGame" --format patch --exe Game.exe --out YakushaPatch.zip
 ```
 
-将 ZIP 中的 `YakushaPatch` 文件夹放在同版本原版游戏的启动程序旁边，双击「启动中文版.exe」。玩家无需安装 Yakusha，原程序仍可打开原版。详见[安装、更新与卸载](docs/gui.md#独立汉化补丁)。
+将 ZIP 中的 `YakushaPatch` 文件夹放在同版本原版游戏的启动程序旁边，双击「启动中文版.exe」。玩家无需安装 Yakusha，原程序仍可打开原版。五引擎完整 ZIP 均带「创建桌面快捷方式.exe」，校验游戏、补丁和中文启动器后在桌面创建中文入口，保留同名文件。详见[安装、更新与卸载](docs/gui.md#独立汉化补丁)。
 
 RGSS、Kirikiri 和 Ren’Py 也可以用 `node bin/yakusha.js install "/games/MyGame" --dual --exe Game.exe` 直接设置两个入口。首次设置会备份游戏目录内识别到的存档。系统目录、云端和自定义路径请另行备份。参阅[三引擎使用说明](docs/gui.md#rgsskirikiri-和-renpy-双入口)了解备份范围、区域启动、退出清理和更新。只分享有权分发的译文、脚本和图片。
 

@@ -47,6 +47,23 @@
 
 启动前已在专用测试副本静音，RGSS 和 Kirikiri 的音频资源替换为无声样本，Ren’Py 使用无声驱动。Kirikiri 的 XP3 指纹会随静音变化，另外对含原音频的归档导出并执行只读预检，未运行有声副本。三款的启动程序和核心数据均通过启动前后校验，退出未留临时占用记录。本地安装均得到 `doctor ready`，卸载保留词典。测试范围为启动、标题、卸载及回滚，未验证跨语言读写存档或完整剧情。
 
+## 离线 ZIP 快捷方式验收
+
+2026-12-25 在 Windows 上对 RGSS、Kirikiri、Ren’Py 的合成项目导出完整 ZIP，使用 `tar.exe` 解压到含中文与空格的路径并移动目录。解压后没有本地安装记录；三引擎 ZIP 均含「创建桌面快捷方式.exe」和更新后的使用说明，本地安装目录不含该工具。通过工具 `--shortcut <隔离桌面>` 实际写入 Windows `.lnk`，再用 WScript.Shell 回读：目标为 `YakushaPatch/启动中文版.exe`，工作目录为游戏根目录，图标为同目录 `Game.exe` 第 0 项，参数为空。
+
+- 重复执行复用同一链接；同名普通文件保留并新建编号链接；同名目录保留；已有链接被加上参数后不复用，新建下一个编号链接并保留原文件。
+- 缺失桌面目录或桌面路径为普通文件、游戏程序缺失或被改动、补丁载荷或清单损坏、缺少参数、相对桌面路径、多余参数以及使用非约定程序名调用均返回非零或用法错误，未写入快捷方式；失败后没有遗留临时 GUID 链接。
+- 五引擎中 MV/MZ 的完整包与更新包沿用既有工具；本轮实现覆盖 RGSS、Kirikiri 和 Ren’Py 的离线完整包。本地双入口首页快捷方式已在 0f0e212 的合成测试中覆盖。
+
+### 静音双击实测（RGSS VX-A）
+
+使用前轮已替换为无声资源的 RGSS VX-A 隔离样本制作新副本，启动前校验 336 个 WAV 全部为 22050 帧零 PCM、`Game.ini` 无 RTP，并把记录写入临时 `mute.jsonl` 和 `mute-launch.json`。在隔离 scratch 目录中从原版词典导出 451,524 字节的新 ZIP，解压到新副本，在隔离桌面创建链接，设置隔离的 `APPDATA`、`LOCALAPPDATA`、`USERPROFILE`、`TEMP` 后通过 ShellExecute 打开该 `.lnk`（等同双击）。
+
+- 首次试跑暴露：宿主若同时导出大小写重复的环境变量（如 `NO_PROXY` 与 `no_proxy`），.NET Framework 的 `ProcessStartInfo.EnvironmentVariables` 会抛异常。启动器现在会在入口处规范化当前进程环境；重建后重新导出 ZIP、重新创建并回读链接，再做静音校验和双击。
+- 双击后中文入口启动并自动退出，捕获的入口/游戏 PID 均结束，无残留进程、租约或临时原生组件；仅保留 `yakusha/native/rgss-hook.log`。日志含 `bootstrap ready`、`dictionary loaded: 736 entries`、`font set: Microsoft YaHei UI`。
+- 存档回读写入 `readback2.txt` 为 `2,12,9,2,1,1,3,2,2,2,2,1,1`，与前轮中文入口一致，`err.txt` 不存在。除重建 ZIP 后替换的四个启动器文件外，游戏程序、数据、音频、`Game.ini` 和补丁载荷哈希均未改变；新增文件只有隔离副本中的 `Save2.rvdata`、`readback2.txt` 和 hook 日志。
+- 快捷方式与记录仅留在隔离 scratch 目录，未修改真实用户桌面或既有存档。此次实机只覆盖 VX-A 的启动、读档和中文词典加载，未点击界面确认画面或通关；Kirikiri 与 Ren’Py 的离线 ZIP 工具仅由合成项目验收，未做真实双击。其他 RGSS 版本和商业 Ren’Py 样本仍待覆盖。
+
 ## MV-I 单脚本封装
 
 ### 差分更新与快捷方式验收

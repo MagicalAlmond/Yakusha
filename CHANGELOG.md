@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+- RGSS、Kirikiri 和 Ren’Py 的离线完整 ZIP 也提供「创建桌面快捷方式.exe」。沿用 MV/MZ 约定，先校验游戏程序、补丁文件和中文启动器，再在桌面创建带游戏图标、空参数的中文入口；保留同名文件与目录，异常或版本不符时停止。见[快捷方式说明](docs/gui.md#差分更新与桌面快捷方式)。
+
 - RGSS、Kirikiri、Ren’Py 支持识别游戏目录内的存档、首次设置双入口前自动备份和首页手动备份。VX 默认姓名按角色和原名匹配显示，保留存档原值与自定义名字。见[跨语言存档实测](docs/games.md#三引擎跨语言存档验收)。
 
 - Windows RGSS、Kirikiri 和 Ren’Py 新增本地双入口及独立完整 ZIP。按引擎检查游戏和补丁版本，临时文件按记录和内容校验后清理。见[三引擎实测](docs/games.md#三引擎双入口验收)。

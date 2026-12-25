@@ -1,5 +1,6 @@
 // Framework v4 csc /nologo /codepage:65001 /target:winexe /optimize+ /out:src\engines\portable-runner.exe tools\launcher\portable.cs
 using System;
+using System.Collections;
 using System.IO;
 using System.Text;
 using System.Collections.Generic;
@@ -25,6 +26,15 @@ static class Portable {
     static readonly UTF8Encoding Utf = new UTF8Encoding(false);
     static readonly string[] Native = {"yakusha_rgss_hook.dll","libunwind.dll","yakusha_injector.exe","bootstrap.rb","dictionary.txt"};
     static void Check(bool ok,string message) { if (!ok) throw new IOException(message); }
+    // .NET Framework builds a case-insensitive dictionary from the process
+    // environment; hosts that export case-variant duplicates make
+    // ProcessStartInfo.EnvironmentVariables throw before the game can start.
+    static void CleanEnvironment() {
+        var seen=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var names=new List<string>();
+        foreach(DictionaryEntry entry in Environment.GetEnvironmentVariables())names.Add((string)entry.Key);
+        foreach(string name in names)if(!seen.Add(name))Environment.SetEnvironmentVariable(name,null);
+    }
     static string Child(string dir,string leaf) {
         Check(!String.IsNullOrEmpty(leaf) && leaf.IndexOfAny(Path.GetInvalidFileNameChars())<0 &&
             leaf.TrimEnd(' ','.')==leaf,"文件名无效。");
@@ -124,7 +134,43 @@ static class Portable {
         for(int i=0;i<rows.Length-1;i++)if(File.Exists(dest[i]))File.Delete(dest[i]);
         File.Delete(lease);
     }
-    static void Run(string action){
+    static void Shortcut(string desktop,string game) {
+        string launcher=Child(Dir,"启动中文版.exe");
+        Check(File.Exists(launcher) && Digest(launcher)==Digest(Application.ExecutablePath),
+            "中文启动器缺失或已改变，请重新解压完整补丁。");
+        Check(Path.IsPathRooted(desktop) && Directory.Exists(desktop),"找不到桌面目录。");
+        string title=new DirectoryInfo(Root).Name;
+        if(String.IsNullOrEmpty(title) || title.IndexOfAny(Path.GetInvalidFileNameChars())>=0)title="游戏";
+        title+=" - 中文版";
+        dynamic shell=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell",true));
+        string temp=Path.Combine(desktop,Guid.NewGuid().ToString("N")+".lnk");
+        try {
+            dynamic link=shell.CreateShortcut(temp);
+            link.TargetPath=launcher;
+            link.WorkingDirectory=Root;
+            link.IconLocation=game+",0";
+            link.Description=title;
+            link.Save();
+            for(int i=1;i<=100;i++) {
+                string dest=Child(desktop,title+(i==1?"":" ("+i+")")+".lnk");
+                if(Directory.Exists(dest))continue;
+                if(File.Exists(dest)) {
+                    try {
+                        dynamic old=shell.CreateShortcut(dest);
+                        if(String.Equals(old.TargetPath,launcher,StringComparison.OrdinalIgnoreCase) &&
+                           String.IsNullOrEmpty(old.Arguments) &&
+                           String.Equals(old.WorkingDirectory,Root,StringComparison.OrdinalIgnoreCase) &&
+                           String.Equals(old.IconLocation,link.IconLocation,StringComparison.OrdinalIgnoreCase))return;
+                    } catch(System.Runtime.InteropServices.COMException) { /* Preserve unreadable links. */ }
+                    continue;
+                }
+                File.Move(temp,dest);
+                return;
+            }
+            throw new IOException("同名快捷方式过多。");
+        } finally { if(File.Exists(temp))File.Delete(temp); }
+    }
+    static void Run(string action,string desktop){
         PackageInfo m;
         using(var f=File.OpenRead(Child(Dir,"manifest.json"))){
             Check(f.Length<8192,"清单无效。");
@@ -151,6 +197,7 @@ static class Portable {
             !File.Exists(Child(data,"yakusha_translation.rpyc")),"请先卸载本地翻译。");
         Check(VersionHash(m,data)==m.data,"游戏数据版本不匹配。");
         if(action=="--check")return;
+        if(action=="--shortcut"){Shortcut(desktop,game);return;}
         bool zh=action=="--zh";
         if(!zh || dest.Length==0){Play(game,m,zh,native);return;}
         Directory.CreateDirectory(home);
@@ -167,16 +214,20 @@ static class Portable {
         } finally { if(Running(game)==null)Cleanup(lease,dest,m); }
     }
     [STAThread]static int Main(string[] args){
+        CleanEnvironment();
         string name=Path.GetFileName(Application.ExecutablePath);
         bool quiet=args.Length>0;
         string action=quiet?args[0]:name=="启动中文版.exe"?"--zh":name=="启动原版.exe"?"--original":
-            name=="清理临时补丁.exe"?"--uninstall":"";
-        if(action=="" || (quiet && action!="--check" && action!="--uninstall"))return 2;
+            name=="清理临时补丁.exe"?"--uninstall":name=="创建桌面快捷方式.exe"?"--shortcut":"";
+        if(action=="" || (quiet && action!="--check" && action!="--uninstall" && action!="--shortcut"))return 2;
+        if(quiet && action=="--shortcut" && (name!="创建桌面快捷方式.exe" || args.Length!=2 || !Path.IsPathRooted(args[1])))return 2;
         try{
             using(var gate=new System.Threading.Mutex(false,"Local\\YakushaOffline-"+Hash(Root.ToUpperInvariant()))){
                 Check(gate.WaitOne(0),"游戏或补丁正在运行。请先关闭游戏。");
-                try {Run(action);}finally{gate.ReleaseMutex();}
+                try {Run(action,action!="--shortcut" ? null : quiet ? args[1] :
+                    Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory));}finally{gate.ReleaseMutex();}
             }
+            if(!quiet && action=="--shortcut")MessageBox.Show("中文版桌面快捷方式已就绪。","Yakusha");
             if(!quiet && action=="--uninstall")MessageBox.Show("临时补丁已清理。","Yakusha");
             return 0;
         }catch(Exception e){

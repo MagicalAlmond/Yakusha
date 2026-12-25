@@ -83,6 +83,123 @@ for (const engine of ["rgss","krkr","renpy"]) {
     }
   });
 
+  test(engine+" relocated offline ZIP creates a verified Windows shortcut without overwriting files",
+    {skip:process.platform!=="win32"},async t=>{
+    const {cmd,root,zip}=await setup(t,engine);
+    const out=await cmd("export",{format:"patch",out:zip,exe:"Game.exe"});
+    assert.ok(out.ok,out.error?.message);
+    const base=path.dirname(root), desktop=path.join(base,"Desktop"), copy=path.join(base,"移动 后");
+    fs.mkdirSync(desktop);
+    const unpack=spawnSync("tar.exe",["-xf",zip,"-C",root],{windowsHide:true});
+    assert.equal(unpack.status,0,unpack.error?.message || unpack.stderr?.toString());
+    fs.renameSync(root,copy);
+    const dir=path.join(copy,"YakushaPatch"), launcher=path.join(dir,"启动中文版.exe");
+    const tool=path.join(dir,"创建桌面快捷方式.exe");
+    assert.equal(fs.existsSync(path.join(dir,".yakusha-local.json")),false);
+    assert.match(fs.readFileSync(path.join(dir,"使用说明.txt"),"utf8"),/创建桌面快捷方式/);
+    const create=expected=>{
+      const proc=spawnSync(tool,["--shortcut",desktop],{windowsHide:true,timeout:15000,encoding:"utf8"});
+      assert.equal(proc.status,expected,proc.error?.message || proc.stderr);
+    };
+    const existing="移动 后 - 中文版.lnk", name="移动 后 - 中文版 (2).lnk";
+    fs.writeFileSync(path.join(desktop,existing),"keep");
+    const bytes=fs.readFileSync(launcher);
+    fs.unlinkSync(launcher);
+    create(1);
+    fs.writeFileSync(launcher,"modified");
+    create(1);
+    assert.deepEqual(fs.readdirSync(desktop),[existing]);
+    fs.writeFileSync(launcher,bytes);
+    create(0);
+    create(0);
+    assert.deepEqual(fs.readdirSync(desktop).sort(),[existing,name].sort());
+    assert.equal(fs.readFileSync(path.join(desktop,existing),"utf8"),"keep");
+    const read=spawnSync("powershell.exe",["-NoProfile","-NonInteractive","-Command",
+      "[Console]::OutputEncoding=[Text.Encoding]::UTF8; $l=(New-Object -ComObject WScript.Shell).CreateShortcut($env:LINK_FILE); @($l.TargetPath,$l.WorkingDirectory,$l.IconLocation,$l.Arguments) | ConvertTo-Json -Compress"],
+      {env:{...process.env,LINK_FILE:path.join(desktop,name)},windowsHide:true,timeout:15000,encoding:"utf8"});
+    assert.equal(read.status,0,read.error?.message || read.stderr);
+    const [target,cwd,icon,args]=JSON.parse(read.stdout.trim());
+    assert.equal(target,launcher);
+    assert.equal(cwd,copy);
+    assert.equal(icon.replace(/,\s*0$/,""),path.join(copy,"Game.exe"));
+    assert.equal(args,"");
+    fs.appendFileSync(path.join(copy,"Game.exe"),"changed");
+    create(1);
+  });
+
+  test(engine+" offline ZIP shortcut rejects invalid inputs and never overwrites collisions",
+    {skip:process.platform!=="win32"},async t=>{
+    const {cmd,root,zip}=await setup(t,engine);
+    const out=await cmd("export",{format:"patch",out:zip,exe:"Game.exe"});
+    assert.ok(out.ok,out.error?.message);
+    const base=path.dirname(root),desktop=path.join(base,"桌面 目录");
+    fs.mkdirSync(desktop);
+    const unpack=spawnSync("tar.exe",["-xf",zip,"-C",root],{windowsHide:true});
+    assert.equal(unpack.status,0,unpack.error?.message || unpack.stderr?.toString());
+    const dir=path.join(root,"YakushaPatch"),tool=path.join(dir,"创建桌面快捷方式.exe");
+    const launcher=path.join(dir,"启动中文版.exe"),game=path.join(root,"Game.exe");
+    const run=(args,exe=tool)=>spawnSync(exe,args,{windowsHide:true,timeout:15000,encoding:"utf8"});
+    const expect=(args,status,exe=tool)=>{
+      const proc=run(args,exe);
+      assert.equal(proc.status,status,proc.error?.message || proc.stderr);
+    };
+    expect(["--shortcut"],2);
+    expect(["--shortcut","relative"],2);
+    expect(["--shortcut",desktop,"extra"],2);
+    expect(["--shortcut",desktop],2,launcher);
+    expect(["--unknown"],2);
+    expect(["--shortcut",path.join(base,"missing")],1);
+    const desktopFile=path.join(base,"desktop-file");
+    fs.writeFileSync(desktopFile,"not a directory");
+    expect(["--shortcut",desktopFile],1);
+    assert.deepEqual(fs.readdirSync(desktop),[]);
+    const gameBytes=fs.readFileSync(game);
+    fs.unlinkSync(game);
+    expect(["--shortcut",desktop],1);
+    fs.writeFileSync(game,gameBytes);
+    fs.appendFileSync(game,"!");
+    expect(["--shortcut",desktop],1);
+    fs.writeFileSync(game,gameBytes);
+    const payload=path.join(dir,engine==="rgss"?"dictionary.txt":engine==="krkr"?"translation.bin":"yakusha_portable.rpy");
+    const payloadBytes=fs.readFileSync(payload);
+    fs.appendFileSync(payload,"!");
+    expect(["--shortcut",desktop],1);
+    fs.writeFileSync(payload,payloadBytes);
+    const manifest=path.join(dir,"manifest.json"),manifestBytes=fs.readFileSync(manifest);
+    fs.writeFileSync(manifest,"{");
+    expect(["--shortcut",desktop],1);
+    fs.writeFileSync(manifest,manifestBytes);
+    assert.deepEqual(fs.readdirSync(desktop),[]);
+    const title=path.basename(root)+" - 中文版",collision=path.join(desktop,title+".lnk");
+    fs.mkdirSync(collision);
+    expect(["--shortcut",desktop],0);
+    const valid=path.join(desktop,title+" (2).lnk");
+    assert.ok(fs.statSync(collision).isDirectory());
+    assert.ok(fs.statSync(valid).isFile());
+    const validBytes=fs.readFileSync(valid);
+    expect(["--shortcut",desktop],0);
+    assert.ok(fs.readFileSync(valid).equals(validBytes));
+    const edit=spawnSync("powershell.exe",["-NoProfile","-NonInteractive","-Command",
+      "$l=(New-Object -ComObject WScript.Shell).CreateShortcut($env:LINK_FILE); $l.Arguments='--keep'; $l.Save()"],
+      {env:{...process.env,LINK_FILE:valid},windowsHide:true,timeout:15000,encoding:"utf8"});
+    assert.equal(edit.status,0,edit.error?.message || edit.stderr);
+    const edited=fs.readFileSync(valid);
+    expect(["--shortcut",desktop],0);
+    const third=path.join(desktop,title+" (3).lnk");
+    assert.ok(fs.readFileSync(valid).equals(edited));
+    assert.ok(fs.statSync(third).isFile());
+    const read=spawnSync("powershell.exe",["-NoProfile","-NonInteractive","-Command",
+      "[Console]::OutputEncoding=[Text.Encoding]::UTF8; $l=(New-Object -ComObject WScript.Shell).CreateShortcut($env:LINK_FILE); @($l.TargetPath,$l.WorkingDirectory,$l.IconLocation,$l.Arguments) | ConvertTo-Json -Compress"],
+      {env:{...process.env,LINK_FILE:third},windowsHide:true,timeout:15000,encoding:"utf8"});
+    assert.equal(read.status,0,read.error?.message || read.stderr);
+    const [target,cwd,icon,args]=JSON.parse(read.stdout.trim());
+    assert.equal(target,launcher);
+    assert.equal(cwd,root);
+    assert.equal(icon.replace(/,\s*0$/,""),game);
+    assert.equal(args,"");
+    assert.deepEqual(fs.readdirSync(desktop).sort(),[title+".lnk",title+" (2).lnk",title+" (3).lnk"].sort());
+  });
+
   test(engine+" portable ZIP, dual installation, version guard and rollback",async t=>{
     const {cmd,root,dir,zip,dictionary}=await setup(t,engine);
     const original=fs.readFileSync(dictionary);
@@ -111,6 +228,7 @@ for (const engine of ["rgss","krkr","renpy"]) {
     assert.ok(!fs.existsSync(path.join(dir,"dictionary.json")));
     assert.ok(fs.existsSync(path.join(dir,"启动原版.exe")));
     assert.ok(fs.existsSync(path.join(dir,"清理临时补丁.exe")));
+    assert.equal(fs.existsSync(path.join(dir,"创建桌面快捷方式.exe")),false);
     if (engine==="renpy") assert.doesNotMatch(fs.readFileSync(path.join(dir,"yakusha_portable.rpy"),"utf8"),/config.default_language\s*=/);
     if (process.platform==="win32") {
       assert.equal(check(dir),0);

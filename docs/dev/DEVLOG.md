@@ -1,5 +1,16 @@
 # 开发交接文档（DEVLOG）
 
+## 2026-12-25 · M9 三引擎离线 ZIP 快捷方式（Yakusha开发 群）
+
+**基线**　`main` `ef49f86d5558335e706b57944d4e8d1339082b0d`（已合入既定代号改名）。本轮只做本地提交，未推送、未合并；下方保留既有历史与未提交交接文字，以本节为准。
+
+- **离线完整包**　RGSS、Kirikiri、Ren’Py 的 `exportPortable` 现同时写入「创建桌面快捷方式.exe」和说明末行；本地安装目录不包含该工具，仍走首页按钮。沿用 MV/MZ 约定：目标为 `YakushaPatch/启动中文版.exe`，工作目录为游戏根目录，图标为游戏程序第 0 项，参数为空。
+- **启动器校验与快捷方式**　`portable.cs` 支持双击和 `--shortcut <桌面目录>`。创建前验证清单、补丁载荷、版本指纹、游戏程序及中文启动器摘要；拒绝缺失或异常桌面、非法参数和非约定程序名。只复用目标/工作目录/图标/参数均匹配的已有链接，同名文件与目录保留并建编号链接，临时 GUID `.lnk` 清理；另修复 .NET Framework 对大小写重复环境变量（如 `NO_PROXY`/`no_proxy`）导致 `ProcessStartInfo.EnvironmentVariables` 抛异常的启动问题。
+- **旧本地双入口兼容**　`verifiedPortableLauncher` 继续接受旧启动器 SHA-256 `a8b86e…`，实测上一轮本地双入口目录的 `启动中文版.exe` 和 `启动原版.exe` 均可解析。
+- **测试与校验**　完整 `node --test --test-reporter=spec "test/*.test.js"` **1265/1265** 通过（新增三引擎各 2 项离线 ZIP 快捷方式正常/异常用例）。`node native/verify.mjs` 4 项通过。便携版 `dist/yakusha-m9-zip-shortcut` 为 232 个文件 / 295.2 MiB，`--verify` 通过。GUI 验收以 `--exe dist/yakusha-m9-zip-shortcut/Yakusha.exe` 跑默认、`--playthrough`、`--player-only`、`--quality-only`、`--navigation` 五组均 `ok=true`（Electron 以 `--mute-audio` 启动）。
+- **真实 Windows 隔离桌面**　合成项目覆盖三引擎正常/异常快捷方式并回读 `.lnk`。另用前轮无声 RGSS VX-A 副本：336 个 WAV 逐样本零 PCM、无 RTP，已留存 `mute.jsonl`/`mute-launch.json`；导出 451,524 字节 ZIP，在隔离桌面创建链接并经 ShellExecute 双击，中文入口写回 `readback2.txt` 为 `2,12,9,2,1,1,3,2,2,2,2,1,1`，hook 日志含 `bootstrap ready` / `dictionary loaded: 736 entries`，入口与游戏进程均退出，临时组件和租约清理，游戏程序与数据哈希未变。证据留在本机 `.dsh-scratch/zip-shortcut-vx-20261225/`、`zip-shortcut-tests.log` 和 `zip-shortcut-gui-*.log`，不提交。
+- **未验项**　真实双击只做 RGSS VX-A 的启动、读档与词典加载，未点击界面或通关；Kirikiri、Ren’Py 离线 ZIP 快捷方式只做合成项目，未真实双击；其他 RGSS 版本、商业 Ren’Py、外部存档及三引擎差分更新未覆盖。卸载不自动删除玩家链接，按既有约定由玩家手动移除。
+
 ## 2026-12-25 · M9 本地双入口桌面快捷方式（Yakusha开发 群）
 
 `main` 基线 `c300515` 已完成 M9 P2 独立中文版和五引擎本地存档双向迁移验收。下方如有 P2 尚未开始的旧摘要，以[路线图](../roadmap.md)和[迁移验收](../games.md#独立中文版存档迁移验收)为准。

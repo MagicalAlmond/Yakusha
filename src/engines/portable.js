@@ -108,6 +108,9 @@ export function portableFiles(project,dict,exe) {
 
 export function exportPortable(project,dict,exe) {
   const {files,manifest}=portableFiles(project,dict,exe);
+  files["创建桌面快捷方式.exe"]=files["启动中文版.exe"];
+  files["使用说明.txt"]=Buffer.concat([files["使用说明.txt"],Buffer.from(
+    "\r\n可选：关闭游戏，双击「创建桌面快捷方式.exe」。移动游戏目录后请重新创建，旧链接可手动删除。")]);
   return {bytes:patchZip(files),manifest};
 }
 
@@ -209,7 +212,10 @@ export function installPortable(project,dict,options={}) {
 export function verifiedPortableLauncher(state, original = false) {
   const exe=path.join(state.dir,launchers[original ? 1 : 0]);
   // A package can contain a matching receipt for an untrusted executable.
-  if (!fs.readFileSync(exe).equals(fs.readFileSync(runner))) fail("请使用当前版本重新安装双入口。");
+  const bytes=fs.readFileSync(exe);
+  // Keep local pairs installed before ZIP shortcut support (ffb8bc2) usable.
+  if (!bytes.equals(fs.readFileSync(runner)) &&
+      sha(bytes)!=="a8b86e135b13eb70f49bfa277a949e70ac91393c763c6a80092e84dc85cdd67e") fail("请使用当前版本重新安装双入口。");
   return exe;
 }
 
