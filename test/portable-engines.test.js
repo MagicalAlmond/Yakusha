@@ -102,13 +102,13 @@ function extractZip(file,dir) {
   return count;
 }
 
-// WScript.Shell reads shortcut paths through the ANSI code page, so a Chinese
-// .lnk path can fail on English runners. Copy the link to a random ASCII file
-// under the same temp root, inspect or edit it there, and copy edited bytes
-// back to the real Unicode path before removing the probe.
+// Shortcut fields are read and edited through Shell.Application's
+// FolderItem.GetLink object, which marshals Path, WorkingDirectory, Arguments
+// and icon strings through Unicode BSTRs. The probe copy keeps only the outer
+// .lnk path ASCII; bytes saved on the probe are copied back to the real path.
 function withShortcutProbe(file,base,callback) {
   const roots=[base,os.tmpdir()].filter(value=>typeof value==="string" && /^[\x20-\x7e]+$/.test(value));
-  assert.ok(roots.length>0,"a pure ASCII scratch directory is required for WScript");
+  assert.ok(roots.length>0,"a pure ASCII scratch directory is required for the shortcut probe");
   const probe=path.join(roots[0],"yakusha-link-"+randomBytes(8).toString("hex")+".lnk");
   assert.match(probe,/^[\x20-\x7e]+$/);
   assert.equal(fs.existsSync(probe),false);
@@ -132,17 +132,62 @@ function realPath(file) {
   try { return fs.realpathSync.native(file); } catch { return path.resolve(file); }
 }
 
+const READ_LINK_PS=[
+  "$ErrorActionPreference='Stop'",
+  "[Console]::OutputEncoding=[Text.Encoding]::UTF8",
+  "$shell=New-Object -ComObject Shell.Application",
+  "$path=$env:LINK_FILE",
+  "$folder=$shell.NameSpace([IO.Path]::GetDirectoryName($path))",
+  "$link=$folder.ParseName([IO.Path]::GetFileName($path)).GetLink",
+  "$icon=''",
+  "$iconIndex=$link.GetIconLocation([ref]$icon)",
+  "[pscustomobject]@{target=$link.Path;workingDirectory=$link.WorkingDirectory;arguments=$link.Arguments;iconPath=$icon;iconIndex=$iconIndex} | ConvertTo-Json -Compress",
+].join("; ");
+function editLinkScript(value) {
+  return [
+    "$ErrorActionPreference='Stop'",
+    "[Console]::OutputEncoding=[Text.Encoding]::UTF8",
+    "$shell=New-Object -ComObject Shell.Application",
+    "$path=$env:LINK_FILE",
+    "$folder=$shell.NameSpace([IO.Path]::GetDirectoryName($path))",
+    "$name=[IO.Path]::GetFileName($path)",
+    "$link=$folder.ParseName($name).GetLink",
+    "$icon=''",
+    "$iconIndex=$link.GetIconLocation([ref]$icon)",
+    "$before=[pscustomobject]@{target=$link.Path;workingDirectory=$link.WorkingDirectory;arguments=$link.Arguments;iconPath=$icon;iconIndex=$iconIndex}",
+    "$link.Arguments='"+value+"'",
+    "$link.Save()",
+    "$link2=$folder.ParseName($name).GetLink",
+    "$icon2=''",
+    "$iconIndex2=$link2.GetIconLocation([ref]$icon2)",
+    "$after=[pscustomobject]@{target=$link2.Path;workingDirectory=$link2.WorkingDirectory;arguments=$link2.Arguments;iconPath=$icon2;iconIndex=$iconIndex2}",
+    "[pscustomobject]@{before=$before;after=$after} | ConvertTo-Json -Compress -Depth 4",
+  ].join("; ");
+}
 function readShortcut(file,base) {
   return withShortcutProbe(file,base,run=>{
-    const read=run("[Console]::OutputEncoding=[Text.Encoding]::UTF8; $l=(New-Object -ComObject WScript.Shell).CreateShortcut($env:LINK_FILE); @($l.TargetPath,$l.WorkingDirectory,$l.IconLocation,$l.Arguments) | ConvertTo-Json -Compress");
-    return JSON.parse(read.stdout.trim());
+    const read=run(READ_LINK_PS);
+    const link=JSON.parse(read.stdout.trim());
+    assert.equal(typeof link.target,"string");
+    assert.equal(typeof link.workingDirectory,"string");
+    assert.equal(typeof link.arguments,"string");
+    assert.equal(typeof link.iconPath,"string");
+    assert.equal(typeof link.iconIndex,"number");
+    return link;
   });
 }
 function editShortcutArguments(file,base,value) {
   assert.match(value,/^[A-Za-z0-9 _-]+$/);
-  withShortcutProbe(file,base,(run,probe)=>{
-    run("$l=(New-Object -ComObject WScript.Shell).CreateShortcut($env:LINK_FILE); $l.Arguments='"+value+"'; $l.Save()");
+  return withShortcutProbe(file,base,(run,probe)=>{
+    const edit=run(editLinkScript(value));
+    const change=JSON.parse(edit.stdout.trim());
+    assert.equal(change.after.arguments,value);
+    assert.equal(change.after.target,change.before.target);
+    assert.equal(change.after.workingDirectory,change.before.workingDirectory);
+    assert.equal(change.after.iconPath,change.before.iconPath);
+    assert.equal(change.after.iconIndex,change.before.iconIndex);
     fs.copyFileSync(probe,file);
+    return change;
   });
 }
 
@@ -219,11 +264,12 @@ for (const engine of ["rgss","krkr","renpy"]) {
     create(0);
     assert.deepEqual(fs.readdirSync(desktop).sort(),[existing,name].sort());
     assert.equal(fs.readFileSync(path.join(desktop,existing),"utf8"),"keep");
-    const [target,cwd,icon,args]=readShortcut(path.join(desktop,name),base);
-    assert.equal(realPath(target),realPath(launcher));
-    assert.equal(realPath(cwd),realPath(copy));
-    assert.equal(realPath(icon.replace(/,\s*0$/,"")),realPath(path.join(copy,"Game.exe")));
-    assert.equal(args,"");
+    const link=readShortcut(path.join(desktop,name),base);
+    assert.equal(realPath(link.target),realPath(launcher));
+    assert.equal(realPath(link.workingDirectory),realPath(copy));
+    assert.equal(realPath(link.iconPath),realPath(path.join(copy,"Game.exe")));
+    assert.equal(link.iconIndex,0);
+    assert.equal(link.arguments,"");
     fs.appendFileSync(path.join(copy,"Game.exe"),"changed");
     create(1);
   });
@@ -281,15 +327,22 @@ for (const engine of ["rgss","krkr","renpy"]) {
     assert.ok(fs.readFileSync(valid).equals(validBytes));
     editShortcutArguments(valid,base,"--keep");
     const edited=fs.readFileSync(valid);
+    const editedLink=readShortcut(valid,base);
+    assert.equal(realPath(editedLink.target),realPath(launcher));
+    assert.equal(realPath(editedLink.workingDirectory),realPath(root));
+    assert.equal(realPath(editedLink.iconPath),realPath(game));
+    assert.equal(editedLink.iconIndex,0);
+    assert.equal(editedLink.arguments,"--keep");
     expect(["--shortcut",desktop],0);
     const third=path.join(desktop,title+" (3).lnk");
     assert.ok(fs.readFileSync(valid).equals(edited));
     assert.ok(fs.statSync(third).isFile());
-    const [target,cwd,icon,args]=readShortcut(third,base);
-    assert.equal(realPath(target),realPath(launcher));
-    assert.equal(realPath(cwd),realPath(root));
-    assert.equal(realPath(icon.replace(/,\s*0$/,"")),realPath(game));
-    assert.equal(args,"");
+    const link=readShortcut(third,base);
+    assert.equal(realPath(link.target),realPath(launcher));
+    assert.equal(realPath(link.workingDirectory),realPath(root));
+    assert.equal(realPath(link.iconPath),realPath(game));
+    assert.equal(link.iconIndex,0);
+    assert.equal(link.arguments,"");
     assert.deepEqual(fs.readdirSync(desktop).sort(),[title+".lnk",title+" (2).lnk",title+" (3).lnk"].sort());
   });
 
