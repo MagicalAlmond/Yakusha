@@ -8,6 +8,7 @@ using System.Diagnostics;
 using System.Runtime.Serialization;
 using System.Runtime.Serialization.Json;
 using System.Security.Cryptography;
+using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using System.Windows.Forms;
 
@@ -19,6 +20,38 @@ sealed class PackageInfo {
     [DataMember] public string[] hashes;
 }
 #pragma warning restore 0649
+
+[ComImport, Guid("000214F9-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IShellLinkW {
+    void GetPath([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder pszFile, int cchMaxPath, IntPtr pfd, uint fFlags);
+    void GetIDList(out IntPtr ppidl);
+    void SetIDList(IntPtr pidl);
+    void GetDescription([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder pszName, int cchName);
+    void SetDescription([MarshalAs(UnmanagedType.LPWStr)] string pszName);
+    void GetWorkingDirectory([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder pszDir, int cchDir);
+    void SetWorkingDirectory([MarshalAs(UnmanagedType.LPWStr)] string pszDir);
+    void GetArguments([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder pszArgs, int cchArgs);
+    void SetArguments([MarshalAs(UnmanagedType.LPWStr)] string pszArgs);
+    void GetHotkey(out short pwHotkey);
+    void SetHotkey(short wHotkey);
+    void GetShowCmd(out int piShowCmd);
+    void SetShowCmd(int iShowCmd);
+    void GetIconLocation([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder pszIconPath, int cchIconPath, out int piIcon);
+    void SetIconLocation([MarshalAs(UnmanagedType.LPWStr)] string pszIconPath, int iIcon);
+    void SetRelativePath([MarshalAs(UnmanagedType.LPWStr)] string pszPathRel, int dwReserved);
+    void Resolve(IntPtr hwnd, int fFlags);
+    void SetPath([MarshalAs(UnmanagedType.LPWStr)] string pszFile);
+}
+
+[ComImport, Guid("0000010b-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IPersistFile {
+    void GetClassID(out Guid pClassID);
+    [PreserveSig] int IsDirty();
+    void Load([MarshalAs(UnmanagedType.LPWStr)] string pszFileName, uint dwMode);
+    void Save([MarshalAs(UnmanagedType.LPWStr)] string pszFileName, [MarshalAs(UnmanagedType.Bool)] bool fRemember);
+    void SaveCompleted([MarshalAs(UnmanagedType.LPWStr)] string pszFileName);
+    void GetCurFile([MarshalAs(UnmanagedType.LPWStr)] out string ppszFileName);
+}
 
 static class Portable {
     static readonly string Dir = AppDomain.CurrentDomain.BaseDirectory;
@@ -290,6 +323,51 @@ static class Portable {
             throw;
         }
     }
+    static IShellLinkW NewLink() {
+        return (IShellLinkW)Activator.CreateInstance(
+            Type.GetTypeFromCLSID(new Guid("00021401-0000-0000-C000-000000000046")));
+    }
+    static void ReleaseLink(object link) {
+        if(link!=null && Marshal.IsComObject(link))Marshal.FinalReleaseComObject(link);
+    }
+    static void SaveLink(string file,string target,string cwd,string icon,string description) {
+        IShellLinkW link=NewLink();
+        try {
+            link.SetPath(target);
+            link.SetWorkingDirectory(cwd);
+            link.SetIconLocation(icon,0);
+            link.SetArguments("");
+            link.SetDescription(description);
+            ((IPersistFile)link).Save(file,true);
+        } finally { ReleaseLink(link); }
+    }
+    static IShellLinkW OpenLink(string file) {
+        IShellLinkW link=NewLink();
+        try {
+            ((IPersistFile)link).Load(file,0);
+            return link;
+        } catch { ReleaseLink(link); throw; }
+    }
+    static string LinkTarget(IShellLinkW link) {
+        var buffer=new StringBuilder(32768);
+        link.GetPath(buffer,buffer.Capacity,IntPtr.Zero,0);
+        return buffer.ToString();
+    }
+    static string LinkArguments(IShellLinkW link) {
+        var buffer=new StringBuilder(32768);
+        link.GetArguments(buffer,buffer.Capacity);
+        return buffer.ToString();
+    }
+    static string LinkWorkingDirectory(IShellLinkW link) {
+        var buffer=new StringBuilder(32768);
+        link.GetWorkingDirectory(buffer,buffer.Capacity);
+        return buffer.ToString();
+    }
+    static string LinkIconLocation(IShellLinkW link,out int index) {
+        var buffer=new StringBuilder(32768);
+        link.GetIconLocation(buffer,buffer.Capacity,out index);
+        return buffer.ToString();
+    }
     static void Shortcut(string desktop,string game) {
         string launcher=Child(Dir,"启动中文版.exe");
         Check(File.Exists(launcher) && Digest(launcher)==Digest(Application.ExecutablePath),
@@ -298,26 +376,25 @@ static class Portable {
         string title=new DirectoryInfo(Root).Name;
         if(String.IsNullOrEmpty(title) || title.IndexOfAny(Path.GetInvalidFileNameChars())>=0)title="游戏";
         title+=" - 中文版";
-        dynamic shell=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell",true));
         string temp=Path.Combine(desktop,Guid.NewGuid().ToString("N")+".lnk");
         try {
-            dynamic link=shell.CreateShortcut(temp);
-            link.TargetPath=launcher;
-            link.WorkingDirectory=Root;
-            link.IconLocation=game+",0";
-            link.Description=title;
-            link.Save();
+            SaveLink(temp,launcher,Root,game,title);
             for(int i=1;i<=100;i++) {
                 string dest=Child(desktop,title+(i==1?"":" ("+i+")")+".lnk");
                 if(Directory.Exists(dest))continue;
                 if(File.Exists(dest)) {
+                    IShellLinkW old=null;
                     try {
-                        dynamic old=shell.CreateShortcut(dest);
-                        if(String.Equals(old.TargetPath,launcher,StringComparison.OrdinalIgnoreCase) &&
-                           String.IsNullOrEmpty(old.Arguments) &&
-                           String.Equals(old.WorkingDirectory,Root,StringComparison.OrdinalIgnoreCase) &&
-                           String.Equals(old.IconLocation,link.IconLocation,StringComparison.OrdinalIgnoreCase))return;
-                    } catch(System.Runtime.InteropServices.COMException) { /* Preserve unreadable links. */ }
+                        old=OpenLink(dest);
+                        int iconIndex;
+                        string iconPath=LinkIconLocation(old,out iconIndex);
+                        if(String.Equals(LinkTarget(old),launcher,StringComparison.OrdinalIgnoreCase) &&
+                           String.IsNullOrEmpty(LinkArguments(old)) &&
+                           String.Equals(LinkWorkingDirectory(old),Root,StringComparison.OrdinalIgnoreCase) &&
+                           String.Equals(iconPath,game,StringComparison.OrdinalIgnoreCase) && iconIndex==0)return;
+                    } catch(COMException) {
+                        /* Preserve unreadable links. */
+                    } finally { ReleaseLink(old); }
                     continue;
                 }
                 File.Move(temp,dest);
