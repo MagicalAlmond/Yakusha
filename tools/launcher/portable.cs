@@ -53,6 +53,18 @@ interface IPersistFile {
     void GetCurFile([MarshalAs(UnmanagedType.LPWStr)] out string ppszFileName);
 }
 
+[StructLayout(LayoutKind.Sequential)]
+struct BY_HANDLE_FILE_INFORMATION {
+    public uint FileAttributes;
+    public uint CreationTimeLow,CreationTimeHigh;
+    public uint LastAccessTimeLow,LastAccessTimeHigh;
+    public uint LastWriteTimeLow,LastWriteTimeHigh;
+    public uint VolumeSerialNumber;
+    public uint FileSizeHigh,FileSizeLow;
+    public uint NumberOfLinks;
+    public uint FileIndexHigh,FileIndexLow;
+}
+
 static class Portable {
     static readonly string Dir = AppDomain.CurrentDomain.BaseDirectory;
     static readonly string Root = Path.GetFullPath(Path.Combine(Dir,".."));
@@ -60,6 +72,25 @@ static class Portable {
     static readonly string[] Native = {"yakusha_rgss_hook.dll","libunwind.dll","yakusha_injector.exe","bootstrap.rb","dictionary.txt"};
     const int MaxPayload = 128*1024*1024;
     const int MaxDelta = 160*1024*1024;
+    const uint FILE_READ_ATTRIBUTES = 0x80;
+    const uint FILE_SHARE_ALL = 0x7;
+    const uint OPEN_EXISTING = 3;
+    const uint FILE_FLAG_OPEN_REPARSE_POINT = 0x00200000;
+    const uint FILE_FLAG_BACKUP_SEMANTICS = 0x02000000;
+    static readonly IntPtr InvalidHandle = new IntPtr(-1);
+    [DllImport("shell32.dll", CharSet=CharSet.Unicode, ExactSpelling=true)]
+    static extern int SHGetKnownFolderPath(ref Guid rfid,uint dwFlags,IntPtr hToken,out IntPtr ppszPath);
+    [DllImport("ole32.dll")]
+    static extern void CoTaskMemFree(IntPtr pv);
+    [DllImport("kernel32.dll", CharSet=CharSet.Unicode, ExactSpelling=true, SetLastError=true)]
+    static extern IntPtr CreateFileW(string lpFileName,uint dwDesiredAccess,uint dwShareMode,
+        IntPtr lpSecurityAttributes,uint dwCreationDisposition,uint dwFlagsAndAttributes,IntPtr hTemplateFile);
+    [DllImport("kernel32.dll", CharSet=CharSet.Unicode, ExactSpelling=true, SetLastError=true)]
+    static extern uint GetFinalPathNameByHandleW(IntPtr hFile,StringBuilder lpszFilePath,uint cchFilePath,uint dwFlags);
+    [DllImport("kernel32.dll", SetLastError=true)]
+    static extern bool GetFileInformationByHandle(IntPtr hFile,out BY_HANDLE_FILE_INFORMATION lpFileInformation);
+    [DllImport("kernel32.dll", SetLastError=true)]
+    static extern bool CloseHandle(IntPtr hObject);
     static void Check(bool ok,string message) { if (!ok) throw new IOException(message); }
     // .NET Framework builds a case-insensitive dictionary from the process
     // environment; hosts that export case-variant duplicates make
@@ -366,6 +397,63 @@ static class Portable {
     static bool SamePath(string left,string right) {
         return String.Equals(NormalizePath(left),NormalizePath(right),StringComparison.OrdinalIgnoreCase);
     }
+    static string NativePath(string full) {
+        if(full.StartsWith(@"\\?\"))return full;
+        if(full.StartsWith(@"\\"))return @"\\?\UNC\"+full.Substring(2);
+        return @"\\?\"+full;
+    }
+    static string StripNativePrefix(string path) {
+        if(path.StartsWith(@"\\?\UNC\",StringComparison.OrdinalIgnoreCase))return @"\\"+path.Substring(8);
+        if(path.StartsWith(@"\\?\",StringComparison.Ordinal))return path.Substring(4);
+        return path;
+    }
+    static string DesktopDirectory() {
+        Guid id=new Guid("B4BFCC3A-DB2C-424C-B029-7FE99A87C641");
+        IntPtr raw;
+        int hr=SHGetKnownFolderPath(ref id,0,IntPtr.Zero,out raw);
+        if(hr!=0 || raw==IntPtr.Zero)throw new IOException("无法确定当前用户桌面目录。");
+        try {
+            string path=Marshal.PtrToStringUni(raw);
+            if(String.IsNullOrEmpty(path) || !Path.IsPathRooted(path))throw new IOException("无法确定当前用户桌面目录。");
+            return TrimPath(Path.GetFullPath(path));
+        } finally { CoTaskMemFree(raw); }
+    }
+    // Compare the final directory paths through handles so 8.3 aliases, case
+    // differences, Unicode/space names and redirected Desktop locations all
+    // resolve to the same directory. Junctions below the Desktop resolve
+    // elsewhere and therefore fail the direct-child check.
+    static string FinalDirectoryPath(string dir) {
+        IntPtr handle=CreateFileW(NativePath(dir),FILE_READ_ATTRIBUTES,FILE_SHARE_ALL,IntPtr.Zero,
+            OPEN_EXISTING,FILE_FLAG_BACKUP_SEMANTICS,IntPtr.Zero);
+        if(handle==InvalidHandle)return null;
+        try {
+            var buffer=new StringBuilder(32768);
+            uint length=GetFinalPathNameByHandleW(handle,buffer,(uint)buffer.Capacity,0);
+            if(length==0 || length>=(uint)buffer.Capacity)return null;
+            return TrimPath(StripNativePrefix(buffer.ToString(0,(int)length)));
+        } finally { CloseHandle(handle); }
+    }
+    static bool IsDirectDesktopChild(string path,string desktop) {
+        string parent;
+        try { parent=Path.GetDirectoryName(path); } catch { return false; }
+        if(String.IsNullOrEmpty(parent))return false;
+        string desktopFinal=FinalDirectoryPath(desktop);
+        if(String.IsNullOrEmpty(desktopFinal))return false;
+        string parentFinal=FinalDirectoryPath(parent);
+        if(String.IsNullOrEmpty(parentFinal))return false;
+        return String.Equals(desktopFinal,parentFinal,StringComparison.OrdinalIgnoreCase);
+    }
+    static bool IsPlainSingleLinkFile(string path) {
+        IntPtr handle=CreateFileW(NativePath(path),FILE_READ_ATTRIBUTES,FILE_SHARE_ALL,IntPtr.Zero,
+            OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT,IntPtr.Zero);
+        if(handle==InvalidHandle)return false;
+        try {
+            BY_HANDLE_FILE_INFORMATION info;
+            if(!GetFileInformationByHandle(handle,out info))return false;
+            if((info.FileAttributes & (uint)(FileAttributes.ReparsePoint | FileAttributes.Directory))!=0)return false;
+            return info.NumberOfLinks==1;
+        } finally { CloseHandle(handle); }
+    }
     static void SaveLink(string file,string target,string cwd,string icon,string description) {
         IShellLinkW link=NewLink();
         try {
@@ -404,15 +492,16 @@ static class Portable {
         link.GetIconLocation(buffer,buffer.Capacity,out index);
         return buffer.ToString();
     }
-    // Remove one recorded desktop link only when it is still a regular file
-    // and every link field matches the values the GUI recorded. Exit codes:
-    // 0 removed, 3 preserved/absent/mismatched, 1 write failure, 2 bad input.
-    static int Unlink(string link,string launcher,string cwd,string icon,int expectedIcon) {
+    // Remove one recorded desktop link only when it is still a plain, single
+    // link .lnk directly inside the current user's Desktop Known Folder (or the
+    // explicit test-injected Desktop root) and every link field matches the
+    // values the GUI recorded. Exit codes: 0 removed,
+    // 3 preserved/absent/mismatched, 1 write failure, 2 bad input.
+    static int Unlink(string link,string launcher,string cwd,string icon,int expectedIcon,string testDesktop) {
         string path=Path.GetFullPath(link);
-        if(!File.Exists(path))return 3;
-        FileAttributes attributes;
-        try { attributes=File.GetAttributes(path); } catch { return 3; }
-        if((attributes & (FileAttributes.ReparsePoint | FileAttributes.Directory))!=0)return 3;
+        string desktop=testDesktop==null ? DesktopDirectory() : Path.GetFullPath(testDesktop);
+        if(!IsDirectDesktopChild(path,desktop))return 3;
+        if(!IsPlainSingleLinkFile(path))return 3;
         IShellLinkW old=null;
         string target,arguments,working,iconPath;
         int iconIndex=-1;
@@ -428,6 +517,7 @@ static class Portable {
         if(!Path.IsPathRooted(target) || !Path.IsPathRooted(working) || !Path.IsPathRooted(iconPath))return 3;
         if(iconIndex!=expectedIcon)return 3;
         if(!SamePath(target,launcher) || !SamePath(working,cwd) || !SamePath(iconPath,icon))return 3;
+        if(!IsDirectDesktopChild(path,desktop) || !IsPlainSingleLinkFile(path))return 3;
         File.Delete(path);
         return 0;
     }
@@ -514,7 +604,7 @@ static class Portable {
         string action=quiet?args[0]:name=="启动中文版.exe"?"--zh":name=="启动原版.exe"?"--original":
             name=="清理临时补丁.exe"?"--uninstall":name=="创建桌面快捷方式.exe"?"--shortcut":
             name=="更新汉化.exe"?"--update":"";
-        if(action=="" || (quiet && action!="--check" && action!="--uninstall" && action!="--shortcut" && action!="--update" && action!="--unlink"))return 2;
+        if(action=="" || (quiet && action!="--check" && action!="--uninstall" && action!="--shortcut" && action!="--update" && action!="--unlink" && action!="--unlink-test"))return 2;
         if(quiet && action=="--shortcut" && (name!="创建桌面快捷方式.exe" || args.Length!=2 || !Path.IsPathRooted(args[1])))return 2;
         if(action=="--unlink"){
             int iconAt=args.Length==5 ? args[4].LastIndexOf(',') : -1;
@@ -523,14 +613,24 @@ static class Portable {
                 !Match(args[1],@"\.lnk$") || iconAt<=0 || !Path.IsPathRooted(args[4].Substring(0,iconAt)) ||
                 !Match(args[4].Substring(iconAt+1),@"^\d+$") ||
                 !int.TryParse(args[4].Substring(iconAt+1),out iconNumber))return 2;
-            try { return Unlink(args[1],args[2],args[3],args[4].Substring(0,iconAt),iconNumber); }
+            try { return Unlink(args[1],args[2],args[3],args[4].Substring(0,iconAt),iconNumber,null); }
+            catch(Exception e) { Console.Error.WriteLine(e.Message); return 1; }
+        }
+        if(action=="--unlink-test"){
+            // Test-only injection: production cleanup never passes this root.
+            int iconAt=args.Length==6 ? args[5].LastIndexOf(',') : -1;
+            int iconNumber=0;
+            if(args.Length!=6 || !Path.IsPathRooted(args[1]) || !Path.IsPathRooted(args[2]) || !Path.IsPathRooted(args[3]) ||
+                !Path.IsPathRooted(args[4]) || !Match(args[2],@"\.lnk$") || iconAt<=0 ||
+                !Path.IsPathRooted(args[5].Substring(0,iconAt)) || !Match(args[5].Substring(iconAt+1),@"^\d+$") ||
+                !int.TryParse(args[5].Substring(iconAt+1),out iconNumber))return 2;
+            try { return Unlink(args[2],args[3],args[4],args[5].Substring(0,iconAt),iconNumber,args[1]); }
             catch(Exception e) { Console.Error.WriteLine(e.Message); return 1; }
         }
         try{
             using(var gate=new System.Threading.Mutex(false,"Local\\YakushaOffline-"+Hash(Root.ToUpperInvariant()))){
                 Check(gate.WaitOne(0),"游戏或补丁正在运行。请先关闭游戏。");
-                try {Run(action,action!="--shortcut" ? null : quiet ? args[1] :
-                    Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory));}finally{gate.ReleaseMutex();}
+                try {Run(action,action!="--shortcut" ? null : quiet ? args[1] : DesktopDirectory());}finally{gate.ReleaseMutex();}
             }
             if(!quiet && action=="--shortcut")MessageBox.Show("中文版桌面快捷方式已就绪。","Yakusha");
             if(!quiet && action=="--update")MessageBox.Show("汉化已更新。请继续使用原来的中文启动器。","Yakusha");

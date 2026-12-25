@@ -60,6 +60,8 @@ function normalizeEntry(entry) {
   if (!path.isAbsolute(target) || !path.isAbsolute(cwd)) return null;
   const match = /^(.+),(\d+)$/.exec(icon);
   if (!match || !path.isAbsolute(match[1])) return null;
+  const traversal = /(?:^|[\\/])\.\.?(?:[\\/]|$)/;
+  if ([file, target, cwd, match[1]].some(value => traversal.test(value))) return null;
   return {file, target, cwd, icon};
 }
 
@@ -130,13 +132,38 @@ export function rememberDesktopShortcut(root, entry) {
   return true;
 }
 
-export function cleanupDesktopShortcuts(project) {
+// Test-only desktop injection. Production uninstall passes no override and
+// the runner resolves the current user's Desktop Known Folder itself; neither
+// ledger entries nor environment variables can set or bypass this root.
+let testDesktopRoot = null;
+
+export function setDesktopShortcutTestRoot(root) {
+  if (root === null || root === undefined) {
+    testDesktopRoot = null;
+    return;
+  }
+  if (typeof root !== "string" || !path.isAbsolute(root)) fail("Invalid test desktop directory.");
+  testDesktopRoot = root;
+}
+
+function desktopForTest(options) {
+  if (options && Object.hasOwn(options, "testDesktop")) {
+    const value = options.testDesktop;
+    if (value === null || value === undefined) return testDesktopRoot;
+    if (typeof value !== "string" || !path.isAbsolute(value)) fail("Invalid test desktop directory.");
+    return value;
+  }
+  return testDesktopRoot;
+}
+
+export function cleanupDesktopShortcuts(project, options) {
   if (process.platform !== "win32" || !project || typeof project.root !== "string") {
     return {removed: 0, kept: 0};
   }
   const root = project.root;
   const entries = readDesktopShortcuts(root);
   if (!entries.length) return {removed: 0, kept: 0};
+  const testDesktop = desktopForTest(options);
   const kept = [];
   let removed = 0;
   for (const entry of entries) {
@@ -151,7 +178,10 @@ export function cleanupDesktopShortcuts(project) {
     // Only a plain file shortcut is ours to inspect. Missing, directory,
     // symlink/junction and hard-linked entries are never deleted.
     if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1) continue;
-    const result = spawnSync(runner, ["--unlink", entry.file, entry.target, entry.cwd, entry.icon], {
+    const args = testDesktop
+      ? ["--unlink-test", testDesktop, entry.file, entry.target, entry.cwd, entry.icon]
+      : ["--unlink", entry.file, entry.target, entry.cwd, entry.icon];
+    const result = spawnSync(runner, args, {
       windowsHide: true,
       timeout: 30000,
       encoding: "utf8",

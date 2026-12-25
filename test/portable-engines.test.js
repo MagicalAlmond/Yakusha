@@ -12,7 +12,7 @@ import {nativeAssets} from "./rgss-native-fixture.js";
 import {runGuiCommand} from "../gui/handlers.js";
 import {projectState} from "../gui/project-state.js";
 import {backupLocalSaves,localSaveState} from "../src/engines/save-files.js";
-import {rememberDesktopShortcut} from "../src/engines/desktop-shortcuts.js";
+import {rememberDesktopShortcut,setDesktopShortcutTestRoot} from "../src/engines/desktop-shortcuts.js";
 import {writeShortcut} from "./helpers/shortcut-links.js";
 
 // CI has no untracked native/prebuilt directory; RGSS installs use the fixture.
@@ -515,6 +515,8 @@ for (const engine of ["rgss","krkr","renpy"]) {
     assert.ok((await cmd("install",{dual:true,exe:"Game.exe"})).ok);
     const desktop=path.join(path.dirname(root),"桌面 "+engine);
     fs.mkdirSync(desktop);
+    setDesktopShortcutTestRoot(desktop);
+    t.after(()=>setDesktopShortcutTestRoot(null));
     const launcher=path.join(dir,"启动中文版.exe"),game=path.join(root,"Game.exe");
     const ledger=path.join(root,"yakusha","desktop-shortcuts.json");
     const ours=path.join(desktop,"游戏 空格 - 中文版.lnk"),kept=path.join(desktop,"Kept.lnk");

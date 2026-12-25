@@ -1,5 +1,14 @@
 # 开发交接文档（DEVLOG）
 
+## 2026-12-26 · 桌面快捷方式卸载清理的 Known Folder 纵深边界（Yakusha开发 群）
+
+**基线**　`7834a9d2e697e5f9d86c08c63dff7ff3173d9dd8`（当前 `origin/main`）；本地分支 `feat/desktop-shortcut-boundary`，只追加本地提交，未推送、未开 PR、未改写历史。工作树从固定基线新建，不修改主目录旧稿或其它 worktree。
+
+- **Known Folder 默认边界**　`tools/launcher/portable.cs` 的 `--unlink` 现在自行调用 `SHGetKnownFolderPath(FOLDERID_Desktop)` 解析当前用户的 Windows Desktop Known Folder，不读取清单中的桌面字段或普通环境变量。通过 `CreateFileW` + `GetFinalPathNameByHandleW` 比对 `.lnk` 父目录与 Desktop 的最终目录路径，兼容桌面重定向/OneDrive、中文与空格、大小写、长路径名称与 8.3 短别名；子目录和经 junction 进入的项解析到别的目录而失败。`IsPlainSingleLinkFile` 用 `GetFileInformationByHandle` 拒绝 ReparsePoint、目录和硬链接（链接数不为 1）。`--shortcut` 双击默认桌面也改用同一 Known Folder，显式 `--shortcut <桌面目录>` 保持原语义。
+- **测试注入与 Node 纵深**　`portable.cs` 增加独立 `--unlink-test <隔离桌面> ...` 动作，仅由测试专用 `cleanupDesktopShortcuts(project, {testDesktop})` 或 `setDesktopShortcutTestRoot` 注入；生产卸载始终调用不带注入的 `--unlink`，清单中的 `desktop`/`testDesktop` 字段和环境变量不能改写默认桌面。既有 `--unlink` 参数/错误码与 `--unlink-test` 非法参数 2、缺失/不匹配/损坏 3、写入失败 1 语义保持。`src/engines/desktop-shortcuts.js` 在读取清单时剔除含 `.`/`..` 路径段的条目，并保留缺失/不匹配/非普通项从清单清除、删除失败保留供重试的既有清单行为。
+- **测试与二进制**　新增/更新真实 Windows `.lnk` 隔离测试：完全匹配项在注入桌面中可清理；桌面外、相邻前缀目录、子目录、junction/symlink、硬链接、篡改清单、路径遍历、错误目标/工作目录/图标/非空参数、缺失项与只读删除失败全部保留并核对清单行为；覆盖中文空格、重定向桌面、长名称/8.3 短路径和大小写，以及 MV/MZ/三引擎卸载与重复卸载、dry-run。全量 `node --test --test-reporter=spec "test/*.test.js"` 在 Node 24.14.0 与 Node 22.24.0 均为 **1301/1301** 通过（本地 Windows 验证将 `TEMP`/`TMP` 指向工作区内目录以避开 Orca 沙箱对 workspace 外临时文件删除的环境限制；Node 22 另清除宿主机 `NODE_USE_ENV_PROXY` 警告）。`portable-runner.exe` 由 Framework64 v4.0.30319 `csc /nologo /codepage:65001 /target:winexe /optimize+` 重建：**27,136 字节**，SHA-256 `360394cd7e3b6af4cfe57c48422e7edd4868b7d5c214214b6677fdc60c2d2737`；源码 `portable.cs` SHA-256 `5446ecf682ce15890c3dd89295bd27d5c2d8921687d4c05a4f6363b5edf36145`。
+- **文档与未验项**　同步更新 `docs/gui.md`、`docs/limitations.md`、`docs/games.md`、`docs/roadmap.md`、`CHANGELOG.md` 与本节。未触碰真实用户桌面，重定向/OneDrive 路径以隔离目录联接模拟；未验证超过 Windows MAX_PATH 的超长路径（本次覆盖长名称与 8.3 短别名）；未启动真实游戏或运行 GUI。
+
 ## 2026-12-26 · 五引擎外部存档目录备份与迁移（Yakusha开发 群）
 
 **基线**　`edbb9596c9cb520b8ea4de0fea17ae365f46a9ea`（当前 `origin/main`）；本地分支 `feat/external-save-directory`，只追加本地提交，未推送、未开 PR、未改写历史。工作树从固定基线新建，不修改主目录旧稿或其它 worktree。
