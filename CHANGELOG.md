@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+- RGSS、Kirikiri、Ren’Py 支持识别游戏目录内的存档、首次设置双入口前自动备份和首页手动备份。VX 默认姓名按角色和原名匹配显示，保留存档原值与自定义名字。见[跨语言存档实测](docs/games.md#三引擎跨语言存档验收)。
+
 - Windows RGSS、Kirikiri 和 Ren’Py 新增本地双入口及独立完整 ZIP。按引擎检查游戏和补丁版本，临时文件按记录和内容校验后清理。见[三引擎实测](docs/games.md#三引擎双入口验收)。
 
 - Windows MV/MZ 支持从上一版完整补丁导出差分更新 ZIP，核对已安装版本后离线应用。支持在玩家首页、完整补丁及更新包中主动创建中文版桌面快捷方式。见[更新说明](docs/gui.md#差分更新与桌面快捷方式)。

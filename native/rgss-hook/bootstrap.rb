@@ -83,6 +83,35 @@ module Yakusha
     @dictionary
   end
 
+  # VX copies actor.name into @name at setup and Marshal stores it verbatim.
+  # Keep database defaults in the save's original language. Resolve a display
+  # name only for the matching actor, never by rewriting a loaded save graph.
+  def self.install_vx_names(actors)
+    return unless defined?(Game_Actor) && actors.is_a?(Array)
+    return unless Game_Actor.method_defined?(:name)
+    @vx_names = {}
+    actors.each_with_index do |actor, id|
+      next unless actor && actor.respond_to?(:name)
+      name = actor.name
+      next unless name.is_a?(String) && dictionary[name]
+      @vx_names[id] = [name.dup, dictionary[name]]
+    end
+    return false if @vx_names.empty?
+    return true if Game_Actor.method_defined?(:yakusha_saved_name)
+    Game_Actor.class_eval do
+      alias yakusha_saved_name name
+      def name
+        Yakusha.vx_display_name(@actor_id, yakusha_saved_name)
+      end
+    end
+    true
+  end
+
+  def self.vx_display_name(id, value)
+    pair = @vx_names && @vx_names[id]
+    pair && pair[0] == value ? pair[1].dup : value
+  end
+
   def self.translate(value, depth = 0)
     return value if depth > MAX_DEPTH
     case value
@@ -320,7 +349,18 @@ module Kernel
     before = Yakusha.replacements
     data = yakusha_original_load_data(name)
     begin
-      Yakusha.translate(data)
+      if name.to_s =~ /(?:\A|[\\\/])Actors\.rvdata\z/i && Yakusha.install_vx_names(data)
+        defaults = data.map { |actor| actor && actor.instance_variable_get(:@name) }
+        begin
+          Yakusha.translate(data)
+        ensure
+          data.each_with_index do |actor, id|
+            actor.instance_variable_set(:@name, defaults[id]) if actor && defaults[id]
+          end
+        end
+      elsif name.to_s !~ /(?:\A|[\\\/])Save\d+\.(?:rxdata|rvdata2?)\z/i
+        Yakusha.translate(data)
+      end
     rescue Exception => error
       Yakusha.log("translate failed: " + error.class.to_s)
     end

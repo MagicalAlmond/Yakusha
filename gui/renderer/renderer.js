@@ -1145,6 +1145,7 @@ async function refreshProjectState(root, engine) {
     ui.icon = state.icon || "";
     ui.launchers = state.launchers || [];
     ui.shared = state.shared;
+    ui.saves = state.saves;
     const dictionary = state.dictionary || {};
     if (dictionary.translated !== undefined) ui.translatedCount = dictionary.translated;
     if (dictionary.exists && dictionary.total !== undefined) ui.total = dictionary.total;
@@ -1590,7 +1591,7 @@ async function executeCommand(command, args, flags) {
     showDelivery(caps, e.bundled);
     pageOffsets.clear();
     $("workspace")?.scrollTo?.({top:0,behavior:"instant"});
-    ui.launchers = []; ui.shared = null; ui.icon = ""; ui.readable = false; ui.repair = false;
+    ui.launchers = []; ui.shared = null; ui.saves = null; ui.icon = ""; ui.readable = false; ui.repair = false;
     ui.scanned = true; ui.extracted = false; ui.translated = false; ui.verified = false; ui.installed = false;
     ui.engine = e.engine || ""; ui.engineVersion = e.engineVersion || ""; ui.capabilities = caps;
     ui.total = e.uniqueStrings !== undefined ? e.uniqueStrings : (e.totalStrings !== undefined ? e.totalStrings : null);

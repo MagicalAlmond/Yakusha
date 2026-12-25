@@ -47,6 +47,7 @@ import { localFormat, localServiceUrl } from "../src/pipeline/local-service.js";
 import { monitorHistory } from "./monitor.js";
 import { getAdapter, detectProject } from "../src/engines/registry.js";
 import { backupSaves, sharedState } from "../src/engines/rm/shared.js";
+import { backupLocalSaves } from "../src/engines/save-files.js";
 import { dictionaryPath, loadDictionary } from "../src/core/dict.js";
 import { databaseGlossary } from "../src/pipeline/lexicon.js";
 import { projectState } from "./project-state.js";
@@ -346,8 +347,12 @@ function registerIpc() {
     try {
       if (typeof root !== "string" || !path.isAbsolute(root)) return {ok:false};
       const result = detectProject(root);
-      if (!result.ok || !["mv","mz"].includes(result.adapter.id)) return {ok:false};
-      return {ok:true, backup:backupSaves(result.project.root)};
+      if (!result.ok || path.relative(root,result.project.root)!=="") return {ok:false};
+      if (["rgss","krkr","renpy"].includes(result.adapter.id)) {
+        return {ok:true, backup:backupLocalSaves({root,engine:result.adapter.id})};
+      }
+      if (!["mv","mz"].includes(result.adapter.id)) return {ok:false};
+      return {ok:true, backup:backupSaves(root)};
     } catch (error) { return {ok:false, message:error.message}; }
   });
   ipcMain.handle("gui:project-state", async (_event, root, engine) => {

@@ -18,6 +18,12 @@ const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const bootstrapPath = path.join(root, "native/rgss-hook/bootstrap.rb");
 const injectorPath = path.join(root, "native/injector/src/main.rs");
 const bootstrap = fs.readFileSync(bootstrapPath, "utf8");
+test("VX display names require both actor ID and raw name; save objects bypass translation",()=>{
+  assert.ok(bootstrap.includes("@vx_names[id] = [name.dup, dictionary[name]]"));
+  assert.ok(bootstrap.includes("pair && pair[0] == value ? pair[1].dup : value"));
+  assert.ok(bootstrap.includes("actor.instance_variable_set(:@name, defaults[id])"));
+  assert.ok(bootstrap.includes("Save\\d+\\.(?:rxdata|rvdata2?)\\z"));
+});
 const injector = fs.readFileSync(injectorPath, "utf8");
 
 /** Lines of Ruby that are code, not comments, with their indentation. */

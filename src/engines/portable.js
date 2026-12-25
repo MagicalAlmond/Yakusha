@@ -11,6 +11,7 @@ import {renderPatch, readPatchManifest} from "./krkr/patch.js";
 import {buildDictionaryText, COMPONENT_FILES, verifyAssets, packageAssetsDir} from "./rgss/native.js";
 import {renderTranslationFile} from "./renpy/runtime.js";
 import {selectExecutable,childEnvironment,localeEmulatorPath} from "./launch.js";
+import {backupLocalSaves,localSaveState} from "./save-files.js";
 
 export const externalEngine = id => ["rgss","renpy","krkr"].includes(id);
 const launchers = ["启动中文版.exe","启动原版.exe","清理临时补丁.exe"];
@@ -180,6 +181,12 @@ export function installPortable(project,dict,options={}) {
   const launcher=path.join(dir,launchers[0]);
   const result={pluginPath:launcher,registered:true,state:previous?"updated":"installed",
     shared:{external:true,launcher,target:manifest.exe,entries:manifest.entries}};
+  if (!previous) {
+    const saves=localSaveState(project);
+    if (saves.unavailable) fail("请检查游戏内的存档和备份目录，无法安全备份。");
+    result.shared.slots=saves.slots;
+    if (!options.dryRun) result.shared.backup=backupLocalSaves(project);
+  }
   if (options.dryRun) return result;
   const stage=fs.mkdtempSync(path.join(root,".yakusha-stage-"));
   try {

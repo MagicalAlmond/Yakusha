@@ -18,7 +18,8 @@ import { patchStatus } from "../src/engines/krkr/patch.js";
 import { nativeStatus } from "../src/engines/rgss/native.js";
 import { readDictionary } from "./dictionary.js";
 import { sharedState } from "../src/engines/rm/shared.js";
-import { portableState } from "../src/engines/portable.js";
+import { portableState,externalEngine } from "../src/engines/portable.js";
+import { localSaveState } from "../src/engines/save-files.js";
 
 /**
  * @param {string} root project root
@@ -59,6 +60,7 @@ export function projectState(root, engine) {
     }
   }
 
+  if (externalEngine(engine)) result.saves=localSaveState({root,engine});
   try {
     const portable=portableState({root,engine},pairs);
     if (portable) {

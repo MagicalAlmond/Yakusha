@@ -327,7 +327,12 @@ function checkUninstalled(chain, dir, envelope, originalPlugins, originalArchive
 
 async function runChain(cdp, chain, dir, logFile, artifacts, timeout) {
   const portable = ["renpy","rgss","krkr"].includes(chain.id);
-  if (portable) fs.writeFileSync(path.join(dir,"Game.exe"),"offline test stub",{flag:"wx"});
+  const slot={rgss:"Save1.rvdata",krkr:"savedata/data0.bmp",renpy:"game/saves/1-1-LT1.save"}[chain.id];
+  if (portable) {
+    fs.writeFileSync(path.join(dir,"Game.exe"),"offline test stub",{flag:"wx"});
+    fs.mkdirSync(path.dirname(path.join(dir,slot)),{recursive:true});
+    fs.writeFileSync(path.join(dir,slot),"original slot",{flag:"wx"});
+  }
   await clickSelector(cdp, "#nav-overview");
   await waitFor(cdp, 'document.getElementById("page-overview").hidden === false', timeout, "overview before workflow");
   await clickSelector(cdp, "#nav-workflow");
@@ -421,13 +426,21 @@ async function runChain(cdp, chain, dir, logFile, artifacts, timeout) {
     await wait('$("player-confirm").open && $("confirm-info").textContent.includes("YakushaPatch")',"install pair");
     await clickJs(cdp,"#confirm-yes");
     await wait('!playerView.busy() && ui.shared?.external && !$("play-original").hidden && $("desktop-shortcut").hidden',"dual launch controls");
+    await wait('ui.saves?.slots===1 && !$("backup-saves").hidden && !$("open-backups").hidden',"local save controls");
+    const parent=path.join(dir,"yakusha","save-backups");
+    if (fs.readdirSync(parent).length!==1) throw Error("First install should back up once");
+    await clickJs(cdp,"#backup-saves");
+    await wait('!$("backup-saves").disabled',"manual save backup");
+    const copies=fs.readdirSync(parent);
+    if (copies.length!==2 || copies.some(name=>fs.readFileSync(path.join(parent,name,slot),"utf8")!=="original slot")) throw Error("Save backup mismatch");
     await capture(cdp,path.join(artifacts,chain.id+"-pair.png"));
     await clickJs(cdp,"#play-restore");
     await wait('$("player-confirm").open',"uninstall launchers");
     await clickJs(cdp,"#confirm-yes");
     await wait('!playerView.busy() && !ui.installed && !ui.shared',"restore standard mode");
     if (fs.existsSync(path.join(dir,"YakushaPatch"))) throw Error("Launcher archive failed");
-    steps.push({command:"portable",ok:true,bytes:exported.bytes});
+    if (fs.readFileSync(path.join(dir,slot),"utf8")!=="original slot") throw Error("Uninstall changed save");
+    steps.push({command:"portable",ok:true,bytes:exported.bytes,backups:copies.length});
   }
   await clickSelector(cdp, "#nav-workflow");
   steps.push({ screenshot: projectShot });

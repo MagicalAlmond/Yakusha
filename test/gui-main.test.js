@@ -161,6 +161,23 @@ test("gui-main: app start registers exactly the documented IPC allowlist", async
   assert.deepEqual([...state.ipc.keys()].sort(), IPC_CHANNELS);
 });
 
+test("gui-main: only the save action backs up a Ren'Py game, and only from its detected root",async t=>{
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),"yakusha-save-ipc-"));
+  t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+  const game=path.join(root,"game");
+  fs.mkdirSync(path.join(game,"saves"),{recursive:true});
+  fs.writeFileSync(path.join(game,"script.rpy"),'label start:\n    "Hello"\n    return\n');
+  fs.writeFileSync(path.join(game,"saves","1-1.save"),"progress");
+  const invoke=(name,dir)=>stub.ipcMain.__invoke("gui:"+name,null,dir);
+  assert.equal((await invoke("desktop-shortcut",root)).ok,false);
+  assert.equal((await invoke("backup-saves",game)).ok,false);
+  assert.equal(fs.existsSync(path.join(root,"yakusha","save-backups")),false);
+  const result=await invoke("backup-saves",root);
+  assert.equal(result.ok,true,result.message);
+  assert.equal(result.backup.slots,1);
+  assert.equal(fs.readFileSync(path.join(result.backup.folder,"game/saves/1-1.save"),"utf8"),"progress");
+});
+
 test("gui-main: desktop shortcut requires an intact dual install and preserves unrelated links",
   {skip:process.platform !== "win32"},async t=>{
   const {detectProject} = await import("../src/engines/registry.js");

@@ -199,6 +199,7 @@ window.playerView = (() => {
   function dualSetup(requested=false) {
     if ((!ui.shared && !(requested && externalPair())) || !ui.launchers?.length) return {};
     if (externalPair() && !ui.shared) {
+      if (ui.saves?.unavailable) return {blocked:true};
       const exe=preferredLauncher() || ui.launchers.find(n=>/^game\.exe$/i.test(n));
       return exe ? {dual:true,exe} : {choose:true};
     }
@@ -220,7 +221,7 @@ window.playerView = (() => {
     let delivery = dualSetup(flags?.dual);
     if (command === "install") {
       if (delivery.blocked) {
-        showToast({title:label("apply"),detail:label("conflict"),kind:"error"});
+        showToast({title:label("apply"),detail:label(externalPair() ? "unsafeSaves" : "conflict"),kind:"error"});
         return false;
       }
       if (delivery.choose) {
@@ -234,7 +235,7 @@ window.playerView = (() => {
     try {
       const shared = command !== "uninstall" && delivery.dual && !externalPair() && label("shared",{exe:delivery.exe,count:ui.shared.slots});
       const info = externalPair() && (delivery.dual || ui.shared?.external)
-        ? label(command==="uninstall" ? "archivePair" : "externalPair",{exe:delivery.exe || ui.shared.target})
+        ? label(command==="uninstall" ? "archivePair" : "externalPair",{exe:delivery.exe || ui.shared?.target,count:ui.saves?.slots || 0})
         : [shared,$("delivery-copy").textContent, $("delivery-caution").textContent].filter(Boolean).join("\n");
       if (command === "uninstall") return await ask(label("restore"), label("remove") + "\n" + info, label("restore"));
       if (command === "install") {
@@ -651,13 +652,14 @@ window.playerView = (() => {
     setHidden("play-dual", externalPair() && !ui.shared ? (!canPackage || ui.installed || ui.repair) :
       !ui.shared || !ui.installed || !ui.launchers?.length ||
       Boolean(ui.shared.target && (!preferredLauncher() || preferredLauncher() === ui.shared.target)));
-    setHidden("save-controls", !ui.shared?.files && !ui.shared?.backups);
-    setText("save-path",ui.shared?.dir || "");
-    setHidden("open-saves", !ui.shared?.files);
-    setText("open-saves",label("saves",{count:ui.shared?.slots || 0}));
-    if ($("open-saves")) $("open-saves").title = ui.shared?.dir || "";
-    setHidden("backup-saves", !ui.shared?.files);
-    setHidden("open-backups", !ui.shared?.backups);
+    const saves = ui.saves || ui.shared;
+    setHidden("save-controls", !saves?.files && !saves?.backups && !ui.saves?.unavailable);
+    setText("save-path",ui.saves?.unavailable ? label("unsafeSaves") : saves?.dir || "");
+    setHidden("open-saves", !saves?.files);
+    setText("open-saves",label("saves",{count:saves?.slots || 0}));
+    if ($("open-saves")) $("open-saves").title = saves?.dir || "";
+    setHidden("backup-saves", !saves?.files);
+    setHidden("open-backups", !saves?.backups);
     for (const el of $("game-controls").querySelectorAll("button, select")) el.disabled = busy();
     $("vx-menu").hidden = !(ui.engine === "rgss" && String(ui.engineVersion) === "2" && sourceLang() === "ja" && ui.extracted);
     setText("play-service", serviceName());
@@ -996,8 +998,8 @@ window.playerView = (() => {
       ...(base ? {format:"delta",base} : {format:"patch"}),exe,out,force:true,"source-lang":sourceLang(),
     });
   };
-  $("open-saves").onclick = () => window.yakusha.openFolder(ui.shared.dir);
-  $("open-backups").onclick = () => window.yakusha.openFolder(ui.shared.backups);
+  $("open-saves").onclick = () => window.yakusha.openFolder((ui.saves || ui.shared).dir);
+  $("open-backups").onclick = () => window.yakusha.openFolder((ui.saves || ui.shared).backups);
   $("backup-saves").onclick = async () => {
     const root = currentDir;
     $("backup-saves").disabled = true;

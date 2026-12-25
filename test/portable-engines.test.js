@@ -9,6 +9,7 @@ import {writeRgssProject} from "./rgss-fixture.js";
 import {writeKrkrProject} from "./krkr-fixture.js";
 import {runGuiCommand} from "../gui/handlers.js";
 import {projectState} from "../gui/project-state.js";
+import {backupLocalSaves,localSaveState} from "../src/engines/save-files.js";
 
 async function setup(t,engine) {
   const base=fs.mkdtempSync(path.join(os.tmpdir(),"yakusha-portable-"));
@@ -40,6 +41,48 @@ function check(dir,action="--check") {
 }
 
 for (const engine of ["rgss","krkr","renpy"]) {
+  test(engine+" backs up game-local slots and metadata once, separately from packages",async t=>{
+    const {root,cmd,zip}=await setup(t,engine);
+    const project={root,engine};
+    const files={
+      rgss:["Save1.rvdata","Save/Save1.rvdata2","Save/Save3.rxdata"],
+      krkr:["savedata/data0.bmp","savedata/data0.kdt","savedata/data1.ksd","savedata/data999.ksd","savedata/datasc.ksd","savedata/record_1234-abcd.ksd"],
+      renpy:["game/saves/1-2-LT1.save","game/saves/auto-1-LT1.save","game/saves/quick-1.save","game/saves/persistent"],
+    }[engine];
+    const skip={rgss:"Actors.rvdata",krkr:"savedata/icon.bmp",renpy:"game/saves/_tracesave-1.save"}[engine];
+    assert.equal(backupLocalSaves(project),null);
+    const slots={rgss:3,krkr:2,renpy:1}[engine];
+    const initial=await cmd("export",{format:"patch",out:zip});
+    assert.ok(initial.ok,initial.error?.message);
+    for (const rel of [...files,skip]) {
+      const file=path.join(root,rel);
+      fs.mkdirSync(path.dirname(file),{recursive:true});
+      fs.writeFileSync(file,"private slot "+rel);
+    }
+    const state=projectState(root,engine);
+    assert.equal(state.shared,undefined);
+    assert.equal(state.saves.slots,slots);
+    assert.equal(state.saves.files,files.length);
+    const other=await cmd("export",{format:"patch",out:zip+".2.zip"});
+    assert.equal(other.bytes,initial.bytes);
+    const dry=await cmd("install",{dual:true,"dry-run":true});
+    assert.equal(dry.shared.slots,slots);
+    assert.equal(localSaveState(project).backups,"");
+    const installed=await cmd("install",{dual:true});
+    const backup=installed.shared.backup;
+    assert.equal(backup.slots,slots);
+    assert.equal(fs.existsSync(path.join(backup.folder,skip)),false);
+    assert.ok((await cmd("install",{dual:true})).ok);
+    const parent=localSaveState(project).backups;
+    assert.equal(fs.readdirSync(parent).length,1);
+    const manual=backupLocalSaves(project);
+    assert.notEqual(manual.folder,backup.folder);
+    assert.ok((await cmd("uninstall")).ok);
+    for (const dir of [root,backup.folder,manual.folder]) {
+      for (const rel of files) assert.equal(fs.readFileSync(path.join(dir,rel),"utf8"),"private slot "+rel);
+    }
+  });
+
   test(engine+" portable ZIP, dual installation, version guard and rollback",async t=>{
     const {cmd,root,dir,zip,dictionary}=await setup(t,engine);
     const original=fs.readFileSync(dictionary);
@@ -103,6 +146,27 @@ for (const engine of ["rgss","krkr","renpy"]) {
     assert.equal(fs.readFileSync(lease,"utf8"),"standalone");
   });
 }
+
+test("linked saves and backup folders block dual setup without writing outside the project",async t=>{
+  const {root,cmd,dir}=await setup(t,"krkr");
+  const outside=path.join(path.dirname(root),"other-profile");
+  fs.mkdirSync(outside);
+  fs.writeFileSync(path.join(outside,"data0.bmp"),"private");
+  const project={root,engine:"krkr"};
+  for (const rel of ["savedata","yakusha/save-backups"]) {
+    const link=path.join(root,rel);
+    fs.symlinkSync(outside,link,"junction");
+    assert.equal(localSaveState(project).unavailable,true);
+    assert.throws(()=>backupLocalSaves(project),{code:"E_IO"});
+    assert.equal((await cmd("install",{dual:true})).ok,false);
+    assert.equal(fs.existsSync(dir),false);
+    fs.unlinkSync(link);
+  }
+  fs.mkdirSync(path.join(root,"savedata"));
+  fs.linkSync(path.join(outside,"data0.bmp"),path.join(root,"savedata","data0.bmp"));
+  assert.throws(()=>backupLocalSaves(project),{code:"E_IO"});
+  assert.deepEqual(fs.readdirSync(outside),["data0.bmp"]);
+});
 
 test("unmanaged folders, mixed installs and altered launchers are never overwritten",async t=>{
   const {cmd,dir}=await setup(t,"renpy");
