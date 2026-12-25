@@ -1,5 +1,15 @@
 # 开发交接文档（DEVLOG）
 
+## 2026-12-25 · M9 五引擎离线差分更新（Yakusha开发 群）
+
+**基线**　`main` `b74a483a8049e1e96cf98b9f49a5c854dfb31a16`（冻结基线，不改写；本轮只做本地提交，未推送、未开 PR）。保留原有未提交 `docs/dev/DEVLOG.md` 摘要和 `.tmp/`。
+
+- **导出**　`export --format delta --base <上一版完整 ZIP>` 与首页「仅导出差分更新包」现已覆盖 RGSS、Kirikiri、Ren’Py。`src/engines/portable.js` 只读解析基准 ZIP 的清单与固定载荷，校验基准与当前游戏/引擎/资源身份，按固定顺序序列化载荷并用 `encodeDelta` 生成 `YakushaUpdate`（含「更新汉化.exe」、新清单、`payload.delta` 与说明，不含启动器）。载荷流上限 128 MiB、差分包上限 160 MiB。
+- **更新器**　`tools/launcher/portable.cs` 新增「更新汉化.exe」/`--update`（重建 `src/engines/portable-runner.exe`）：校验已安装 `YakushaPatch` 清单、载荷、游戏程序与数据指纹、租约和冲突文件；拒绝本地双入口记录 `.yakusha-local.json`；逐字节校验旧载荷与差值，按新增文件原子替换载荷与清单，任一替换失败时逆序回滚；已应用同一更新时幂等返回成功。差分包不升级原启动器，也不修改游戏数据、存档、工作词典或说明。
+- **测试与校验**　完整 `node --test --test-reporter=spec "test/*.test.js"` **1268/1268** 通过（新增三引擎各 1 项差分包导出/异常/回滚/幂等用例）。`node native/verify.mjs` 4 项通过。便携版 `dist/yakusha-m9-delta` 232 个文件 / 295.2 MiB，`--verify` 通过。GUI 验收以 `--exe dist/yakusha-m9-delta/Yakusha.exe` 跑默认、`--playthrough`、`--player-only`、`--quality-only`、`--navigation` 五组均 `ok=true`（`--mute-audio`；外部引擎链也验证了差分选项和预览）。
+- **真实 Windows 验收**　合成项目覆盖三引擎差分包基准校验、损坏/缺失差值、游戏漂移、本地双入口拒绝、只读清单回滚、成功更新与重复幂等。另用 VX-A 隔离副本：以前轮 451,524 字节完整 ZIP 为基准，词典 736→737 条，导出 13,503 字节更新包（`payload.delta` 200 字节）；更新退出 0，729 个游戏目录文件哈希不变，旧启动器与说明保持原字节，载荷解码含新增条目；启动前确认 336 个 WAV 零 PCM、无 RTP，留存 `mute.jsonl`/`mute-launch.json`，经隔离桌面旧快捷方式双击后 `readback2.txt=2,12,9,2,1,1,3,2,2,2,2,1,1`，`rgss-hook.log` 含 `bootstrap ready` 与 `dictionary loaded: 737 entries`，入口/游戏进程退出、租约与临时组件清理。证据留在 `.dsh-scratch/zip-delta-vx-20261225/`、测试日志和 `m9-delta-gui-*.log`，不提交。
+- **未验项**　真实双击仅覆盖 VX-A 差分包更新后的启动、读档与词典加载，未点界面或通关；Kirikiri、Ren’Py 差分包只做合成验收，未真实双击；本地双入口不接收独立差分包；差分包不跨游戏数据版本、不升级启动器；其他 RGSS 版本、商业 Ren’Py、外部存档和第三方插件仍未覆盖。
+
 ## 2026-12-25 · M9 三引擎离线 ZIP 快捷方式（Yakusha开发 群）
 
 **基线**　`main` `ef49f86d5558335e706b57944d4e8d1339082b0d`（已合入既定代号改名）。本轮只做本地提交，未推送、未合并；下方保留既有历史与未提交交接文字，以本节为准。

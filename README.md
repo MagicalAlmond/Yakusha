@@ -287,13 +287,13 @@ node bin/yakusha.js export "/games/MyGame" --format patch --exe Game.exe --out Y
 
 RGSS、Kirikiri 和 Ren’Py 也可以用 `node bin/yakusha.js install "/games/MyGame" --dual --exe Game.exe` 直接设置两个入口。首次设置会备份游戏目录内识别到的存档。系统目录、云端和自定义路径请另行备份。参阅[三引擎使用说明](docs/gui.md#rgsskirikiri-和-renpy-双入口)了解备份范围、区域启动、退出清理和更新。只分享有权分发的译文、脚本和图片。
 
-MV/MZ 同版本游戏的译文有更新时，可用上一版完整 ZIP 生成差分包。保留每次发布的完整 ZIP，以便下次更新和新玩家安装。
+五引擎同版本游戏的译文或补丁载荷有更新时，可用上一版完整 ZIP 生成差分包。保留每次发布的完整 ZIP，以便下次更新和新玩家安装。本地双入口或旧载荷被改动时请使用新版完整包；差分包不升级启动器本身。
 
 ```bash
 node bin/yakusha.js export "/games/MyGame" --format delta --exe Game.exe --base YakushaPatch.zip --out YakushaUpdate.zip
 ```
 
-已安装匹配版本的玩家将 `YakushaUpdate` 放在 `YakushaPatch` 旁，关闭游戏后双击「更新汉化.exe」。详见[差分更新与桌面快捷方式](docs/gui.md#差分更新与桌面快捷方式)。
+已安装匹配版本的玩家将 `YakushaUpdate` 放在 `YakushaPatch` 旁，关闭游戏后运行「更新汉化.exe」；成功后继续使用原启动器或快捷方式。详见[差分更新与桌面快捷方式](docs/gui.md#差分更新与桌面快捷方式)。
 
 ### 可选：export 导出译文
 

@@ -416,9 +416,11 @@ async function runChain(cdp, chain, dir, logFile, artifacts, timeout) {
     const wait=(expr,what)=>waitFor(cdp,expr,timeout,chain.id+" "+what);
     await wait('!playerView.busy() && !$("export-patch").hidden && !$("play-dual").hidden',"portable controls");
     await clickJs(cdp,"#export-patch");
-    await wait('$("player-confirm").open && $("delta-row").hidden && $("confirm-info").textContent.includes("YakushaPatch")',"full ZIP only");
+    await wait('$("player-confirm").open && !$("delta-row").hidden && $("confirm-info").textContent.includes("YakushaPatch")',"delta choice");
+    await clickJs(cdp,"#delta-mode");
+    await wait('$("confirm-info").textContent.includes("YakushaUpdate") && $("confirm-yes").textContent.includes("ZIP")',"delta preview");
     await cdp.evaluate('$("player-confirm").close("cancel")');
-    await wait('!playerView.busy()',"cancel ZIP");
+    await wait('!playerView.busy()',"cancel delta ZIP");
     const out=path.join(artifacts,chain.id+"-patch.zip");
     const exported=await cdp.evaluate('run("export",[currentDir],{format:"patch",exe:"Game.exe",out:'+JSON.stringify(out)+'})');
     if (!exported.ok || exported.bytes!==fs.statSync(out).size) throw Error("Portable ZIP failed "+exported.error?.message);

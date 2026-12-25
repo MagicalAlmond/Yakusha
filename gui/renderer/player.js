@@ -1108,7 +1108,7 @@ window.playerView = (() => {
     let out,base;
     try {
       const message = label(externalPair() ? "externalPatch" : "patchInfo",{exe,count:ui.translatedCount,pending:ui.pending});
-      const deltaInfo = !externalPair() && label("deltaInfo",{exe,count:ui.translatedCount,pending:ui.pending});
+      const deltaInfo = label("deltaInfo",{exe,count:ui.translatedCount,pending:ui.pending});
       if (!await ask(label("exportPatch"),message,label("savePatch"),null,null,deltaInfo)) return;
       if (deltaInfo && $("delta-mode").checked) {
         base = await window.yakusha.pickOpenFile(label("pickBase"),["zip"]);

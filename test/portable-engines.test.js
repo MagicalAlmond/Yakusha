@@ -40,6 +40,30 @@ function check(dir,action="--check") {
   return r.status;
 }
 
+const portablePayloadNames = engine => engine==="rgss" ?
+  ["yakusha_rgss_hook.dll","libunwind.dll","yakusha_injector.exe","bootstrap.rb","dictionary.txt"] :
+  engine==="krkr" ? ["translation.bin"] : ["yakusha_portable.rpy"];
+
+function treeSnapshot(dir,skip=new Set()) {
+  const rows={};
+  const walk=current=>{
+    for (const entry of fs.readdirSync(current,{withFileTypes:true})) {
+      const absolute=path.join(current,entry.name);
+      const relative=path.relative(dir,absolute).replaceAll("\\","/");
+      if (skip.has(relative)) continue;
+      if (entry.isDirectory()) walk(absolute);
+      else if (entry.isFile()) rows[relative]=createHash("sha256").update(fs.readFileSync(absolute)).digest("hex");
+    }
+  };
+  walk(dir);
+  return rows;
+}
+
+function extractZip(file,dir) {
+  const unpack=spawnSync("tar.exe",["-xf",file,"-C",dir],{windowsHide:true});
+  assert.equal(unpack.status,0,unpack.error?.message || unpack.stderr?.toString());
+}
+
 for (const engine of ["rgss","krkr","renpy"]) {
   test(engine+" backs up game-local slots and metadata once, separately from packages",async t=>{
     const {root,cmd,zip}=await setup(t,engine);
@@ -198,6 +222,103 @@ for (const engine of ["rgss","krkr","renpy"]) {
     assert.equal(icon.replace(/,\s*0$/,""),game);
     assert.equal(args,"");
     assert.deepEqual(fs.readdirSync(desktop).sort(),[title+".lnk",title+" (2).lnk",title+" (3).lnk"].sort());
+  });
+
+  test(engine+" offline delta validates base, updates payloads and rolls back",
+    {skip:process.platform!=="win32"},async t=>{
+    const {cmd,root,zip}=await setup(t,engine);
+    const dictionaryPath=path.join(root,"yakusha","dictionary.json");
+    const originalDictionary=fs.readFileSync(dictionaryPath);
+    const full=await cmd("export",{format:"patch",out:zip,exe:"Game.exe"});
+    assert.ok(full.ok,full.error?.message);
+    const baseBytes=fs.readFileSync(zip);
+    const updateZip=zip+".update.zip";
+    const opts={format:"delta",base:zip,out:updateZip};
+    assert.equal((await cmd("export",{...opts,base:undefined})).ok,false);
+    assert.equal((await cmd("export",{...opts,out:zip})).ok,false);
+    assert.equal((await cmd("export",opts)).ok,false);
+    fs.writeFileSync(zip,baseBytes.subarray(0,baseBytes.length-4));
+    assert.equal((await cmd("export",opts)).ok,false);
+    fs.writeFileSync(zip,baseBytes);
+    const draft=JSON.parse(originalDictionary);
+    Object.values(draft.entries)[0].text+="!";
+    fs.writeFileSync(dictionaryPath,JSON.stringify(draft));
+    const game=path.join(root,"Game.exe");
+    const gameBytes=fs.readFileSync(game);
+    fs.appendFileSync(game,"!");
+    assert.equal((await cmd("export",opts)).ok,false);
+    fs.writeFileSync(game,gameBytes);
+    const delta=await cmd("export",opts);
+    assert.ok(delta.ok,delta.error?.message);
+    assert.equal(delta.bytes,fs.statSync(updateZip).size);
+    assert.ok(fs.readFileSync(zip).equals(baseBytes));
+    extractZip(zip,root);
+    const patchDir=path.join(root,"YakushaPatch");
+    const manifestFile=path.join(patchDir,"manifest.json");
+    const oldManifest=fs.readFileSync(manifestFile);
+    const oldLauncher=fs.readFileSync(path.join(patchDir,"启动中文版.exe"));
+    const oldNotes=fs.readFileSync(path.join(patchDir,"使用说明.txt"));
+    const beforePatch=treeSnapshot(patchDir);
+    const beforeGame=treeSnapshot(root,new Set(["YakushaPatch","YakushaUpdate"]));
+    extractZip(updateZip,root);
+    const updateDir=path.join(root,"YakushaUpdate");
+    assert.deepEqual(fs.readdirSync(updateDir).sort(),
+      ["manifest.json","payload.delta","使用说明.txt","更新汉化.exe"].sort());
+    const notes=fs.readFileSync(path.join(updateDir,"使用说明.txt"),"utf8");
+    assert.match(notes,/YakushaUpdate/);
+    assert.match(notes,/更新汉化\.exe/);
+    const newManifestBytes=fs.readFileSync(path.join(updateDir,"manifest.json"));
+    const newManifest=JSON.parse(newManifestBytes);
+    assert.ok(!oldManifest.equals(newManifestBytes));
+    const names=portablePayloadNames(engine);
+    assert.equal(newManifest.hashes.length,names.length);
+    const apply=expected=>{
+      const proc=spawnSync(path.join(updateDir,"更新汉化.exe"),["--update"],
+        {windowsHide:true,timeout:15000,encoding:"utf8"});
+      assert.equal(proc.status,expected,proc.error?.message || proc.stderr);
+    };
+    const deltaFile=path.join(updateDir,"payload.delta");
+    const deltaBytes=fs.readFileSync(deltaFile);
+    for (const pos of [0,5,Math.min(40,deltaBytes.length-1),deltaBytes.length-1]) {
+      const bad=Buffer.from(deltaBytes);
+      bad[pos]^=128;
+      fs.writeFileSync(deltaFile,bad);
+      apply(1);
+      assert.deepEqual(treeSnapshot(patchDir),beforePatch);
+    }
+    fs.writeFileSync(deltaFile,deltaBytes);
+    const receipt=path.join(patchDir,".yakusha-local.json");
+    fs.writeFileSync(receipt,"{}");
+    const withReceipt=treeSnapshot(patchDir);
+    apply(1);
+    assert.deepEqual(treeSnapshot(patchDir),withReceipt);
+    fs.unlinkSync(receipt);
+    fs.renameSync(deltaFile,deltaFile+".bak");
+    apply(1);
+    assert.deepEqual(treeSnapshot(patchDir),beforePatch);
+    fs.renameSync(deltaFile+".bak",deltaFile);
+    fs.chmodSync(manifestFile,0o444);
+    try {
+      apply(1);
+      assert.deepEqual(treeSnapshot(patchDir),beforePatch);
+    } finally { fs.chmodSync(manifestFile,0o666); }
+    fs.appendFileSync(game,"!");
+    apply(1);
+    assert.deepEqual(treeSnapshot(patchDir),beforePatch);
+    fs.writeFileSync(game,gameBytes);
+    apply(0);
+    assert.ok(fs.readFileSync(manifestFile).equals(newManifestBytes));
+    for (let i=0;i<names.length;i++) {
+      assert.equal(createHash("sha256").update(fs.readFileSync(path.join(patchDir,names[i]))).digest("hex"),
+        newManifest.hashes[i]);
+    }
+    assert.ok(fs.readFileSync(path.join(patchDir,"启动中文版.exe")).equals(oldLauncher));
+    assert.ok(fs.readFileSync(path.join(patchDir,"使用说明.txt")).equals(oldNotes));
+    assert.deepEqual(treeSnapshot(root,new Set(["YakushaPatch","YakushaUpdate"])),beforeGame);
+    assert.equal(check(patchDir),0);
+    const afterPatch=treeSnapshot(patchDir);
+    apply(0);
+    assert.deepEqual(treeSnapshot(patchDir),afterPatch);
   });
 
   test(engine+" portable ZIP, dual installation, version guard and rollback",async t=>{

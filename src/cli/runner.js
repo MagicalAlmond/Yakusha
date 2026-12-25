@@ -21,7 +21,7 @@ import process from "node:process";
 import * as dict from "../core/dict.js";
 import { stats as dictStats, translatedOnly } from "../core/dict.js";
 import { buildPatch } from "../engines/rm/patch-export.js";
-import { assertPortableIdle, exportPortable, externalEngine, installPortable, launchPortable, portableState, uninstallPortable } from "../engines/portable.js";
+import { assertPortableIdle, exportPortable, exportPortableDelta, externalEngine, installPortable, launchPortable, portableState, uninstallPortable } from "../engines/portable.js";
 import { writeFileAtomic } from "../core/atomic.js";
 import { diagnose } from "../services/doctor.js";
 import { detectProject } from "../engines/registry.js";
@@ -1428,13 +1428,15 @@ async function commandExport(dir, flags, sink) {
     }
     const {project,adapter} = requireProject(dir);
     const external=externalEngine(adapter.id);
-    if ((!external && !["mv","mz"].includes(adapter.id)) || (external && formatName==="delta")) throw new CliError("E_USAGE","Delta export requires Windows MV or MZ");
+    if (!external && !["mv","mz"].includes(adapter.id)) throw new CliError("E_USAGE","Delta export requires a supported Windows patch engine");
     const {file,data} = requireDictionary(project);
     const out = path.resolve(rawOut);
     assertNotDictionaryTarget(out,file);
     const review = verifyDictionary(data,{profile:adapter.profile,sourceLanguage:sourceLangFlag(flags)});
     if (review.errors) throw new CliError("E_IO","请先修复 "+review.errors+" 个译文校验错误，再导出补丁。");
-    const {bytes,manifest} = await pluginStep(()=>external ? exportPortable(project,data,flags.exe) : buildPatch(project,data,flags.exe,flags.base));
+    const {bytes,manifest} = await pluginStep(()=>external ?
+      (formatName==="delta" ? exportPortableDelta(project,data,flags.exe,flags.base) : exportPortable(project,data,flags.exe)) :
+      buildPatch(project,data,flags.exe,flags.base));
     writeExportFile(out,bytes,{force:flags.force === true});
     sink.out("exported "+manifest.entries+" translations to "+out+" ("+bytes.length+" B)");
     return {payload:{out,format:formatName,entries:manifest.entries,bytes:bytes.length,exe:manifest.exe,pending:review.pending}};

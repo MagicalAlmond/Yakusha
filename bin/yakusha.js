@@ -45,7 +45,7 @@ const USAGE = [
   "  install    install the runtime plugin into the game",
   "  uninstall  remove the runtime plugin",
   "  doctor     check the install, the backup and the dictionary against this build",
-  "  export     write translations or a standalone Windows patch ZIP (delta: MV/MZ)",
+  "  export     write translations or a standalone Windows patch ZIP (delta: five engines)",
   "  import     fill the dictionary from a previously exported file",
   "  launch     start the game executable (Windows only)",
   "  config     read or write the user level config (takes no game directory)",

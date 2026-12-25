@@ -64,6 +64,21 @@
 - 存档回读写入 `readback2.txt` 为 `2,12,9,2,1,1,3,2,2,2,2,1,1`，与前轮中文入口一致，`err.txt` 不存在。除重建 ZIP 后替换的四个启动器文件外，游戏程序、数据、音频、`Game.ini` 和补丁载荷哈希均未改变；新增文件只有隔离副本中的 `Save2.rvdata`、`readback2.txt` 和 hook 日志。
 - 快捷方式与记录仅留在隔离 scratch 目录，未修改真实用户桌面或既有存档。此次实机只覆盖 VX-A 的启动、读档和中文词典加载，未点击界面确认画面或通关；Kirikiri 与 Ren’Py 的离线 ZIP 工具仅由合成项目验收，未做真实双击。其他 RGSS 版本和商业 Ren’Py 样本仍待覆盖。
 
+## 三引擎差分更新验收
+
+2026-12-25 在 Windows 上对 RGSS、Kirikiri、Ren’Py 的合成项目验证离线差分包：先从同版本完整 ZIP 导出 `YakushaUpdate.zip`，再解压到隔离副本并运行「更新汉化.exe」。三引擎均要求基准 ZIP 完整且属于 Yakusha；没有基准、基准与输出同名、基准损坏、游戏程序或版本变化、译文与载荷没有变化时拒绝导出。成功导出的 `YakushaUpdate` 只含「更新汉化.exe」「manifest.json」「payload.delta」和「使用说明.txt」，不包含启动器、存档、工作词典或路径。
+
+- 更新前篡改差分包头/记录/尾字节、删除 `payload.delta`、修改游戏程序或放入本地双入口记录 `.yakusha-local.json`，更新器返回失败且已安装的清单、载荷和启动器全部保持原哈希。
+- 将已安装清单设为只读让最后一次替换失败，更新器回滚先前写过的载荷，恢复可写后再次更新成功；成功后载荷摘要与新清单逐项一致，旧启动器与旧使用说明字节不变，工作词典、游戏程序、数据和其他目录哈希不变；`启动中文版.exe --check` 返回 0，重复运行更新器幂等返回 0。
+
+### 静音双击复验（RGSS VX-A）
+
+以前轮 451,524 字节的 RGSS VX-A 完整 ZIP 为基准，在隔离项目词典中增加一条已译条目（736 → 737 条），导出 13,503 字节的 `YakushaUpdate.zip`，其中 `payload.delta` 仅 200 字节。在新隔离副本解压基准完整包与更新包，运行「更新汉化.exe --update」退出码 0；729 个游戏目录文件（排除 `YakushaPatch`、`YakushaUpdate`）前后哈希一致，旧启动器与说明保持不变，`YakushaPatch/dictionary.txt` 解码后含新增条目、共 737 条。
+
+启动前校验 336 个 WAV 全部为 22050 帧零 PCM、`Game.ini` 无 RTP，并写入 `mute.jsonl` 与 `mute-launch.json`；在隔离桌面沿用基准完整包创建的 `.lnk` 经 ShellExecute 双击，旧启动器启动中文入口并自动退出。`readback2.txt` 为 `2,12,9,2,1,1,3,2,2,2,2,1,1`，`err.txt` 不存在；`rgss-hook.log` 记录 `bootstrap ready` 与 `dictionary loaded: 737 entries`，捕获的入口/游戏 PID 均结束，租约与临时原生组件清理，仅保留 hook 日志。证据留在本机 `.dsh-scratch/zip-delta-vx-20261225/`，未入库。
+
+此轮三引擎合成验证覆盖导出、应用、篡改、缺包、只读失败回滚、幂等和版本拒绝；真实双击只覆盖 RGSS VX-A 的差分包更新后启动、读档和词典加载，未点击界面或通关；Kirikiri 与 Ren’Py 差分包未做真实双击，本地双入口由首页管理不接收独立差分包，其他 RGSS 版本与商业 Ren’Py 仍未覆盖。
+
 ## MV-I 单脚本封装
 
 ### 差分更新与快捷方式验收

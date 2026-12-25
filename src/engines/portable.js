@@ -3,10 +3,12 @@ import fs from "node:fs";
 import path from "node:path";
 import {createHash} from "node:crypto";
 import {spawn,spawnSync} from "node:child_process";
+import {crc32,inflateRawSync} from "node:zlib";
 import {VERSION} from "../version.js";
 import {translatedOnly} from "../core/dict.js";
 import {assertInsideRoot} from "../core/paths.js";
 import {patchZip} from "./rm/zip.js";
+import {encodeDelta} from "./rm/delta.js";
 import {renderPatch, readPatchManifest} from "./krkr/patch.js";
 import {buildDictionaryText, COMPONENT_FILES, verifyAssets, packageAssetsDir} from "./rgss/native.js";
 import {renderTranslationFile} from "./renpy/runtime.js";
@@ -21,6 +23,9 @@ const fail = message => { throw Object.assign(new Error(message),{code:"E_IO"});
 const folder = root => path.join(root,"YakushaPatch");
 const payloadNames = engine => engine === "rgss" ? [...COMPONENT_FILES,"dictionary.txt"] :
   engine === "renpy" ? ["yakusha_portable.rpy"] : ["translation.bin"];
+const MAX_PATCH_ZIP = 160*1024*1024;
+const MAX_PAYLOAD_STREAM = 128*1024*1024;
+const MAX_DELTA_STREAM = 160*1024*1024;
 
 function fileHash(project,file) {
   assertInsideRoot(project,file);
@@ -112,6 +117,100 @@ export function exportPortable(project,dict,exe) {
   files["使用说明.txt"]=Buffer.concat([files["使用说明.txt"],Buffer.from(
     "\r\n可选：关闭游戏，双击「创建桌面快捷方式.exe」。移动游戏目录后请重新创建，旧链接可手动删除。")]);
   return {bytes:patchZip(files),manifest};
+}
+
+// Every payload file, in the same fixed order as the manifest hashes and the
+// Windows updater. Lengths keep the stream reversible without knowing names.
+function serializePayload(engine, files) {
+  const chunks=[]; let size=0;
+  for (const name of payloadNames(engine)) {
+    const data=files[name];
+    if (!Buffer.isBuffer(data)) fail("补丁载荷缺失。");
+    size+=4+data.length;
+    if (size>MAX_PAYLOAD_STREAM) fail("补丁载荷超过差分更新上限，请导出完整补丁。");
+    const head=Buffer.alloc(4); head.writeUInt32LE(data.length);
+    chunks.push(head,data);
+  }
+  return Buffer.concat(chunks,size);
+}
+
+// Read only the manifest and fixed payload entries of a previous full portable
+// ZIP; never extract paths or execute anything from the base package.
+function readBasePortableZip(bytes, engine) {
+  const names=payloadNames(engine);
+  const wanted=new Map([["YakushaPatch/manifest.json",8192],
+    ...names.map(name=>["YakushaPatch/"+name,MAX_PAYLOAD_STREAM])]);
+  const result=new Map();
+  const invalid=()=>{throw new Error("Invalid base ZIP");};
+  if (bytes.length<22) invalid();
+  let pos=0;
+  while(pos+30<=bytes.length && bytes.readUInt32LE(pos)===0x04034b50) {
+    const size=bytes.readUInt32LE(pos+22);
+    const begin=pos+30+bytes.readUInt16LE(pos+26);
+    const end=begin+bytes.readUInt32LE(pos+18);
+    if (end>bytes.length || bytes.readUInt16LE(pos+6)!==0x800 ||
+        bytes.readUInt16LE(pos+8)!==8 || bytes.readUInt16LE(pos+28)) invalid();
+    const name=bytes.toString("utf8",pos+30,begin);
+    if (wanted.has(name)) {
+      if (result.has(name) || !size || size>wanted.get(name)) invalid();
+      const data=inflateRawSync(bytes.subarray(begin,end),{maxOutputLength:size});
+      if (data.length!==size || crc32(data)!==bytes.readUInt32LE(pos+14)) invalid();
+      result.set(name,data);
+    }
+    pos=end;
+  }
+  if (result.size!==1+names.length || pos+4>bytes.length || bytes.readUInt32LE(pos)!==0x02014b50 ||
+      bytes.readUInt32LE(bytes.length-22)!==0x06054b50 || bytes.readUInt32LE(bytes.length-6)!==pos) invalid();
+  let manifest;
+  try { manifest=JSON.parse(result.get("YakushaPatch/manifest.json").toString("utf8")); }
+  catch { invalid(); }
+  if (!manifest || manifest.schema!==2 || manifest.engine!==engine ||
+      !Array.isArray(manifest.hashes) || manifest.hashes.length!==names.length) invalid();
+  const files={};
+  for (let i=0;i<names.length;i++) {
+    const data=result.get("YakushaPatch/"+names[i]);
+    if (!data || sha(data)!==manifest.hashes[i]) invalid();
+    files[names[i]]=data;
+  }
+  return {manifest,files};
+}
+
+export function exportPortableDelta(project,dict,exe,file) {
+  if (typeof file !== "string" || !file) fail("请选择上一版完整补丁 ZIP。");
+  let base;
+  try {
+    const stat=fs.lstatSync(file);
+    if (!stat.isFile() || stat.size>MAX_PATCH_ZIP) throw Error();
+    base=readBasePortableZip(fs.readFileSync(file),project.engine);
+  } catch {
+    fail("请选择由 Yakusha 导出的上一个完整补丁 ZIP。文件无法读取或已损坏。");
+  }
+  const {files,manifest}=portableFiles(project,dict,exe);
+  const same=(a,b)=>String(a ?? "")===String(b ?? "");
+  const sameExe=String(base.manifest.exe).toLowerCase()===String(manifest.exe).toLowerCase();
+  if (!sameExe || base.manifest.schema!==manifest.schema || base.manifest.engine!==manifest.engine ||
+      !same(base.manifest.executable,manifest.executable) || !same(base.manifest.sub,manifest.sub) ||
+      !same(base.manifest.language,manifest.language) || !same(base.manifest.archive,manifest.archive) ||
+      !same(base.manifest.data,manifest.data)) fail("基准补丁与当前游戏或版本不匹配，请重新导出完整补丁。");
+  const baseStream=serializePayload(project.engine,base.files);
+  const nextStream=serializePayload(project.engine,files);
+  if (baseStream.equals(nextStream)) fail("译文和运行组件没有变化，无需更新。");
+  const delta=encodeDelta(baseStream,nextStream);
+  if (delta.length>MAX_DELTA_STREAM) fail("差分包超过大小上限，请导出完整补丁。");
+  const notes=[
+    "Yakusha "+VERSION+" · "+project.engine+" 差分更新包",
+    "请先关闭游戏，确认来源可信。此包仅适用于已安装对应旧版完整补丁的游戏。",
+    "将 YakushaUpdate 解压到 YakushaPatch 旁边，双击「更新汉化.exe」。更新不会启动游戏。",
+    "更新成功后仍用原来的「启动中文版.exe」或已有快捷方式；差分包不会升级启动器本身。",
+    "基准 "+base.manifest.yakusha+"（"+base.manifest.entries+" 条） → "+manifest.yakusha+"（"+manifest.entries+" 条）",
+    "版本不匹配时请获取新版完整补丁。成功后可以移除 YakushaUpdate 文件夹。",
+  ].join("\r\n");
+  return {bytes:patchZip({
+    "更新汉化.exe":files["启动中文版.exe"],
+    "manifest.json":JSON.stringify(manifest,null,2),
+    "payload.delta":delta,
+    "使用说明.txt":"\uFEFF"+notes,
+  },"YakushaUpdate"),manifest};
 }
 
 // Local installation is opt-in. A ZIP unpacked by the player has no receipt

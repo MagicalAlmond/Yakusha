@@ -25,6 +25,8 @@ static class Portable {
     static readonly string Root = Path.GetFullPath(Path.Combine(Dir,".."));
     static readonly UTF8Encoding Utf = new UTF8Encoding(false);
     static readonly string[] Native = {"yakusha_rgss_hook.dll","libunwind.dll","yakusha_injector.exe","bootstrap.rb","dictionary.txt"};
+    const int MaxPayload = 128*1024*1024;
+    const int MaxDelta = 160*1024*1024;
     static void Check(bool ok,string message) { if (!ok) throw new IOException(message); }
     // .NET Framework builds a case-insensitive dictionary from the process
     // environment; hosts that export case-variant duplicates make
@@ -45,8 +47,22 @@ static class Portable {
     }
     static string Hex(byte[] b) { return BitConverter.ToString(b).Replace("-","").ToLowerInvariant(); }
     static string Hash(string s) { using(var h=SHA256.Create())return Hex(h.ComputeHash(Utf.GetBytes(s))); }
+    static string HashBytes(byte[] b) { using(var h=SHA256.Create())return Hex(h.ComputeHash(b)); }
     static string Digest(string f) { using(var h=SHA256.Create())using(var s=File.OpenRead(f))return Hex(h.ComputeHash(s)); }
     static bool Match(string name,string pattern) {return Regex.IsMatch(name,pattern,RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);}
+    static bool SameBytes(byte[] a,byte[] b) {
+        if(a.Length!=b.Length)return false;
+        for(int i=0;i<a.Length;i++)if(a[i]!=b[i])return false;
+        return true;
+    }
+    static void WriteFile(string file,byte[] bytes,bool replace) {
+        string temp=file+"."+Guid.NewGuid().ToString("N")+".tmp";
+        try {
+            using(var stream=new FileStream(temp,FileMode.CreateNew,FileAccess.Write))stream.Write(bytes,0,bytes.Length);
+            if(replace)File.Replace(temp,file,null);
+            else File.Move(temp,file);
+        } finally { if(File.Exists(temp))File.Delete(temp); }
+    }
     static void Collect(Dictionary<string,string> files,string engine,string dir,string prefix) {
         foreach(string f in Directory.GetFiles(dir)) {
             string n=Path.GetFileName(f);
@@ -134,6 +150,146 @@ static class Portable {
         for(int i=0;i<rows.Length-1;i++)if(File.Exists(dest[i]))File.Delete(dest[i]);
         File.Delete(lease);
     }
+    static PackageInfo ReadPackage(string dir) {
+        string file=Child(dir,"manifest.json");
+        Check(File.Exists(file),"找不到补丁清单。");
+        try {
+            using(var f=File.OpenRead(file)){
+                Check(f.Length<8192,"清单无效。");
+                return (PackageInfo)new DataContractJsonSerializer(typeof(PackageInfo)).ReadObject(f);
+            }
+        } catch(IOException) { throw; } catch(Exception) { throw new IOException("清单无效。"); }
+    }
+    static void ValidateManifest(PackageInfo m) {
+        Check(m!=null && m.schema==2 && Match(m.exe,@"^.+\.exe$") && (
+            (m.engine=="krkr" && (m.sub=="data" || m.sub=="") && Match(m.archive,@"^patch\d*\.xp3$")) ||
+            (m.engine=="rgss" && m.sub=="") ||
+            (m.engine=="renpy" && m.sub=="game" && (m.language=="japanese" || m.language=="yakusha_chinese"))),"补丁清单不受支持。");
+        Check(m.hashes!=null && m.hashes.Length>0,"清单不完整。");
+    }
+    static string[] PayloadNames(string engine) {
+        Check(engine=="rgss" || engine=="krkr" || engine=="renpy","不支持的引擎。");
+        return engine=="rgss"?Native:new[]{engine=="krkr"?"translation.bin":"yakusha_portable.rpy"};
+    }
+    static byte[] SerializePayload(string dir,string[] names,string[] hashes) {
+        using(var mem=new MemoryStream()) {
+            for(int i=0;i<names.Length;i++) {
+                string file=Child(dir,names[i]);
+                Check(File.Exists(file),"已安装的补丁文件缺失或已改变，请使用新版完整补丁。");
+                byte[] data=File.ReadAllBytes(file);
+                Check(HashBytes(data)==hashes[i],"已安装的补丁文件缺失或已改变，请使用新版完整补丁。");
+                Check((long)mem.Length+4+data.Length<=MaxPayload,"补丁载荷超过更新上限，请使用新版完整补丁。");
+                byte[] head=BitConverter.GetBytes(data.Length);
+                mem.Write(head,0,4);
+                mem.Write(data,0,data.Length);
+            }
+            return mem.ToArray();
+        }
+    }
+    static byte[] DecodeDelta(byte[] basis,string file) {
+        const string invalid="差分包损坏，请重新解压。";
+        FileInfo info=new FileInfo(file);
+        Check(info.Exists && info.Length>=44 && info.Length<=MaxDelta,invalid);
+        byte[] delta=File.ReadAllBytes(file);
+        try {
+            using(var reader=new BinaryReader(new MemoryStream(delta))) {
+                var stream=reader.BaseStream;
+                Check(reader.ReadUInt32()==0x31444b59u,invalid);
+                Check(Hex(reader.ReadBytes(32))==HashBytes(basis),
+                    "差分包与已安装的译文版本不匹配，请使用对应的更新包或新版完整补丁。");
+                int size=reader.ReadInt32();
+                Check(size>0 && size<=MaxPayload,invalid);
+                var result=new byte[size];
+                int pos=0;
+                while(pos<size) {
+                    int length=reader.ReadInt32();
+                    Check(length!=0 && length>=pos-size && length<=size-pos,invalid);
+                    if(length>0) {
+                        int offset=reader.ReadInt32();
+                        Check(offset>=0 && offset<=basis.Length-length,invalid);
+                        Buffer.BlockCopy(basis,offset,result,pos,length);
+                    } else {
+                        length=-length;
+                        Check(reader.Read(result,pos,length)==length,invalid);
+                    }
+                    pos+=length;
+                }
+                Check(stream.Position==stream.Length,invalid);
+                return result;
+            }
+        } catch(EndOfStreamException) { throw new IOException(invalid); }
+    }
+    static byte[][] SplitPayload(byte[] stream,string[] names,string[] hashes) {
+        const string invalid="差分包内容校验失败，请重新解压。";
+        byte[][] result=new byte[names.Length][];
+        int pos=0;
+        for(int i=0;i<names.Length;i++) {
+            Check(pos+4<=stream.Length,invalid);
+            int length=BitConverter.ToInt32(stream,pos);
+            pos+=4;
+            Check(length>=0 && length<=stream.Length-pos,invalid);
+            byte[] bytes=new byte[length];
+            Buffer.BlockCopy(stream,pos,bytes,0,length);
+            pos+=length;
+            Check(HashBytes(bytes)==hashes[i],invalid);
+            result[i]=bytes;
+        }
+        Check(pos==stream.Length,invalid);
+        return result;
+    }
+    static void Update(PackageInfo current,string package) {
+        Check(!File.Exists(Child(package,".yakusha-local.json")),
+            "这是 Yakusha 本地双入口，请在首页更新，或使用新版完整补丁。");
+        PackageInfo next=ReadPackage(Dir);
+        ValidateManifest(next);
+        string[] names=PayloadNames(current.engine);
+        Check(current.hashes!=null && current.hashes.Length==names.Length &&
+            next.hashes!=null && next.hashes.Length==names.Length,"清单不完整。");
+        Check(next.schema==current.schema && next.engine==current.engine &&
+            String.Equals(next.exe,current.exe,StringComparison.OrdinalIgnoreCase) &&
+            next.executable==current.executable && next.sub==current.sub &&
+            next.language==current.language && next.archive==current.archive && next.data==current.data,
+            "差分包与已安装补丁或游戏版本不匹配。");
+        string home=Child(Root,"yakusha"), lease=Child(home,"portable-active.txt");
+        Check(!File.Exists(lease),"检测到未清理的临时补丁，请先运行清理程序。");
+        bool same=true;
+        for(int i=0;i<names.Length;i++)if(current.hashes[i]!=next.hashes[i]){same=false;break;}
+        if(same)return;
+        string manifestFile=Child(package,"manifest.json");
+        byte[] newManifest=File.ReadAllBytes(Child(Dir,"manifest.json"));
+        Check(newManifest.Length<8192,"清单无效。");
+        byte[] basis=SerializePayload(package,names,current.hashes);
+        byte[] result=DecodeDelta(basis,Child(Dir,"payload.delta"));
+        byte[][] files=SplitPayload(result,names,next.hashes);
+        var old=new List<KeyValuePair<string,byte[]>>();
+        var writes=new List<KeyValuePair<string,byte[]>>();
+        for(int i=0;i<names.Length;i++) {
+            string file=Child(package,names[i]);
+            byte[] previous=File.ReadAllBytes(file);
+            if(HashBytes(previous)==next.hashes[i])continue;
+            old.Add(new KeyValuePair<string,byte[]>(file,previous));
+            writes.Add(new KeyValuePair<string,byte[]>(file,files[i]));
+        }
+        byte[] oldManifest=File.ReadAllBytes(manifestFile);
+        if(!SameBytes(oldManifest,newManifest)) {
+            old.Add(new KeyValuePair<string,byte[]>(manifestFile,oldManifest));
+            writes.Add(new KeyValuePair<string,byte[]>(manifestFile,newManifest));
+        }
+        var done=new List<KeyValuePair<string,byte[]>>();
+        try {
+            for(int i=0;i<writes.Count;i++) {
+                WriteFile(writes[i].Key,writes[i].Value,true);
+                done.Add(old[i]);
+            }
+        } catch(Exception e) {
+            bool rollback=true;
+            for(int i=done.Count-1;i>=0;i--) {
+                try { WriteFile(done[i].Key,done[i].Value,true); } catch { rollback=false; }
+            }
+            if(!rollback) throw new IOException("更新失败且回滚未完成，请重新解压完整补丁："+e.Message);
+            throw;
+        }
+    }
     static void Shortcut(string desktop,string game) {
         string launcher=Child(Dir,"启动中文版.exe");
         Check(File.Exists(launcher) && Digest(launcher)==Digest(Application.ExecutablePath),
@@ -171,32 +327,30 @@ static class Portable {
         } finally { if(File.Exists(temp))File.Delete(temp); }
     }
     static void Run(string action,string desktop){
-        PackageInfo m;
-        using(var f=File.OpenRead(Child(Dir,"manifest.json"))){
-            Check(f.Length<8192,"清单无效。");
-            m=(PackageInfo)new DataContractJsonSerializer(typeof(PackageInfo)).ReadObject(f);
-        }
-        Check(m.schema==2 && Match(m.exe,@"^.+\.exe$") && (
-            (m.engine=="krkr" && (m.sub=="data" || m.sub=="") && Match(m.archive,@"^patch\d*\.xp3$")) ||
-            (m.engine=="rgss" && m.sub=="") ||
-            (m.engine=="renpy" && m.sub=="game" && (m.language=="japanese" || m.language=="yakusha_chinese"))),"补丁清单不受支持。");
+        bool update=action=="--update";
+        string package=update?Child(Root,"YakushaPatch"):Dir;
+        if(update)Check(Directory.Exists(package),"请先将 YakushaPatch 与 YakushaUpdate 放在游戏目录旁。");
+        PackageInfo m=ReadPackage(package);
+        ValidateManifest(m);
         string game=Child(Root,m.exe),data=m.sub==""?Root:Child(Root,m.sub);
         Check(Running(game)==null,"请先关闭游戏。");
         string home=Child(Root,"yakusha"),native=Child(home,"native");
         string lease=Child(home,"portable-active.txt");
-        var names=m.engine=="rgss"?Native:new[]{m.engine=="krkr"?"translation.bin":"yakusha_portable.rpy"};
+        var names=PayloadNames(m.engine);
         Check(m.hashes.Length==names.Length,"清单不完整。");
         string[] dest=m.engine=="rgss"?Array.ConvertAll(Native,n=>Child(native,n)):
             m.engine=="krkr"?new[]{Child(data,m.archive)}:new string[0];
         if(action=="--uninstall"){Cleanup(lease,dest,m);return;}
         Check(Digest(game)==m.executable,"启动程序版本不匹配。");
-        for(int i=0;i<names.Length;i++)Check(Digest(Child(Dir,names[i]))==m.hashes[i],"补丁文件损坏，请重新解压。");
+        for(int i=0;i<names.Length;i++)Check(Digest(Child(package,names[i]))==m.hashes[i],
+            update?"已安装的补丁文件缺失或已改变，请使用新版完整补丁。":"补丁文件损坏，请重新解压。");
         Check(!File.Exists(lease),"检测到未清理的临时补丁，请先运行清理程序。");
         foreach(string f in dest)Check(!File.Exists(f),"已有同名文件，请先还原本地翻译或使用干净副本。");
         if(m.engine=="renpy")Check(!File.Exists(Child(data,"yakusha_translation.rpy")) &&
             !File.Exists(Child(data,"yakusha_translation.rpyc")),"请先卸载本地翻译。");
         Check(VersionHash(m,data)==m.data,"游戏数据版本不匹配。");
         if(action=="--check")return;
+        if(action=="--update"){Update(m,package);return;}
         if(action=="--shortcut"){Shortcut(desktop,game);return;}
         bool zh=action=="--zh";
         if(!zh || dest.Length==0){Play(game,m,zh,native);return;}
@@ -218,8 +372,9 @@ static class Portable {
         string name=Path.GetFileName(Application.ExecutablePath);
         bool quiet=args.Length>0;
         string action=quiet?args[0]:name=="启动中文版.exe"?"--zh":name=="启动原版.exe"?"--original":
-            name=="清理临时补丁.exe"?"--uninstall":name=="创建桌面快捷方式.exe"?"--shortcut":"";
-        if(action=="" || (quiet && action!="--check" && action!="--uninstall" && action!="--shortcut"))return 2;
+            name=="清理临时补丁.exe"?"--uninstall":name=="创建桌面快捷方式.exe"?"--shortcut":
+            name=="更新汉化.exe"?"--update":"";
+        if(action=="" || (quiet && action!="--check" && action!="--uninstall" && action!="--shortcut" && action!="--update"))return 2;
         if(quiet && action=="--shortcut" && (name!="创建桌面快捷方式.exe" || args.Length!=2 || !Path.IsPathRooted(args[1])))return 2;
         try{
             using(var gate=new System.Threading.Mutex(false,"Local\\YakushaOffline-"+Hash(Root.ToUpperInvariant()))){
@@ -228,6 +383,7 @@ static class Portable {
                     Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory));}finally{gate.ReleaseMutex();}
             }
             if(!quiet && action=="--shortcut")MessageBox.Show("中文版桌面快捷方式已就绪。","Yakusha");
+            if(!quiet && action=="--update")MessageBox.Show("汉化已更新。请继续使用原来的中文启动器。","Yakusha");
             if(!quiet && action=="--uninstall")MessageBox.Show("临时补丁已清理。","Yakusha");
             return 0;
         }catch(Exception e){
