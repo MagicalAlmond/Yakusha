@@ -4,7 +4,7 @@ import {createHash} from "node:crypto";
 import {detectProject} from "./registry.js";
 import {externalEngine, fingerprint, assertPortableIdle, installPortable} from "./portable.js";
 import {databaseDigest, entryPlan} from "./rm/patch-export.js";
-import {layouts, externalSaveDir, validateExternalSaveDir} from "./save-files.js";
+import {layouts, externalSaveDirs, validateExternalSaveDir, externalPrefix} from "./save-files.js";
 import {writeBytesAtomic} from "../core/atomic.js";
 import {launchDirectory, GAME_LAUNCHER} from "./launch.js";
 import {sharedState} from "./rm/shared.js";
@@ -81,7 +81,7 @@ function classify(project,name,bytes) {
   return layouts[engine].slot.test(name) ? "slot" : "system";
 }
 
-function scan(project,external) {
+function scan(project,externals) {
   const files=new Map();
   for (const dir of layouts[project.engine]?.dirs || ["save"]) {
     let folder=project.root;
@@ -102,13 +102,15 @@ function scan(project,external) {
       files.set(key,{path:relative,kind:classify(project,name,bytes),hash:hash(bytes)});
     }
   }
-  if (external) {
-    const include=layouts[project.engine]?.include;
-    for (const name of fs.readdirSync(external).sort()) {
+  const include=layouts[project.engine]?.include;
+  for (let index=0;index<externals.length;index+=1) {
+    const root=externals[index];
+    const prefix=externalPrefix(externals.length,index);
+    for (const name of fs.readdirSync(root).sort()) {
       if (!include || !include.test(name)) continue;
-      const file=path.join(external,name);
+      const file=path.join(root,name);
       regular(file);
-      const relative="external/"+name;
+      const relative=prefix+name;
       const key=relative.toLowerCase();
       if (files.has(key)) fail("存档文件名重复。");
       const bytes=fs.readFileSync(file);
@@ -118,14 +120,25 @@ function scan(project,external) {
   return files;
 }
 
-function savePath(project,relative,external) {
+function savePath(project,relative,externals) {
   if (!relative.startsWith("external/")) return path.join(project.root,relative);
-  const name=relative.slice("external/".length);
-  if (!external || !name || name==="." || name===".." || name.includes("/") || name.includes("\\")) {
+  if (!externals.length) fail("外部存档路径无效。");
+  let root, name;
+  if (externals.length===1) {
+    root=externals[0];
+    name=relative.slice("external/".length);
+  } else {
+    const match=/^external\/(\d+)\/([^/\\]+)$/.exec(relative);
+    if (!match) fail("外部存档路径无效。");
+    const index=Number(match[1]);
+    if (!Number.isInteger(index) || index<1 || index>externals.length) fail("外部存档路径无效。");
+    root=externals[index-1];
+    name=match[2];
+  }
+  if (!name || name==="." || name===".." || name.includes("/") || name.includes("\\")) {
     fail("外部存档路径无效。");
   }
-  const root=validateExternalSaveDir(project,external);
-  return path.join(root,name);
+  return path.join(validateExternalSaveDir(project,root),name);
 }
 
 function plan(source,target) {
@@ -134,8 +147,10 @@ function plan(source,target) {
   if (a.engine!==b.engine || a.version!==b.version) fail("游戏引擎或版本不匹配。");
   const id=version(a);
   if (id!==version(b)) fail("游戏数据版本不匹配。");
-  const sourceExternal=externalSaveDir(a) || "", targetExternal=externalSaveDir(b) || "";
-  if (Boolean(sourceExternal)!==Boolean(targetExternal)) fail("外部存档目录需要在两边都配置或都清除。");
+  const sourceExternal=externalSaveDirs(a), targetExternal=externalSaveDirs(b);
+  if (sourceExternal.length!==targetExternal.length) {
+    fail("外部存档目录需要在两边都配置且数量一致（来源 "+sourceExternal.length+" 个，目标 "+targetExternal.length+" 个）。");
+  }
   const left=scan(a,sourceExternal), right=scan(b,targetExternal);
   if (a.engine==="rgss") {
     const locations=new Set([...left.values(),...right.values()]
@@ -151,7 +166,10 @@ function plan(source,target) {
       from.hash===to.hash ? "same" : "conflict";
     return {path,kind,status};
   });
-  return {token,rows,left,right,a,b,external:{source:sourceExternal,target:targetExternal}};
+  return {token,rows,left,right,a,b,external:{
+    source:sourceExternal[0] || "", target:targetExternal[0] || "",
+    sources:sourceExternal, targets:targetExternal,
+  }};
 }
 
 export function previewMigration(source,target) {
@@ -173,8 +191,8 @@ export function applyMigration(source,target,token,paths) {
   const allowed=new Set(rows.filter(r=>["source-only","conflict"].includes(r.status)).map(r=>r.path));
   if (!Array.isArray(paths) || new Set(paths).size!==paths.length || paths.some(p=>!allowed.has(p))) fail("无效的存档选择。");
   if (!paths.length) return {files:0,backup:""};
-  if (external.source) validateExternalSaveDir(a,external.source);
-  if (external.target) validateExternalSaveDir(b,external.target);
+  for (const dir of external.sources) validateExternalSaveDir(a,dir);
+  for (const dir of external.targets) validateExternalSaveDir(b,dir);
   const parent=path.join(b.root,"yakusha","save-backups");
   directory(parent);
   fs.mkdirSync(parent,{recursive:true});
@@ -183,12 +201,12 @@ export function applyMigration(source,target,token,paths) {
   const changes=[];
   try {
     for (const old of right.values()) {
-      if (old.kind!=="unknown") checkedCopy(savePath(b,old.path,external.target),path.join(backup,old.path),old.hash);
+      if (old.kind!=="unknown") checkedCopy(savePath(b,old.path,external.targets),path.join(backup,old.path),old.hash);
     }
-    for (const p of paths) checkedCopy(savePath(a,p,external.source),path.join(stage,p),left.get(p.toLowerCase()).hash);
+    for (const p of paths) checkedCopy(savePath(a,p,external.sources),path.join(stage,p),left.get(p.toLowerCase()).hash);
     for (const p of paths) {
       const old=right.get(p.toLowerCase());
-      const dest=savePath(b,old?.path || p,external.target);
+      const dest=savePath(b,old?.path || p,external.targets);
       const dir=path.dirname(dest);
       const isExternal=p.startsWith("external/");
       if (b.engine==="renpy") directory(path.join(b.root,"game"));

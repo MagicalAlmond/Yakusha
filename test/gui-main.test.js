@@ -210,9 +210,24 @@ test("gui-main: external save folder is configured per game and included in back
   assert.equal(backup.backup.files,2);
   assert.equal(fs.readFileSync(path.join(backup.backup.folder,"game/saves/1-1.save"),"utf8"),"local");
   assert.equal(fs.readFileSync(path.join(backup.backup.folder,"external/2-2.save"),"utf8"),"external");
+  const second=path.join(base,"external-two");
+  fs.mkdirSync(second);
+  fs.writeFileSync(path.join(second,"3-3.save"),"external two");
+  const multi=await call("external-saves",{root,dir:[external,second]});
+  assert.equal(multi.ok,true,multi.message);
+  assert.deepEqual(multi.externals,[path.resolve(external),path.resolve(second)]);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(root,"yakusha","save-paths.json"),"utf8")),
+    {schema:2,external:[path.resolve(external),path.resolve(second)]});
+  const multiBackup=await call("backup-saves",root);
+  assert.equal(multiBackup.ok,true,multiBackup.message);
+  assert.equal(multiBackup.backup.slots,3);
+  assert.equal(multiBackup.backup.files,3);
+  assert.equal(fs.readFileSync(path.join(multiBackup.backup.folder,"external/1/2-2.save"),"utf8"),"external");
+  assert.equal(fs.readFileSync(path.join(multiBackup.backup.folder,"external/2/3-3.save"),"utf8"),"external two");
   const cleared=await call("external-saves",{root,dir:null});
   assert.equal(cleared.ok,true,cleared.message);
   assert.equal(cleared.external,"");
+  assert.deepEqual(cleared.externals,[]);
   assert.equal(fs.existsSync(path.join(root,"yakusha","save-paths.json")),false);
 });
 
@@ -253,8 +268,14 @@ for (const engine of ["mz","rgss","krkr","renpy"]) test("gui-main: "+engine+" de
   assert.equal((await run()).ok,false);
   const {project} = detectProject(root);
   assert.equal(project.engine,engine);
-  if (engine==="mz") installShared(project,{dual:true},options=>installPlugin(project,options));
-  else {
+  if (engine==="mz") {
+    installShared(project,{dual:true},options=>installPlugin(project,options));
+    const {setExternalSaveDirs} = await import("../src/engines/save-files.js");
+    const external=path.join(dir,"external-saves");
+    fs.mkdirSync(external);
+    fs.writeFileSync(path.join(external,"file1.rmmzsave"),"external");
+    setExternalSaveDirs(project,[external]);
+  } else {
     const {runGuiCommand} = await import("../gui/handlers.js");
     for (const [command,flags] of [["extract",{}],["translate",{provider:"mock","source-lang":engine==="renpy"?"en":"ja"}],["install",{dual:true}]]) {
       const result = await runGuiCommand(command,[root],{flags});

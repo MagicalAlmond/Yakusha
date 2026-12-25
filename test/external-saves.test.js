@@ -7,9 +7,12 @@ import {fileURLToPath} from "node:url";
 import {
   backupLocalSaves,
   externalSaveDir,
+  externalSaveDirs,
   inspectSaves,
   localSaveState,
+  MAX_EXTERNAL_DIRS,
   setExternalSaveDir,
+  setExternalSaveDirs,
   validateExternalSaveDir,
 } from "../src/engines/save-files.js";
 import {backupSaves, sharedState} from "../src/engines/rm/shared.js";
@@ -107,6 +110,53 @@ test("external save directory is validated independently of its config",t=>{
   assert.throws(()=>validateExternalSaveDir(project,path.join(base,"missing")),{code:"E_IO"});
 });
 
+test("multiple external save directories use ordered schema 2 and reject overlap",t=>{
+  const {base,root,project}=createProject(t,"mv");
+  const first=path.join(base,"External One"), second=path.join(base,"External Two"), third=path.join(base,"External Three");
+  const nested=path.join(first,"nested");
+  for (const dir of [first,second,third,nested]) fs.mkdirSync(dir,{recursive:true});
+  assert.deepEqual(setExternalSaveDirs(project,[first,second]),[path.resolve(first),path.resolve(second)]);
+  assert.deepEqual(externalSaveDirs(project),[path.resolve(first),path.resolve(second)]);
+  assert.equal(externalSaveDir(project),path.resolve(first));
+  assert.deepEqual(JSON.parse(read(root,"yakusha/save-paths.json")),
+    {schema:2,external:[path.resolve(first),path.resolve(second)]});
+  for (const bad of [
+    [first,first],
+    [first,nested],
+    [nested,first],
+    [first,"relative"],
+    [first,path.join(base,"missing")],
+    [first,path.join(root,"save")],
+    Array.from({length:MAX_EXTERNAL_DIRS+1},(_,index)=>path.join(base,"many-"+index)),
+  ]) {
+    assert.throws(()=>setExternalSaveDirs(project,bad),{code:"E_IO"});
+    assert.deepEqual(externalSaveDirs(project),[path.resolve(first),path.resolve(second)]);
+  }
+  for (let index=0;index<MAX_EXTERNAL_DIRS;index+=1) fs.mkdirSync(path.join(base,"slot-"+index));
+  const many=Array.from({length:MAX_EXTERNAL_DIRS},(_,index)=>path.join(base,"slot-"+index));
+  assert.deepEqual(setExternalSaveDirs(project,many),many.map(dir=>path.resolve(dir)));
+  assert.equal(externalSaveDirs(project).length,MAX_EXTERNAL_DIRS);
+  assert.equal(setExternalSaveDir(project,third),path.resolve(third));
+  assert.deepEqual(externalSaveDirs(project),[path.resolve(third)]);
+  assert.deepEqual(JSON.parse(read(root,"yakusha/save-paths.json")),{schema:1,external:path.resolve(third)});
+  assert.deepEqual(setExternalSaveDirs(project,[]),[]);
+  assert.deepEqual(externalSaveDirs(project),[]);
+  assert.equal(fs.existsSync(path.join(root,"yakusha","save-paths.json")),false);
+  assert.throws(()=>setExternalSaveDirs(project,undefined),{code:"E_IO"});
+  const config=path.join(root,"yakusha","save-paths.json");
+  for (const bad of [
+    {schema:2,external:"not-a-list"},
+    {schema:2,external:[path.resolve(first),"relative"]},
+    {schema:2,external:[path.resolve(first),path.resolve(first)]},
+    {schema:2,external:[path.resolve(first),path.resolve(nested)]},
+    {schema:3,external:[]},
+  ]) {
+    fs.writeFileSync(config,JSON.stringify(bad));
+    assert.throws(()=>externalSaveDirs(project),{code:"E_IO"});
+    assert.equal(localSaveState(project).unavailable,true);
+  }
+});
+
 for (const [engine,local,external,expectedSlots,expectedFiles] of [
   ["mv","save/file1.rpgsave",["file2.rpgsave","file2.jpeg","notes.txt"],2,3],
   ["mz","save/file0.rmmzsave",["file1.rmmzsave"],2,2],
@@ -142,6 +192,38 @@ for (const [engine,local,external,expectedSlots,expectedFiles] of [
   assert.equal(fs.existsSync(path.join(backup.folder,"external","nested")),false);
 });
 
+for (const [engine,local,external,expectedSlots] of [
+  ["mv","save/file1.rpgsave",["file2.rpgsave","file2.jpeg"],2],
+  ["mz","save/file0.rmmzsave",["file1.rmmzsave","file2.bak"],2],
+  ["rgss","Save/Save1.rvdata2",["Save2.rvdata2","Save3.rvdata2"],3],
+  ["krkr","savedata/data0.ksd",["data1.bmp","data2.ksd"],3],
+  ["renpy","game/saves/1-1.save",["2-2.save","persistent"],2],
+]) test(engine+" backup includes multiple ordered external directories",t=>{
+  const {base,root,project}=createProject(t,engine);
+  const first=path.join(base,"External One"), second=path.join(base,"External Two");
+  fs.mkdirSync(first);
+  fs.mkdirSync(second);
+  put(root,local,"local progress");
+  fs.writeFileSync(path.join(first,external[0]),"external one");
+  fs.writeFileSync(path.join(second,external[1]),"external two");
+  setExternalSaveDirs(project,[first,second]);
+  const state=localSaveState(project);
+  assert.equal(state.files,3);
+  assert.equal(state.slots,expectedSlots);
+  assert.deepEqual(state.externals,[path.resolve(first),path.resolve(second)]);
+  const scanned=inspectSaves(project);
+  assert.ok(scanned.files.some(file=>file.relative==="external/1/"+external[0]));
+  assert.ok(scanned.files.some(file=>file.relative==="external/2/"+external[1]));
+  const backup=backupLocalSaves(project);
+  assert.equal(backup.files,3);
+  assert.equal(backup.slots,expectedSlots);
+  assert.deepEqual(backup.externals,[path.resolve(first),path.resolve(second)]);
+  const localBackup=engine==="mv" || engine==="mz" ? path.basename(local) : local;
+  assert.equal(read(backup.folder,localBackup),"local progress");
+  assert.equal(read(backup.folder,"external/1/"+external[0]),"external one");
+  assert.equal(read(backup.folder,"external/2/"+external[1]),"external two");
+});
+
 test("linked or hard-linked external save entries are refused before backup writes",t=>{
   const {base,root,project}=createProject(t,"mv");
   const dir=path.join(base,"External Saves");
@@ -168,13 +250,26 @@ test("MV and MZ shared backup uses the same external files and refuses linked ba
   fs.writeFileSync(path.join(dir,"file2.rpgsave"),"external");
   setExternalSaveDir(project,dir);
   const state=sharedState(root);
-  assert.equal(state.external,path.resolve(dir));
+  assert.deepEqual(state.externals,[path.resolve(dir)]);
+  assert.equal(state.external,undefined);
   assert.equal(state.slots,2);
   assert.equal(state.files,2);
-  assert.equal(projectState(root,"mv").shared.external,path.resolve(dir));
+  assert.deepEqual(projectState(root,"mv").shared.externals,[path.resolve(dir)]);
   const backup=backupSaves(root);
   assert.equal(read(backup.folder,"file1.rpgsave"),"local");
   assert.equal(read(backup.folder,"external/file2.rpgsave"),"external");
+  const second=path.join(base,"External Two");
+  fs.mkdirSync(second);
+  fs.writeFileSync(path.join(second,"file3.rpgsave"),"external two");
+  setExternalSaveDirs(project,[dir,second]);
+  const multi=sharedState(root);
+  assert.deepEqual(multi.externals,[path.resolve(dir),path.resolve(second)]);
+  assert.equal(multi.slots,3);
+  assert.equal(multi.files,3);
+  assert.deepEqual(projectState(root,"mv").shared.externals,[path.resolve(dir),path.resolve(second)]);
+  const multiBackup=backupSaves(root);
+  assert.equal(read(multiBackup.folder,"external/1/file2.rpgsave"),"external");
+  assert.equal(read(multiBackup.folder,"external/2/file3.rpgsave"),"external two");
   const outside=path.join(base,"outside");
   fs.mkdirSync(outside);
   fs.rmSync(path.join(root,"yakusha","save-backups"),{recursive:true,force:true});
@@ -271,6 +366,69 @@ test("migration rollback restores overwritten external files and removes new one
   assert.equal(fs.readFileSync(path.join(targetExternal,"file2.rpgsave"),"utf8"),"old 2");
   assert.equal(fs.existsSync(path.join(targetExternal,"file3.rpgsave")),false);
   assert.equal(fs.readFileSync(path.join(sourceExternal,"file2.rpgsave"),"utf8"),"new 2");
+});
+
+test("migration pairs multiple external directories by order and rejects count or order changes",t=>{
+  const {base,source,target,sourceExternal,targetExternal}=migrationPair(t);
+  const sourceSecond=path.join(base,"source-external-2"), targetSecond=path.join(base,"target-external-2");
+  fs.mkdirSync(sourceSecond);
+  fs.mkdirSync(targetSecond);
+  fs.writeFileSync(path.join(sourceExternal,"file2.rpgsave"),"s1");
+  fs.writeFileSync(path.join(sourceSecond,"file3.rpgsave"),"s2");
+  fs.writeFileSync(path.join(targetExternal,"file2.rpgsave"),"t1");
+  fs.writeFileSync(path.join(targetSecond,"file3.rpgsave"),"t2");
+  setExternalSaveDirs({root:source,engine:"mv"},[sourceExternal,sourceSecond]);
+  assert.throws(()=>previewMigration(source,target),/数量一致/);
+  setExternalSaveDir({root:target,engine:"mv"},targetExternal);
+  assert.throws(()=>previewMigration(source,target),/数量一致/);
+  setExternalSaveDirs({root:target,engine:"mv"},[targetExternal,targetSecond]);
+  const preview=previewMigration(source,target);
+  assert.deepEqual(preview.external.sources,[path.resolve(sourceExternal),path.resolve(sourceSecond)]);
+  assert.deepEqual(preview.external.targets,[path.resolve(targetExternal),path.resolve(targetSecond)]);
+  const rows=new Map(preview.rows.map(row=>[row.path,row]));
+  assert.equal(rows.get("external/1/file2.rpgsave").status,"conflict");
+  assert.equal(rows.get("external/2/file3.rpgsave").status,"conflict");
+  assert.throws(()=>applyMigration(source,target,preview.token,["external/1/file2.rpgsave","external/file3.rpgsave"]));
+  assert.equal(fs.readFileSync(path.join(targetExternal,"file2.rpgsave"),"utf8"),"t1");
+  assert.equal(fs.readFileSync(path.join(targetSecond,"file3.rpgsave"),"utf8"),"t2");
+  const applied=applyMigration(source,target,preview.token,["external/1/file2.rpgsave","external/2/file3.rpgsave"]);
+  assert.equal(fs.readFileSync(path.join(targetExternal,"file2.rpgsave"),"utf8"),"s1");
+  assert.equal(fs.readFileSync(path.join(targetSecond,"file3.rpgsave"),"utf8"),"s2");
+  assert.equal(read(applied.backup,"external/1/file2.rpgsave"),"t1");
+  assert.equal(read(applied.backup,"external/2/file3.rpgsave"),"t2");
+  assert.equal(fs.readFileSync(path.join(sourceExternal,"file2.rpgsave"),"utf8"),"s1");
+  assert.equal(fs.readFileSync(path.join(sourceSecond,"file3.rpgsave"),"utf8"),"s2");
+  setExternalSaveDirs({root:source,engine:"mv"},[sourceSecond,sourceExternal]);
+  assert.throws(()=>applyMigration(source,target,preview.token,["external/1/file3.rpgsave"]));
+  const reordered=new Map(previewMigration(source,target).rows.map(row=>[row.path,row]));
+  assert.equal(reordered.get("external/1/file3.rpgsave").status,"source-only");
+  assert.equal(reordered.get("external/2/file2.rpgsave").status,"source-only");
+  assert.equal(reordered.get("external/1/file2.rpgsave").status,"target-only");
+  assert.equal(reordered.get("external/2/file3.rpgsave").status,"target-only");
+});
+
+test("migration rollback restores multiple external directories",t=>{
+  const {base,source,target,sourceExternal,targetExternal}=migrationPair(t);
+  const sourceSecond=path.join(base,"source-external-2"), targetSecond=path.join(base,"target-external-2");
+  fs.mkdirSync(sourceSecond);
+  fs.mkdirSync(targetSecond);
+  fs.writeFileSync(path.join(sourceExternal,"file2.rpgsave"),"new 2");
+  fs.writeFileSync(path.join(sourceSecond,"file4.rpgsave"),"new 4");
+  fs.writeFileSync(path.join(targetExternal,"file2.rpgsave"),"old 2");
+  setExternalSaveDirs({root:source,engine:"mv"},[sourceExternal,sourceSecond]);
+  setExternalSaveDirs({root:target,engine:"mv"},[targetExternal,targetSecond]);
+  const {token}=previewMigration(source,target);
+  const copy=fs.copyFileSync;
+  const failure=Object.assign(new Error("simulated disk full"),{code:"ENOSPC"});
+  t.mock.method(fs,"copyFileSync",(from,to,...args)=>{
+    if (to===path.join(targetSecond,"file4.rpgsave")) throw failure;
+    return copy(from,to,...args);
+  });
+  assert.throws(()=>applyMigration(source,target,token,["external/1/file2.rpgsave","external/2/file4.rpgsave"]),error=>error===failure);
+  assert.equal(fs.readFileSync(path.join(targetExternal,"file2.rpgsave"),"utf8"),"old 2");
+  assert.equal(fs.existsSync(path.join(targetSecond,"file4.rpgsave")),false);
+  assert.equal(fs.readFileSync(path.join(sourceExternal,"file2.rpgsave"),"utf8"),"new 2");
+  assert.equal(fs.readFileSync(path.join(sourceSecond,"file4.rpgsave"),"utf8"),"new 4");
 });
 
 test("creating a Chinese copy leaves external save configuration behind",async t=>{

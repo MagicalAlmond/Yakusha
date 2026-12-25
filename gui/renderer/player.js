@@ -655,18 +655,19 @@ window.playerView = (() => {
       !ui.shared || !ui.installed || !ui.launchers?.length ||
       Boolean(ui.shared.target && (!preferredLauncher() || preferredLauncher() === ui.shared.target)));
     const saves = ui.saves || ui.shared;
+    const externals = saves?.externals || (saves?.external ? [saves.external] : []);
     setHidden("save-controls", !has || (!ui.readable && !saves?.unavailable));
     setText("save-path", saves?.unavailable ? label("unsafeSaves") :
-      [saves?.dir && (saves.files || saves.backups) && saves.dir !== saves.external ? saves.dir : "",
-        saves?.external ? label("externalLabel", {path:saves.external}) : ""].filter(Boolean).join(" · "));
+      [saves?.dir && (saves.files || saves.backups) && !externals.includes(saves.dir) ? saves.dir : "",
+        ...externals.map(value => label("externalLabel", {path:value}))].filter(Boolean).join(" · "));
     setHidden("open-saves", !saves?.files);
     setText("open-saves",label("saves",{count:saves?.slots || 0}));
     if ($("open-saves")) $("open-saves").title = saves?.dir || "";
     setHidden("backup-saves", !saves?.files);
     setHidden("open-backups", !saves?.backups);
     setHidden("external-saves", !ui.readable);
-    setText("external-saves", label(saves?.external ? "changeExternalSaves" : "externalSaves"));
-    setHidden("clear-external-saves", !saves?.external);
+    setText("external-saves", label("externalSaves"));
+    setHidden("clear-external-saves", !externals.length);
     for (const el of $("game-controls").querySelectorAll("button, select")) el.disabled = busy();
     $("vx-menu").hidden = !(ui.engine === "rgss" && String(ui.engineVersion) === "2" && sourceLang() === "ja" && ui.extracted);
     setText("play-service", serviceName());
@@ -1011,10 +1012,14 @@ window.playerView = (() => {
     choosing = true;
     const dialog = $("migration"), list = $("migration-rows"), apply = $("migration-apply");
     const reverse = $("migration-reverse"), refresh = $("migration-refresh"), close = $("migration-close");
-    let source = root, target, token, pending = false, external = {source:"", target:""};
+    let source = root, target, token, pending = false, external = {source:"", target:"", sources:[], targets:[]};
     const selected = new Map();
-    const route = () => label("route",{source,target}) +
-      (external.source || external.target ? "\n" + label("externalRoute",{source:external.source || "—", target:external.target || "—"}) : "");
+    const route = () => {
+      const lines = external.sources?.length
+        ? external.sources.map((path,index) => label("externalRoute", {source:path, target:external.targets?.[index] || "—"}))
+        : external.source || external.target ? [label("externalRoute", {source:external.source || "—", target:external.target || "—"})] : [];
+      return label("route",{source,target}) + (lines.length ? "\n" + lines.join("\n") : "");
+    };
     const summary = () => label("selection",{
       count:selected.size, conflicts:[...selected.values()].filter(row => row.status === "conflict").length,
     });
@@ -1041,7 +1046,7 @@ window.playerView = (() => {
           setText("migration-status",label("copyReady",{target}));
         } else if (action === "preview") {
           token = result.token;
-          external = result.external || {source:"", target:""};
+          external = result.external || {source:"", target:"", sources:[], targets:[]};
           setText("migration-route",route());
           migrationRows(result.rows,selected,() => {
             apply.disabled = !selected.size;
@@ -1066,7 +1071,14 @@ window.playerView = (() => {
       if (create && !await ask(label("createCopy"),label("copyHelp",{exe}) + "\n" + route(),label("createCopy"))) return;
       if (root !== currentDir) return;
       reverse.hidden = refresh.hidden = false;
-      reverse.onclick = () => { [source,target] = [target,source]; external = {source:external.target,target:external.source}; request("preview"); };
+      reverse.onclick = () => {
+        [source,target] = [target,source];
+        external = {
+          source:external.target || "", target:external.source || "",
+          sources:external.targets || [], targets:external.sources || [],
+        };
+        request("preview");
+      };
       refresh.onclick = () => request("preview");
       close.onclick = () => dialog.close();
       dialog.oncancel = event => { if (pending) event.preventDefault(); };
@@ -1143,12 +1155,13 @@ window.playerView = (() => {
       showToast({title:label("backup"),kind:"error",detail:error.message});
     } finally { render(); }
   };
-  async function updateExternalSaves(root,dir) {
-    const result = await window.yakusha.externalSaves(root,dir);
+  async function updateExternalSaves(root,dirs,added) {
+    const result = await window.yakusha.externalSaves(root,dirs);
     if (root !== currentDir) return;
     if (!result?.ok) throw new Error(result?.message || label("failed"));
+    const cleared = dirs === null || (Array.isArray(dirs) && !dirs.length);
     showToast({title:label("externalSaves"),kind:"success",
-      detail:dir ? label("externalSaved",{path:result.external || dir}) : label("externalCleared")});
+      detail:cleared ? label("externalCleared") : label("externalSaved",{path:added || result.external || ""})});
     await refreshProjectState(root,ui.engine);
   }
   $("external-saves").onclick = async () => {
@@ -1156,15 +1169,18 @@ window.playerView = (() => {
     if (!root || busy()) return;
     const dir = await window.yakusha.pickDirectory();
     if (!dir || root !== currentDir) return;
-    try { await updateExternalSaves(root,dir); }
+    const current = (ui.saves || ui.shared)?.externals ||
+      ((ui.saves || ui.shared)?.external ? [(ui.saves || ui.shared).external] : []);
+    try { await updateExternalSaves(root,[...current,dir],dir); }
     catch (error) { showToast({title:label("externalSaves"),kind:"error",detail:error.message}); }
     finally { render(); }
   };
   $("clear-external-saves").onclick = async () => {
     const root = currentDir;
-    const path = (ui.saves || ui.shared)?.external;
-    if (!root || !path || busy()) return;
-    if (!await ask(label("clearExternalSaves"),label("clearExternalHelp",{path}),label("clearExternalSaves"))) return;
+    const paths = (ui.saves || ui.shared)?.externals ||
+      ((ui.saves || ui.shared)?.external ? [(ui.saves || ui.shared).external] : []);
+    if (!root || !paths.length || busy()) return;
+    if (!await ask(label("clearExternalSaves"),label("clearExternalHelp",{paths:paths.join("\n")}),label("clearExternalSaves"))) return;
     if (root !== currentDir) return;
     try { await updateExternalSaves(root,null); }
     catch (error) { showToast({title:label("clearExternalSaves"),kind:"error",detail:error.message}); }

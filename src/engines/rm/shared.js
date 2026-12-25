@@ -44,7 +44,7 @@ export function sharedState(root) {
   try {
     const saves = inspectSaves({root,engine:"mv"});
     return {...state, slots:saves.slots, dir:saves.dir, files:saves.files.length,
-      ...(saves.external ? {external:saves.external} : {})};
+      ...(saves.externals.length ? {externals:saves.externals} : {})};
   } catch { return {...state, unavailable:true}; }
 }
 
@@ -63,7 +63,8 @@ export function installShared(project, options, install) {
   const plan = {...options, dual:true};
   const preview = install(project,{...plan,dryRun:true});
   const saves = inspectSaves({root:project.root,engine:"mv"});
-  const shared = {launcher:file,target,slots:saves.slots,...(saves.external ? {external:saves.external} : {})};
+  const shared = {launcher:file,target,slots:saves.slots,
+    ...(saves.externals.length ? {externals:saves.externals} : {})};
   if (options.dryRun) return {...preview,shared};
   if (!previous) shared.backup = backupSaves(project.root);
   if (previous !== target) writeBytesAtomic(file,bytes);

@@ -1,5 +1,16 @@
 # 开发交接文档（DEVLOG）
 
+## 2026-12-26 · 最多 8 个有序外部存档目录（Yakusha开发 群）
+
+**基线**　`e6ec9ac53fa1f3f4e76e8c5ff34201daf23fa25c`（当前 `origin/main`）；本地分支 `feat/multiple-external-saves`，只追加本地提交，未推送、未开 PR、未改写历史。工作树从固定基线新建，不修改主目录旧稿或其它 worktree。
+
+- **选择理由**　路线图 M9 的“外部存档目录”仍明确列着“多个/自动发现”。多目录是用户可显式选择、可严格校验、可完整合成验收的边界清晰能力；自动发现 AppData/云端、商业 Ren’Py/第三方插件布局和原生 MZ 宿主都需要未持有的真实样本或会扩大自动读取宿主目录的风险，日志窗口文字也缺少可复现样本。因此先补齐多目录，并把自动发现继续留在未覆盖项。
+- **配置与安全**　`src/engines/save-files.js` 支持 `yakusha/save-paths.json` 的 schema 1 单目录兼容与 schema 2 有序列表（最多 8 个）。每项仍要求游戏目录外、无链接的绝对普通目录；新增拒绝重复、大小写/别名重复、相互包含或超过 8 个目录；配置仍原子写入并限制 16 KiB。扫描/备份按目录顺序使用 `external/<name>`（单目录兼容旧布局）或 `external/<序号>/<name>`（多目录），每个外部文件携带自身根目录做链接/硬链接/变更复核。
+- **迁移**　`src/engines/migration.js` 两边必须配置相同数量的外部目录并按添加顺序配对，数量不一致时拒绝预览；预览令牌包含目录数组，顺序变化使旧令牌失效；`external/<序号>/...` 行支持冲突覆盖、目标备份、失败回滚和伪造路径拒绝；创建独立中文版仍不继承外部目录配置。
+- **共享状态与 GUI**　修复 `sharedState`/`portable.js` 把外部存档路径与“外部引擎”布尔标志都叫 `external` 的混淆：MV/MZ 与便携安装改用 `externals` 列表，保留外部引擎 `shared.external: true` 语义，并新增回归覆盖 MZ 配置外部目录后创建快捷方式。首页按钮改为逐个添加外部目录、清除全部并显示所有路径；迁移对话框逐行显示外部目录配对；IPC 兼容旧字符串/`null`，并支持目录数组；中英文文案同步。
+- **测试与文档**　`test/external-saves.test.js` 新增多目录 schema/边界/五引擎备份/迁移配对/顺序变化/回滚用例，`test/gui-main.test.js` 与 `test/gui-preload.test.js` 覆盖数组 IPC 与 MZ 快捷方式回归；全量 `node --test --test-reporter=spec "test/*.test.js"` **1309/1309** 通过（本地 Node 24.14.0；本地 Windows 验证将 `TEMP`/`TMP` 指向工作区内目录以避开沙箱临时目录删除限制）。同步更新 `docs/gui.md`、`docs/limitations.md`、`docs/games.md`、`docs/roadmap.md` 与 `CHANGELOG.md`。
+- **未验项**　未自动发现 AppData/文档/云端或第三方插件存档路径，未在真实第三方插件或商业 Ren’Py 发行包上验证具体目录布局，未合并索引，未启动真实游戏或运行 GUI 窗口；验证均为合成目录、单元与集成测试。
+
 ## 2026-12-26 · 桌面快捷方式卸载清理的 Known Folder 纵深边界（Yakusha开发 群）
 
 **基线**　`7834a9d2e697e5f9d86c08c63dff7ff3173d9dd8`（当前 `origin/main`）；本地分支 `feat/desktop-shortcut-boundary`，只追加本地提交，未推送、未开 PR、未改写历史。工作树从固定基线新建，不修改主目录旧稿或其它 worktree。

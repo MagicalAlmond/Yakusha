@@ -7,7 +7,8 @@ import {assertInsideRoot} from "../core/paths.js";
 import {writeFileAtomic} from "../core/atomic.js";
 
 const CONFIG = "save-paths.json";
-const MAX_CONFIG_BYTES = 4096;
+const MAX_CONFIG_BYTES = 16 * 1024;
+export const MAX_EXTERNAL_DIRS = 8;
 
 export const layouts = {
   mv: {
@@ -114,41 +115,83 @@ export function validateExternalSaveDir(project,dir) {
   return resolved;
 }
 
-// Read and validate the opt-in external save directory. Missing config means
-// no external directory; malformed or linked metadata is refused rather than
-// silently ignored.
-export function externalSaveDir(project) {
+function canonicalExternalDirs(project,list) {
+  if (!Array.isArray(list) || list.length>MAX_EXTERNAL_DIRS) invalid("Invalid external save directory list");
+  const resolved=list.map(dir=>validateExternalSaveDir(project,dir));
+  for (let i=0;i<resolved.length;i+=1) {
+    for (let j=i+1;j<resolved.length;j+=1) {
+      if (samePath(resolved[i],resolved[j]) || inside(resolved[i],resolved[j]) || inside(resolved[j],resolved[i])) {
+        invalid("External save directories must not be duplicate or overlapping");
+      }
+    }
+  }
+  return resolved;
+}
+
+export function externalPrefix(count,index) {
+  return count===1 ? "external/" : "external/"+(index+1)+"/";
+}
+
+// Read and validate opt-in external save directories. Missing config means no
+// external directories; malformed or linked metadata is refused rather than
+// silently ignored. Schema 1 (single string) stays readable for compatibility;
+// schema 2 stores an ordered list of 2..MAX_EXTERNAL_DIRS directories.
+export function externalSaveDirs(project) {
   const dir=home(project);
-  if (!dir) return null;
+  if (!dir) return [];
   const file=configFile(project);
   assertInsideRoot(project,file);
   const stat=checkConfigFile(file);
-  if (!stat) return null;
+  if (!stat) return [];
   let data;
   try { data=JSON.parse(fs.readFileSync(file,"utf8")); }
   catch { invalid("Invalid save path config"); }
-  if (!data || typeof data!=="object" || Array.isArray(data) || data.schema!==1 ||
-      (data.external!==null && typeof data.external!=="string")) invalid("Invalid save path config");
-  return data.external===null ? null : validateExternalSaveDir(project,data.external);
+  if (!data || typeof data!=="object" || Array.isArray(data)) invalid("Invalid save path config");
+  let list;
+  if (data.schema===1) {
+    if (data.external!==null && typeof data.external!=="string") invalid("Invalid save path config");
+    list=data.external===null ? [] : [data.external];
+  } else if (data.schema===2) {
+    if (!Array.isArray(data.external) || data.external.some(value=>typeof value!=="string")) invalid("Invalid save path config");
+    list=data.external;
+  } else invalid("Invalid save path config");
+  return canonicalExternalDirs(project,list);
 }
 
-export function setExternalSaveDir(project,dir) {
-  if (dir===null) {
+export function externalSaveDir(project) {
+  const dirs=externalSaveDirs(project);
+  return dirs.length ? dirs[0] : null;
+}
+
+export function setExternalSaveDirs(project,dirs) {
+  if (!Array.isArray(dirs) || dirs.length>MAX_EXTERNAL_DIRS) invalid("Invalid external save directory list");
+  const resolved=canonicalExternalDirs(project,dirs);
+  if (!resolved.length) {
     const folder=home(project);
-    if (!folder) return null;
+    if (!folder) return [];
     const file=configFile(project);
     assertInsideRoot(project,file);
     const stat=checkConfigFile(file);
     if (stat) fs.unlinkSync(file);
-    return null;
+    return [];
   }
-  const resolved=validateExternalSaveDir(project,dir);
   home(project,true);
   const file=configFile(project);
   assertInsideRoot(project,file);
   checkConfigFile(file);
-  writeFileAtomic(file,JSON.stringify({schema:1,external:resolved},null,2)+"\n");
+  const data=resolved.length===1
+    ? {schema:1,external:resolved[0]}
+    : {schema:2,external:resolved};
+  writeFileAtomic(file,JSON.stringify(data,null,2)+"\n");
   return resolved;
+}
+
+export function setExternalSaveDir(project,dir) {
+  if (dir===null) {
+    setExternalSaveDirs(project,[]);
+    return null;
+  }
+  return setExternalSaveDirs(project,[dir])[0];
 }
 
 function scan(project) {
@@ -170,54 +213,55 @@ function scan(project) {
       if (!stat.isFile() || stat.nlink>1) invalid();
       const match=name.match(slot);
       if (match) slots.add(relative+"/"+(match[1] || name));
-      files.push({source,relative:flat ? name : path.join(relative,name),stat,external:false});
+      files.push({source,relative:flat ? name : path.join(relative,name),stat,externalRoot:null});
       local+=1;
     }
     if (files.length>before) locations.push(dir);
   }
-  const external=externalSaveDir(project);
+  const externals=externalSaveDirs(project);
   let externalFiles=0;
-  if (external) {
-    const root=validateExternalSaveDir(project,external);
+  for (let index=0;index<externals.length;index+=1) {
+    const root=validateExternalSaveDir(project,externals[index]);
+    const prefix=externalPrefix(externals.length,index);
     for (const name of fs.readdirSync(root).sort()) {
       if (!include.test(name)) continue;
       const source=path.join(root,name);
       const stat=fs.lstatSync(source);
       if (!stat.isFile() || stat.nlink>1) invalid();
       const match=name.match(slot);
-      if (match) slots.add("external/"+(match[1] || name));
-      files.push({source,relative:"external/"+name,stat,external:true});
+      if (match) slots.add(prefix+(match[1] || name));
+      files.push({source,relative:prefix+name,stat,externalRoot:root});
       externalFiles+=1;
     }
   }
-  const dir=locations.length===1 ? locations[0] : (!local && external && externalFiles ? external : project.root);
-  return {parent,files,slots:slots.size,dir,external:external || ""};
+  const dir=locations.length===1 ? locations[0] : (!local && externals.length && externalFiles ? externals[0] : project.root);
+  return {parent,files,slots:slots.size,dir,external:externals[0] || "",externals};
 }
 
 export function inspectSaves(project) {
-  const {dir,files,slots,parent,external}=scan(project);
-  return {dir,files,slots,backups:fs.existsSync(parent) ? parent : "",external};
+  const {dir,files,slots,parent,external,externals}=scan(project);
+  return {dir,files,slots,backups:fs.existsSync(parent) ? parent : "",external,externals};
 }
 
 export function localSaveState(project) {
   try {
-    const {dir,files,slots,backups,external}=inspectSaves(project);
-    return {dir,files:files.length,slots,backups,...(external ? {external} : {})};
+    const {dir,files,slots,backups,external,externals}=inspectSaves(project);
+    return {dir,files:files.length,slots,backups,...(externals.length ? {external,externals} : {})};
   } catch {
     return {unavailable:true};
   }
 }
 
 export function backupLocalSaves(project) {
-  const {parent,files,slots,external}=scan(project);
+  const {parent,files,slots,external,externals}=scan(project);
   if (!files.length) return null;
   fs.mkdirSync(parent,{recursive:true});
   const stage=fs.mkdtempSync(path.join(parent,".incomplete-"));
   const folder=path.join(parent,new Date().toISOString().replace(/[:.]/g,"-")+"-"+stage.slice(-6));
   try {
-    for (const {source,relative,stat,external:isExternal} of files) {
-      if (isExternal) {
-        const root=validateExternalSaveDir(project,external);
+    for (const {source,relative,stat,externalRoot} of files) {
+      if (externalRoot) {
+        const root=validateExternalSaveDir(project,externalRoot);
         if (!samePath(path.dirname(source),root)) invalid();
       } else assertInsideRoot(project,source);
       const dest=path.join(stage,relative);
@@ -227,8 +271,8 @@ export function backupLocalSaves(project) {
       if (!now.isFile() || now.nlink>1 || now.ino!==stat.ino || now.size!==stat.size || now.mtimeMs!==stat.mtimeMs) {
         throw Object.assign(new Error("Save changed during backup. Close the game and retry."),{code:"E_IO"});
       }
-      if (isExternal) {
-        const root=validateExternalSaveDir(project,external);
+      if (externalRoot) {
+        const root=validateExternalSaveDir(project,externalRoot);
         if (!samePath(path.dirname(fs.realpathSync(source)),root)) invalid();
       }
     }
@@ -237,5 +281,5 @@ export function backupLocalSaves(project) {
     fs.rmSync(stage,{recursive:true,force:true});
     throw error;
   }
-  return {folder,slots,files:files.length,...(external ? {external} : {})};
+  return {folder,slots,files:files.length,...(externals.length ? {external,externals} : {})};
 }

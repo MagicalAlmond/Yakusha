@@ -64,9 +64,11 @@ test("gui-preload: desktop shortcuts only take a game directory", async () => {
 test("gui-preload: external save folders forward root and directory or null", async () => {
   stub.__reset();
   await api.externalSaves("D:/games/test","D:/saves/external");
+  await api.externalSaves("D:/games/test",["D:/saves/one","D:/saves/two"]);
   await api.externalSaves("D:/games/test",null);
   assert.deepEqual(state.rendererInvokes,[
     ["gui:external-saves",{root:"D:/games/test",dir:"D:/saves/external"}],
+    ["gui:external-saves",{root:"D:/games/test",dir:["D:/saves/one","D:/saves/two"]}],
     ["gui:external-saves",{root:"D:/games/test",dir:null}],
   ]);
 });

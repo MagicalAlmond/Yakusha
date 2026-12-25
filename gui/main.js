@@ -50,7 +50,7 @@ import { getAdapter, detectProject } from "../src/engines/registry.js";
 import { verifiedPortableLauncher } from "../src/engines/portable.js";
 import { rememberDesktopShortcut } from "../src/engines/desktop-shortcuts.js";
 import { backupSaves } from "../src/engines/rm/shared.js";
-import { backupLocalSaves, setExternalSaveDir } from "../src/engines/save-files.js";
+import { backupLocalSaves, setExternalSaveDirs } from "../src/engines/save-files.js";
 import { dictionaryPath, loadDictionary } from "../src/core/dict.js";
 import { databaseGlossary } from "../src/pipeline/lexicon.js";
 import { projectState } from "./project-state.js";
@@ -400,14 +400,16 @@ function registerIpc() {
   ipcMain.handle("gui:external-saves", (_event, request) => {
     try {
       const {root, dir} = request || {};
-      if (typeof root !== "string" || !path.isAbsolute(root) ||
-          !(dir === null || (typeof dir === "string" && path.isAbsolute(dir)))) {
-        return {ok:false, message:"Invalid external save directory request."};
-      }
+      let dirs;
+      if (dir === null) dirs = [];
+      else if (typeof dir === "string" && path.isAbsolute(dir)) dirs = [dir];
+      else if (Array.isArray(dir) && dir.every(value => typeof value === "string" && path.isAbsolute(value))) dirs = dir;
+      else return {ok:false, message:"Invalid external save directory request."};
+      if (typeof root !== "string" || !path.isAbsolute(root)) return {ok:false, message:"Invalid external save directory request."};
       const result = detectProject(root);
       if (!result.ok || path.relative(root,result.project.root)!=="") return {ok:false, message:"Invalid game directory."};
-      const external = setExternalSaveDir(result.project, dir);
-      return {ok:true, external:external || ""};
+      const externals = setExternalSaveDirs(result.project, dirs);
+      return {ok:true, external:externals[0] || "", externals};
     } catch (error) { return {ok:false, message:error.message}; }
   });
   ipcMain.handle("gui:project-state", async (_event, root, engine) => {

@@ -287,7 +287,7 @@ export function installPortable(project,dict,options={}) {
     const saves=localSaveState(project);
     if (saves.unavailable) fail("请检查游戏内的存档和备份目录，无法安全备份。");
     result.shared.slots=saves.slots;
-    if (saves.external) result.shared.external=saves.external;
+    if (saves.externals?.length) result.shared.externals=saves.externals;
     if (!options.dryRun) result.shared.backup=backupLocalSaves(project);
   }
   if (options.dryRun) return result;
