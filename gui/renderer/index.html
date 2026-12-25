@@ -137,6 +137,7 @@
               <button id="open-folder" type="button" data-i18n="player.folder"></button>
               <button id="play-import" type="button" data-i18n="player.import">Import translation</button>
               <button id="export-patch" type="button" data-i18n="player.exportPatch" hidden></button>
+              <button id="desktop-shortcut" type="button" data-i18n="player.shortcut" hidden></button>
               <div id="save-controls" hidden>
                 <button id="open-saves" type="button" hidden></button>
                 <button id="backup-saves" type="button" data-i18n="player.backup" hidden></button>
@@ -630,6 +631,7 @@
   <dialog id="player-confirm" aria-labelledby="confirm-title">
     <form method="dialog">
       <h2 id="confirm-title"></h2><p id="confirm-info"></p>
+      <label id="delta-row" class="check-row" hidden><input type="checkbox" id="delta-mode"><span data-i18n="player.delta"></span></label>
       <section id="pass-options" hidden>
         <div class="pass-source">
           <button type="button" class="btn small" id="pass-pick" data-i18n="memory.pick"></button>

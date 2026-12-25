@@ -1035,8 +1035,15 @@ async function checkPlaythrough(cdp, root, shots, timeout) {
     await click("#export-patch");
     await wait('$("player-confirm").open && $("confirm-info").textContent.includes("YakushaPatch") && $("confirm-info").textContent.includes("Game.exe")', "offline patch preview");
     await capture(cdp,path.join(shots,"patch-preview.png"));
+    await click("#delta-mode");
+    await wait('$("confirm-info").textContent.includes("YakushaUpdate") && $("confirm-yes").textContent.includes("ZIP") && !$("desktop-shortcut").hidden',"delta preview and shortcut");
+    await capture(cdp,path.join(shots,"delta-preview.png"));
     await cdp.evaluate('$("player-confirm").close("cancel")');
     await wait('!playerView.busy()', "cancel patch export");
+    await click("#export-patch");
+    await wait('$("player-confirm").open && !$("delta-mode").checked && $("confirm-info").textContent.includes("YakushaPatch")',"default full ZIP");
+    await cdp.evaluate('$("player-confirm").close("cancel")');
+    await wait('!playerView.busy()', "close patch dialog");
     const out = path.join(root,"patch.zip");
     const patch = await cdp.evaluate('run("export",[currentDir],{format:"patch",exe:"Game.exe",out:'+JSON.stringify(out)+'})');
     if (!patch.ok || patch.entries !== 32 || patch.bytes !== fs.statSync(out).size) throw new Error("Offline patch export failed: "+patch.error?.code);

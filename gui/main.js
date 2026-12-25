@@ -46,13 +46,13 @@ import { createTrace } from "../src/pipeline/metrics.js";
 import { localFormat, localServiceUrl } from "../src/pipeline/local-service.js";
 import { monitorHistory } from "./monitor.js";
 import { getAdapter, detectProject } from "../src/engines/registry.js";
-import { backupSaves } from "../src/engines/rm/shared.js";
+import { backupSaves, sharedState } from "../src/engines/rm/shared.js";
 import { dictionaryPath, loadDictionary } from "../src/core/dict.js";
 import { databaseGlossary } from "../src/pipeline/lexicon.js";
 import { projectState } from "./project-state.js";
 import { resolveProfileDir } from "./profile.js";
 import { readWindowState, WINDOW_STATE_FILE, writeWindowState } from "./window-state.js";
-import { listExecutables, launchDirectory, localeEmulatorPath } from "../src/engines/launch.js";
+import { listExecutables, launchDirectory, localeEmulatorPath, GAME_LAUNCHER } from "../src/engines/launch.js";
 import { configFilePath, DEFAULT_TRANSLATION_PROMPT, loadConfig, validateConfigValue } from "../src/cli/config.js";
 import { createProvider, listModels, isDeepSeekEndpoint } from "../src/pipeline/provider.js";
 import { buildErrorEnvelope } from "../src/cli/envelope.js";
@@ -312,6 +312,35 @@ function registerIpc() {
   ipcMain.handle("gui:open-folder", async (_event, root) => {
     if (typeof root !== "string" || !path.isAbsolute(root) || !fs.statSync(root, { throwIfNoEntry:false })?.isDirectory()) return false;
     return !(await shell.openPath(root));
+  });
+  ipcMain.handle("gui:desktop-shortcut", (_event, root) => {
+    try {
+      if (process.platform !== "win32" || typeof root !== "string" || !path.isAbsolute(root)) return {ok:false};
+      const result = detectProject(root);
+      if (!result.ok || !["mv","mz"].includes(result.adapter.id)) return {ok:false};
+      const {target} = sharedState(result.project.root);
+      const cwd = launchDirectory(result.project);
+      if (!target || !listExecutables(cwd).includes(target) || !projectState(result.project.root,result.adapter.id).installed) return {ok:false};
+      const launcher = path.join(cwd,GAME_LAUNCHER);
+      const desktop = app.getPath("desktop");
+      const title = path.basename(cwd)+" - 中文版";
+      for (let i=1; i<=100; i++) {
+        const file = path.join(desktop,title+(i===1 ? "" : " ("+i+")")+".lnk");
+        const stat = fs.lstatSync(file,{throwIfNoEntry:false});
+        if (stat) {
+          if (stat.isFile()) {
+            try {
+              const old = shell.readShortcutLink(file);
+              if (!old.args && path.relative(old.target,launcher) === "") return {ok:true,file};
+            } catch { /* Keep unrelated or damaged shortcuts intact. */ }
+          }
+          continue;
+        }
+        const ok = shell.writeShortcutLink(file,"create",{target:launcher,cwd,icon:path.join(cwd,target),iconIndex:0,description:title});
+        return {ok,file};
+      }
+      return {ok:false};
+    } catch (error) { return {ok:false,message:error.message}; }
   });
   ipcMain.handle("gui:backup-saves", (_event, root) => {
     try {

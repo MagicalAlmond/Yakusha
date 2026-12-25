@@ -50,6 +50,7 @@ contextBridge.exposeInMainWorld(WORLD, {
   logTail: () => ipcRenderer.invoke("gui:log-tail"),
   openFolder: (root) => ipcRenderer.invoke("gui:open-folder", root),
   backupSaves: (root) => ipcRenderer.invoke("gui:backup-saves", root),
+  desktopShortcut: (root) => ipcRenderer.invoke("gui:desktop-shortcut", root),
   openLog: () => ipcRenderer.invoke("gui:open-log"),
 
   /** Query the configured endpoint for selectable model ids; mock returns ["mock"]. */

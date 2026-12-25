@@ -37,16 +37,18 @@ function fixture(t,engine) {
   return {host,root,copy,dest,out,update,pack};
 }
 
-function unpack(out,copy) {
+function unpack(out,copy,delta=false) {
   const bytes = fs.readFileSync(out);
-  const dir = path.join(copy,"YakushaPatch");
+  const folder = delta ? "YakushaUpdate" : "YakushaPatch";
+  const dir = path.join(copy,folder);
   fs.mkdirSync(dir,{recursive:true});
   const names = [];
   let pos = 0;
   while (bytes.readUInt32LE(pos) === 0x04034b50) {
     const end = pos+30+bytes.readUInt16LE(pos+26);
     const name = bytes.toString("utf8",pos+30,end);
-    assert.match(name,/^YakushaPatch\/[^\\/]+$/);
+    assert.match(name,/^Yakusha(?:Patch|Update)\/[^\\/]+$/);
+    assert.equal(name.split("/")[0],folder);
     const next = end+bytes.readUInt32LE(pos+18);
     const body = inflateRawSync(bytes.subarray(end,next));
     assert.equal(crc32(body),bytes.readUInt32LE(pos+14));
@@ -58,7 +60,8 @@ function unpack(out,copy) {
   }
   assert.equal(bytes.readUInt32LE(pos),0x02014b50);
   assert.equal(bytes.readUInt32LE(bytes.length-6),pos);
-  assert.deepEqual(names.sort(),["runtime.js","manifest.json","启动中文版.exe","卸载补丁.exe","使用说明.txt"].sort());
+  const extra = delta ? ["runtime.delta","更新汉化.exe"] : ["runtime.js","启动中文版.exe","卸载补丁.exe"];
+  assert.deepEqual(names.sort(),["manifest.json","创建桌面快捷方式.exe","使用说明.txt",...extra].sort());
   return dir;
 }
 
@@ -138,6 +141,90 @@ for (const engine of ["mv","mz"]) {
     assert.deepEqual(fs.readFileSync(entry),original);
     assert.equal(fs.existsSync(plugin),false);
     assert.equal(fs.readFileSync(save,"utf8"),"new-progress");
+  });
+}
+
+for (const engine of ["mv","mz"]) {
+  test(engine+" delta requires the exact full base ZIP and cannot overwrite it",async t=>{
+    const {root,out,pack,update} = fixture(t,engine);
+    const opts = {format:"delta",base:out,out:out+".delta.zip"};
+    assert.ok((await pack()).ok);
+    const full = fs.readFileSync(out);
+    assert.equal((await pack({...opts,base:undefined})).ok,false);
+    assert.equal((await pack(opts)).ok,false);
+    update("对");
+    assert.equal((await pack({...opts,out,force:true})).ok,false);
+    assert.ok(fs.readFileSync(out).equals(full));
+    fs.writeFileSync(out,full.subarray(0,full.length-4));
+    assert.equal((await pack(opts)).ok,false);
+    fs.writeFileSync(out,full);
+    fs.appendFileSync(path.join(root,"data/System.json")," ");
+    assert.equal((await pack(opts)).ok,false);
+    assert.equal(fs.existsSync(opts.out),false);
+  });
+
+  test(engine+" offline delta is reversible, checks versions and keeps saves and desktop links",
+    {skip:process.platform !== "win32"},async t=>{
+    const {dest,copy,out,pack,update} = fixture(t,engine);
+    assert.ok((await pack()).ok);
+    const full = unpack(out,copy);
+    const opts = {format:"delta",base:out,out:out+".update.zip"};
+    update("好的");
+    assert.ok((await pack(opts)).ok);
+    const folder = unpack(opts.out,copy,true);
+    const desktop = path.join(copy,"Desktop");
+    fs.mkdirSync(desktop);
+    const start = (dir,exe,args,expected=0)=>{
+      const proc = spawnSync(path.join(dir,exe+".exe"),args,{windowsHide:true,timeout:12000});
+      assert.equal(proc.status,expected,proc.error?.message || proc.stderr?.toString());
+    };
+    const apply = (expected=0)=>start(folder,"更新汉化",["--update"],expected);
+    const link = dir=>start(dir,"创建桌面快捷方式",["--shortcut",desktop]);
+    const install = action=>start(full,"启动中文版",[action]);
+    apply(1);
+    install("--install");
+    link(full);
+    link(folder);
+    const links = fs.readdirSync(desktop);
+    assert.equal(links.length,1);
+    assert.match(links[0],/中文版\.lnk$/);
+    const runtime = path.join(full,"runtime.js"), plugin = path.join(dest,"js/plugins/YAKUSHA_Portable.js");
+    const receipt = path.join(dest,"yakusha/portable-runtime.sha256");
+    const files = [runtime,plugin,receipt,path.join(full,"manifest.json")];
+    const previous = files.map(f=>fs.readFileSync(f));
+    const assertOld = ()=>files.forEach((f,i)=>assert.ok(previous[i].equals(fs.readFileSync(f))));
+    const delta = path.join(folder,"runtime.delta");
+    const original = fs.readFileSync(delta);
+    for (const pos of [0,5,40,original.length-1]) {
+      const bad = Buffer.from(original);
+      bad[pos] ^= 128;
+      fs.writeFileSync(delta,bad);
+      apply(1);
+      assertOld();
+    }
+    fs.writeFileSync(delta,original);
+    const manifest = path.join(full,"manifest.json");
+    fs.chmodSync(manifest,0o444);
+    try {
+      apply(1);
+      assertOld();
+    } finally { fs.chmodSync(manifest,0o666); }
+    apply();
+    apply();
+    install("--check");
+    assert.ok(fs.readFileSync(runtime).equals(fs.readFileSync(plugin)));
+    assert.equal(fs.readFileSync(receipt,"utf8"),JSON.parse(fs.readFileSync(path.join(folder,"manifest.json"))).runtime);
+    assert.ok(!previous[0].equals(fs.readFileSync(runtime)));
+    const latest = fs.readFileSync(runtime);
+    update("另一版");
+    assert.ok((await pack({...opts,force:true})).ok);
+    unpack(opts.out,copy,true);
+    apply(1);
+    assert.ok(fs.readFileSync(runtime).equals(latest));
+    assert.equal(fs.readdirSync(path.join(dest,"yakusha/save-backups")).length,1);
+    assert.equal(fs.readFileSync(path.join(dest,"save/save1.rpgsave"),"utf8"),"private-save");
+    install("--uninstall");
+    assert.equal(fs.existsSync(plugin),false);
   });
 }
 

@@ -17,8 +17,8 @@ sealed class Manifest {
 }
 
 static class Patch {
-    static readonly string Package = AppDomain.CurrentDomain.BaseDirectory;
-    static readonly string Host = Path.GetFullPath(Path.Combine(Package, ".."));
+    static readonly string Source = AppDomain.CurrentDomain.BaseDirectory;
+    static readonly string Host = Path.GetFullPath(Path.Combine(Source, ".."));
     static readonly UTF8Encoding Utf8 = new UTF8Encoding(false);
 
     static void Require(bool condition, string reason) {
@@ -95,12 +95,95 @@ static class Patch {
         return result;
     }
 
-    static void Run(string action) {
-        Manifest m;
-        using (var input = File.OpenRead(Child(Package,"manifest.json"))) {
+    static Manifest ReadManifest(string file) {
+        using (var input = File.OpenRead(file)) {
             Require(input.Length < 8192, "补丁信息无效。");
-            m = (Manifest)new DataContractJsonSerializer(typeof(Manifest)).ReadObject(input);
+            return (Manifest)new DataContractJsonSerializer(typeof(Manifest)).ReadObject(input);
         }
+    }
+
+    static byte[] Decode(byte[] basis, string delta, string expected) {
+        const string invalid = "差分包损坏，请重新解压。";
+        using (var reader = new BinaryReader(File.OpenRead(delta))) {
+            var stream = reader.BaseStream;
+            Require(stream.Length <= 160*1024*1024 && reader.ReadUInt32() == 0x31444b59,invalid);
+            Require(Hex(reader.ReadBytes(32)) == Hash(basis),"差分包与已安装的译文版本不匹配，请使用对应的更新包或新版完整补丁。");
+            int size = reader.ReadInt32();
+            Require(size > 0 && size <= 128*1024*1024,invalid);
+            var result = new byte[size];
+            int pos = 0;
+            while (pos < size) {
+                int length = reader.ReadInt32();
+                Require(length != 0 && length >= pos-size && length <= size-pos,invalid);
+                if (length > 0) {
+                    int offset = reader.ReadInt32();
+                    Require(offset >= 0 && offset <= basis.Length-length,invalid);
+                    Buffer.BlockCopy(basis,offset,result,pos,length);
+                } else {
+                    length = -length;
+                    Require(reader.Read(result,pos,length) == length,invalid);
+                }
+                pos += length;
+            }
+            Require(stream.Position == stream.Length && Hash(result) == expected,invalid);
+            return result;
+        }
+    }
+
+    static void Update(Manifest m, string manifest, string runtime, byte[] basis, string plugin, string receipt) {
+        string target = Child(Source,"manifest.json");
+        Manifest next = ReadManifest(target);
+        Require(next.schema == m.schema && next.bundled == m.bundled && next.www == m.www &&
+            next.engine == m.engine && next.exe == m.exe && next.executable == m.executable &&
+            next.core == m.core && next.data == m.data && next.entry == m.entry && next.offset == m.offset,
+            "差分包与游戏版本不匹配。");
+        Require(File.ReadAllText(receipt) == m.runtime,"已安装的译文与补丁文件夹不一致，请先重新安装完整补丁。");
+        if (next.runtime == m.runtime) return;
+        byte[] result = Decode(basis,Child(Source,"runtime.delta"),next.runtime);
+        // All version checks precede writes. Reverse completed changes if any replacement fails.
+        Write(runtime,result,true);
+        try {
+            Write(plugin,result,true);
+            try {
+                Write(receipt,Utf8.GetBytes(next.runtime),true);
+                try { Write(manifest,File.ReadAllBytes(target),true); }
+                catch { Write(receipt,Utf8.GetBytes(m.runtime),true); throw; }
+            } catch { Write(plugin,basis,true); throw; }
+        } catch { Write(runtime,basis,true); throw; }
+    }
+
+    static void Shortcut(string dir, string package, string game) {
+        string launcher = Child(package,"启动中文版.exe");
+        Require(File.Exists(launcher) && Directory.Exists(dir),"找不到中文启动器或桌面目录。");
+        string title = new DirectoryInfo(Host).Name + " - 中文版";
+        dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell",true));
+        string temp = Path.Combine(dir,Guid.NewGuid().ToString("N")+".lnk");
+        try {
+            dynamic link = shell.CreateShortcut(temp);
+            link.TargetPath = launcher;
+            link.WorkingDirectory = Host;
+            link.IconLocation = game+",0";
+            link.Description = title;
+            link.Save();
+            for (int i=1; i<=100; i++) {
+                string dest = Child(dir,title+(i==1 ? "" : " ("+i+")")+".lnk");
+                if (File.Exists(dest)) {
+                    dynamic previous = shell.CreateShortcut(dest);
+                    if (String.Equals(previous.TargetPath,launcher,StringComparison.OrdinalIgnoreCase) &&
+                        String.IsNullOrEmpty(previous.Arguments)) return;
+                    continue;
+                }
+                File.Move(temp,dest);
+                return;
+            }
+            throw new IOException("同名快捷方式过多。");
+        } finally { if (File.Exists(temp)) File.Delete(temp); }
+    }
+
+    static void Run(string action, string desktop) {
+        string package = action == "--update" || action == "--shortcut" ? Child(Host,"YakushaPatch") : Source;
+        string manifest = Child(package,"manifest.json");
+        Manifest m = ReadManifest(manifest);
         Require(m.schema == 1 && (m.engine == "mv" || m.engine == "mz") &&
             !String.IsNullOrEmpty(m.exe) && m.exe.Length > 4 &&
             m.exe.IndexOfAny(Path.GetInvalidFileNameChars()) < 0 && !m.exe.Contains("..") &&
@@ -138,9 +221,16 @@ static class Patch {
         Require(!File.Exists(Child(plugins,"YAKUSHA_Translator.js")),conflict);
         Require(File.Exists(game) && FileHash(game) == m.executable && FileHash(Child(js,core)) == m.core &&
             DataHash(Child(root,"data")) == m.data,mismatch);
-        byte[] runtime = File.ReadAllBytes(Child(Package,"runtime.js"));
+        string runtimePath = Child(package,"runtime.js");
+        byte[] runtime = File.ReadAllBytes(runtimePath);
         Require(Hash(runtime) == m.runtime,"补丁内容已损坏，请重新解压。");
         if (action == "--check") return;
+        if (action == "--shortcut") { Shortcut(desktop,package,game); return; }
+        if (action == "--update") {
+            Require(installed,"请先安装对应的完整汉化补丁。");
+            Update(m,manifest,runtimePath,runtime,plugin,receipt);
+            return;
+        }
         if (!installed) {
             BackupSaves(root,home);
             Directory.CreateDirectory(home);
@@ -171,17 +261,23 @@ static class Patch {
     [STAThread]
     static int Main(string[] args) {
         bool quiet = args.Length > 0;
+        string name = Path.GetFileName(Application.ExecutablePath);
         string action = quiet ? args[0] :
-            Path.GetFileName(Application.ExecutablePath) == "卸载补丁.exe" ? "--uninstall" : "--launch";
-        if (quiet && action != "--check" && action != "--install" && action != "--uninstall") return 2;
+            name == "卸载补丁.exe" ? "--uninstall" : name == "更新汉化.exe" ? "--update" :
+            name == "创建桌面快捷方式.exe" ? "--shortcut" : name == "启动中文版.exe" ? "--launch" : "";
+        if (action == "" || (quiet && action != "--check" && action != "--install" &&
+            action != "--uninstall" && action != "--update" && action != "--shortcut")) return 2;
         try {
             if (!quiet && action == "--uninstall" && MessageBox.Show(
                 "请先关闭游戏。卸载独立汉化补丁并保留存档和备份？","Yakusha",
                 MessageBoxButtons.YesNo,MessageBoxIcon.Question) != DialogResult.Yes) return 0;
             using (var gate = new System.Threading.Mutex(false,"Local\\YakushaPatch-"+Hash(Utf8.GetBytes(Host.ToUpperInvariant())))) {
                 Require(gate.WaitOne(0),"补丁正在处理中，请稍后再试。");
-                try { Run(action); } finally { gate.ReleaseMutex(); }
+                try { Run(action,args.Length == 2 ? args[1] : Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory)); }
+                finally { gate.ReleaseMutex(); }
             }
+            if (!quiet && action == "--shortcut") MessageBox.Show("中文版桌面快捷方式已就绪。","Yakusha");
+            if (!quiet && action == "--update") MessageBox.Show("汉化已更新。请继续使用原来的中文启动器。","Yakusha");
             if (!quiet && action == "--uninstall") MessageBox.Show("补丁已卸载，可移除 YakushaPatch 文件夹。","Yakusha");
             return 0;
         } catch (Exception e) {

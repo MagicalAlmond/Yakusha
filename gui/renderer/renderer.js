@@ -699,6 +699,7 @@ function summaryFor(command, envelope) {
   }
   if (command === "uninstall") return e.restored ? t("summary.uninstalledRestored") : t("summary.uninstalled");
   if (command === "export" && e.format === "patch") return t("player.patchSaved",{count:e.entries,path:e.out});
+  if (command === "export" && e.format === "delta") return t("player.deltaSaved",{path:e.out,size:Math.ceil(e.bytes/1024)});
   if (command === "export") return (e.entries !== undefined ? t("summary.entries", { entries: e.entries }) : t("summary.exported")) + (e.format ? " · " + e.format : "");
   if (command === "import") {
     return (e.read !== undefined ? t("summary.read", { read: e.read }) : t("summary.imported")) +

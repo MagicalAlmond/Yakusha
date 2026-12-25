@@ -60,6 +60,7 @@ const IPC_CHANNELS = [
   "gui:locale-check",
   "gui:open-folder",
   "gui:backup-saves",
+  "gui:desktop-shortcut",
   "gui:open-log",
   "gui:pick-directory",
   "gui:pick-file",
@@ -158,6 +159,44 @@ test("gui-main: app start registers exactly the documented IPC allowlist", async
   await settle();
   const state = stub.__state();
   assert.deepEqual([...state.ipc.keys()].sort(), IPC_CHANNELS);
+});
+
+test("gui-main: desktop shortcut requires an intact dual install and preserves unrelated links",
+  {skip:process.platform !== "win32"},async t=>{
+  const {detectProject} = await import("../src/engines/registry.js");
+  const {installShared} = await import("../src/engines/rm/shared.js");
+  const {installPlugin} = await import("../src/core/install.js");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(),"yakusha-link-"));
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const root = path.join(dir,"Game");
+  fs.cpSync(new URL("./fixtures/mini-mz",import.meta.url),root,{recursive:true});
+  fs.writeFileSync(path.join(root,"Game.exe"),"game");
+  const get = stub.app.getPath;
+  t.after(()=>{stub.app.getPath=get;delete stub.shell.writeShortcutLink;delete stub.shell.readShortcutLink;});
+  stub.app.getPath = key=>key==="desktop" ? dir : get(key);
+  const writes = [];
+  stub.shell.writeShortcutLink = (file,op,details)=>{
+    writes.push({file,op,details});
+    fs.writeFileSync(file,JSON.stringify(details),{flag:"wx"});
+    return true;
+  };
+  stub.shell.readShortcutLink = file=>JSON.parse(fs.readFileSync(file));
+  const unrelated = path.join(dir,"Game - 中文版.lnk");
+  fs.writeFileSync(unrelated,"other");
+  const run = ()=>stub.ipcMain.__invoke("gui:desktop-shortcut",null,root);
+  assert.equal((await run()).ok,false);
+  const {project} = detectProject(root);
+  installShared(project,{dual:true},options=>installPlugin(project,options));
+  const result = await run();
+  assert.ok(result.ok,result.message);
+  assert.equal(result.file,path.join(dir,"Game - 中文版 (2).lnk"));
+  assert.equal((await run()).file,result.file);
+  assert.equal(writes.length,1);
+  assert.equal(writes[0].details.target,path.join(root,"启动中文版.exe"));
+  assert.equal(writes[0].details.icon,path.join(root,"Game.exe"));
+  assert.equal(fs.readFileSync(unrelated,"utf8"),"other");
+  fs.appendFileSync(writes[0].details.target,"modified");
+  assert.equal((await run()).ok,false);
 });
 
 test("gui-main: gui:resolve-input maps a dropped file to its folder", async () => {

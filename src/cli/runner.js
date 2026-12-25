@@ -1404,8 +1404,12 @@ async function commandExport(dir, flags, sink) {
   if (!rawOut) throw new CliError("E_USAGE", "export needs --out <file>");
   if (rawOut === "-") throw new CliError("E_USAGE", "export --out must be a file path, not -");
   const formatName = typeof flags.format === "string" ? flags.format.toLowerCase() : "json";
-  if (formatName === "patch") {
-    if (flags.flat || !/\.zip$/i.test(rawOut)) throw new CliError("E_USAGE","export --format patch requires --out <file.zip> without --flat");
+  if (flags.base && formatName !== "delta") throw new CliError("E_USAGE","--base requires --format delta");
+  if (formatName === "patch" || formatName === "delta") {
+    if (flags.flat || !/\.zip$/i.test(rawOut)) throw new CliError("E_USAGE","Patch export requires --out <file.zip> without --flat");
+    if (formatName === "delta" && (!flags.base || path.relative(path.resolve(flags.base),path.resolve(rawOut)) === "")) {
+      throw new CliError("E_USAGE","请选择上一版完整补丁和不同的输出文件，不能覆盖基准包。");
+    }
     const {project,adapter} = requireProject(dir);
     if (!["mv","mz"].includes(adapter.id)) throw new CliError("E_USAGE","Patch export requires Windows MV or MZ");
     const {file,data} = requireDictionary(project);
@@ -1413,14 +1417,14 @@ async function commandExport(dir, flags, sink) {
     assertNotDictionaryTarget(out,file);
     const review = verifyDictionary(data,{profile:adapter.profile,sourceLanguage:sourceLangFlag(flags)});
     if (review.errors) throw new CliError("E_IO","请先修复 "+review.errors+" 个译文校验错误，再导出补丁。");
-    const {bytes,manifest} = await pluginStep(()=>buildPatch(project,data,flags.exe));
+    const {bytes,manifest} = await pluginStep(()=>buildPatch(project,data,flags.exe,flags.base));
     writeExportFile(out,bytes,{force:flags.force === true});
     sink.out("exported "+manifest.entries+" translations to "+out+" ("+bytes.length+" B)");
     return {payload:{out,format:formatName,entries:manifest.entries,bytes:bytes.length,exe:manifest.exe,pending:review.pending}};
   }
   if (flags.exe || flags["source-lang"]) throw new CliError("E_USAGE","--exe and --source-lang only apply to patch export");
   if (formatName !== "json" && formatName !== "tsv" && formatName !== "csv" && formatName !== "jsonl") {
-    throw new CliError("E_USAGE", "export supports --format json, tsv, csv, jsonl or patch, not " + formatName);
+    throw new CliError("E_USAGE", "export supports --format json, tsv, csv, jsonl, patch or delta, not " + formatName);
   }
   if (formatName !== "json" && flags.flat === true) {
     throw new CliError("E_USAGE", "--flat applies to --format json only");

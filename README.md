@@ -285,6 +285,14 @@ node bin/yakusha.js export "/games/MyGame" --format patch --exe Game.exe --out Y
 
 将 ZIP 中的 `YakushaPatch` 文件夹放在同版本原版游戏的启动程序旁边，双击「启动中文版.exe」。玩家无需安装 Yakusha，原程序仍可打开原版。详见[安装、更新与卸载](docs/gui.md#独立汉化补丁)。
 
+同版本游戏的译文有更新时，可用上一版完整 ZIP 生成差分包。保留每次发布的完整 ZIP，以便下次更新和新玩家安装。
+
+```bash
+node bin/yakusha.js export "/games/MyGame" --format delta --exe Game.exe --base YakushaPatch.zip --out YakushaUpdate.zip
+```
+
+已安装匹配版本的玩家将 `YakushaUpdate` 放在 `YakushaPatch` 旁，关闭游戏后双击「更新汉化.exe」。详见[差分更新与桌面快捷方式](docs/gui.md#差分更新与桌面快捷方式)。
+
 ### 可选：export 导出译文
 
 译文要备份、做校对或交给别人时，导出一份 JSON 快照（不是字典备份），或者导出成

@@ -91,8 +91,17 @@ window.playerView = (() => {
     theme();
   };
 
-  function ask(title, message, action, lengths, plan) {
+  function ask(title, message, action, lengths, plan, deltaMessage) {
     const dialog = $("player-confirm");
+    setHidden("delta-row",!deltaMessage);
+    if (deltaMessage) {
+      const toggle = $("delta-mode");
+      toggle.checked = false;
+      toggle.onchange = () => {
+        setText("confirm-info",toggle.checked ? deltaMessage : message);
+        setText("confirm-yes",toggle.checked ? label("pickBase") : action);
+      };
+    }
     setText("confirm-title", title);
     setText("confirm-info", message);
     setText("confirm-yes", action);
@@ -623,6 +632,7 @@ window.playerView = (() => {
     setText("play-terms", ui.termCount ? t("terms.total", {count:ui.termCount}) : t("terms.open"));
     $("play-compare").hidden = !ui.readable || !(ui.translatedCount > 0);
     setHidden("export-patch", !ui.shared || !ui.readable || !ui.launchers?.length || !(ui.translatedCount > 0));
+    setHidden("desktop-shortcut", !ui.shared?.target || !ui.installed);
     $("play-restore").hidden = !ui.installed && !ui.repair;
     setHidden("play-original", !ui.shared?.target || !ui.installed);
     if ($("play-original")) $("play-original").disabled = $("play-action").disabled;
@@ -937,6 +947,17 @@ window.playerView = (() => {
   $("play-restore").onclick = () => run("uninstall");
   $("play-original").onclick = () => launchCurrent(true);
   $("play-dual").onclick = () => run("install");
+  $("desktop-shortcut").onclick = async () => {
+    const root = currentDir;
+    if (!root || busy()) return;
+    $("desktop-shortcut").disabled = true;
+    try {
+      const result = await window.yakusha.desktopShortcut(root);
+      if (currentDir !== root) return;
+      showToast({title:label("shortcut"),kind:result.ok ? "success" : "error",
+        detail:result.ok ? label("shortcutReady",{file:result.file}) : result.message || label("shortcutFailed")});
+    } finally { render(); }
+  };
   $("export-patch").onclick = async () => {
     const root = currentDir;
     if (!root || busy()) return;
@@ -948,14 +969,19 @@ window.playerView = (() => {
     const exe = dualSetup().exe || await chooseLauncher(true);
     if (!exe || currentDir !== root) return;
     choosing = true;
-    let out;
+    let out,base;
     try {
       const message = label("patchInfo",{exe,count:ui.translatedCount,pending:ui.pending});
-      if (!await ask(label("exportPatch"),message,label("savePatch"))) return;
-      out = await window.yakusha.pickSaveFile("YakushaPatch.zip",label("exportPatch"),["zip"]);
+      const deltaInfo = label("deltaInfo",{exe,count:ui.translatedCount,pending:ui.pending});
+      if (!await ask(label("exportPatch"),message,label("savePatch"),null,null,deltaInfo)) return;
+      if ($("delta-mode").checked) {
+        base = await window.yakusha.pickOpenFile(label("pickBase"),["zip"]);
+        if (!base || currentDir !== root) return;
+      }
+      out = await window.yakusha.pickSaveFile(base ? "YakushaUpdate.zip" : "YakushaPatch.zip",label("exportPatch"),["zip"]);
     } finally { choosing = false; }
     if (out && currentDir === root) await run("export",[root],{
-      format:"patch",exe,out,force:true,"source-lang":sourceLang(),
+      ...(base ? {format:"delta",base} : {format:"patch"}),exe,out,force:true,"source-lang":sourceLang(),
     });
   };
   $("open-saves").onclick = () => window.yakusha.openFolder(ui.shared.dir);
