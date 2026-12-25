@@ -7,8 +7,12 @@ import {fileURLToPath} from "node:url";
 import {dictionaryPath,saveDictionary} from "../src/core/dict.js";
 import {createChineseCopy,previewMigration,applyMigration} from "../src/engines/migration.js";
 import {writeRgssProject} from "./rgss-fixture.js";
+import {nativeAssets} from "./rgss-native-fixture.js";
 import {writeKrkrProject} from "./krkr-fixture.js";
 import {runGuiCommand} from "../gui/handlers.js";
+
+// CI has no untracked native/prebuilt directory; RGSS installs use the fixture.
+process.env.YAKUSHA_NATIVE_ASSETS = nativeAssets().dir;
 
 const slot="save/file1.rpgsave", second="save/file2.rpgsave", third="save/file3.rpgsave";
 const read=(root,name)=>fs.readFileSync(path.join(root,name),"utf8");
@@ -251,6 +255,20 @@ test("independent Chinese copy excludes saves, keeps the original intact and acc
   assert.equal(read(root,slot),"private progress");
   put(root,slot,"later progress");
   assert.equal(read(source,slot),"private progress");
+});
+
+test("independent copy never passes an existing directory to cpSync (Node 24.24)",t=>{
+  const {tmp,source}=pair(t);
+  const destination=path.join(tmp,"24.24 副本");
+  saveDictionary(dictionaryPath(source),{game:"fixture",entries:{"はい":{text:"是"}}});
+  const cp=fs.cpSync;
+  t.mock.method(fs,"cpSync",(from,to,options)=>{
+    if (fs.existsSync(to)) throw Object.assign(new Error("cpSync destination already exists"),{code:"ERR_FS_CP_EEXIST"});
+    return cp(from,to,options);
+  });
+  const {root}=createChineseCopy(source,destination,"Game.exe");
+  assert.equal(path.resolve(root),destination);
+  assert.equal(exists(root,"Game.exe"),true);
 });
 
 test("preview refuses different RGSS save layouts",t=>{

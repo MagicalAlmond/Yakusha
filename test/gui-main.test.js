@@ -14,6 +14,11 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { register } from "node:module";
+import { nativeAssets } from "./rgss-native-fixture.js";
+
+// RGSS installs verify the packaged native manifest before copying. CI has no
+// untracked native/prebuilt directory, so this process uses the test fixture.
+process.env.YAKUSHA_NATIVE_ASSETS = nativeAssets().dir;
 
 const HERE = new URL("./", import.meta.url);
 await register(new URL("./helpers/electron-hook.mjs", HERE));

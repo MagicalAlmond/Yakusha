@@ -7,9 +7,13 @@ import {spawnSync} from "node:child_process";
 import {createHash} from "node:crypto";
 import {writeRgssProject} from "./rgss-fixture.js";
 import {writeKrkrProject} from "./krkr-fixture.js";
+import {nativeAssets} from "./rgss-native-fixture.js";
 import {runGuiCommand} from "../gui/handlers.js";
 import {projectState} from "../gui/project-state.js";
 import {backupLocalSaves,localSaveState} from "../src/engines/save-files.js";
+
+// CI has no untracked native/prebuilt directory; RGSS installs use the fixture.
+process.env.YAKUSHA_NATIVE_ASSETS = nativeAssets().dir;
 
 async function setup(t,engine) {
   const base=fs.mkdtempSync(path.join(os.tmpdir(),"yakusha-portable-"));
@@ -59,8 +63,11 @@ function treeSnapshot(dir,skip=new Set()) {
   return rows;
 }
 
+// tar.exe converts -C arguments through the ANSI code page on English Windows
+// and turns Chinese directory names into "??". Let the process cwd carry the
+// Unicode path instead of a command-line argument.
 function extractZip(file,dir) {
-  const unpack=spawnSync("tar.exe",["-xf",file,"-C",dir],{windowsHide:true});
+  const unpack=spawnSync("tar.exe",["-xf",file],{cwd:dir,windowsHide:true});
   assert.equal(unpack.status,0,unpack.error?.message || unpack.stderr?.toString());
 }
 
@@ -114,8 +121,7 @@ for (const engine of ["rgss","krkr","renpy"]) {
     assert.ok(out.ok,out.error?.message);
     const base=path.dirname(root), desktop=path.join(base,"Desktop"), copy=path.join(base,"移动 后");
     fs.mkdirSync(desktop);
-    const unpack=spawnSync("tar.exe",["-xf",zip,"-C",root],{windowsHide:true});
-    assert.equal(unpack.status,0,unpack.error?.message || unpack.stderr?.toString());
+    extractZip(zip,root);
     fs.renameSync(root,copy);
     const dir=path.join(copy,"YakushaPatch"), launcher=path.join(dir,"启动中文版.exe");
     const tool=path.join(dir,"创建桌面快捷方式.exe");
@@ -158,8 +164,7 @@ for (const engine of ["rgss","krkr","renpy"]) {
     assert.ok(out.ok,out.error?.message);
     const base=path.dirname(root),desktop=path.join(base,"桌面 目录");
     fs.mkdirSync(desktop);
-    const unpack=spawnSync("tar.exe",["-xf",zip,"-C",root],{windowsHide:true});
-    assert.equal(unpack.status,0,unpack.error?.message || unpack.stderr?.toString());
+    extractZip(zip,root);
     const dir=path.join(root,"YakushaPatch"),tool=path.join(dir,"创建桌面快捷方式.exe");
     const launcher=path.join(dir,"启动中文版.exe"),game=path.join(root,"Game.exe");
     const run=(args,exe=tool)=>spawnSync(exe,args,{windowsHide:true,timeout:15000,encoding:"utf8"});

@@ -210,15 +210,21 @@ export function createChineseCopy(root,destination,exe) {
   if (external) skip.add("yakushapatch");
   else if (sharedState(project.root).conflict) fail("中文启动器与已有文件冲突。");
   const output=path.join(destination,path.relative(host,project.root));
+  const include = src => {
+    const rel=path.relative(project.root,src).replaceAll("\\","/").toLowerCase();
+    if (skip.has(rel) || (project.engine==="rgss" && layouts.rgss.include.test(rel))) return false;
+    if (!external && src===path.join(host,GAME_LAUNCHER)) return false;
+    if (!stat(src)?.isDirectory()) regular(src);
+    return true;
+  };
+  // Reserve the new directory first, then copy each top-level entry into a
+  // path that does not exist yet. Node 24.24 rejects cpSync onto an existing
+  // destination even with recursive:true (ERR_FS_CP_EEXIST).
   fs.mkdirSync(destination);
   try {
-    fs.cpSync(host,destination,{recursive:true,force:false,errorOnExist:true,filter(src) {
-      const rel=path.relative(project.root,src).replaceAll("\\","/").toLowerCase();
-      if (skip.has(rel) || (project.engine==="rgss" && layouts.rgss.include.test(rel))) return false;
-      if (!external && src===path.join(host,GAME_LAUNCHER)) return false;
-      if (!stat(src)?.isDirectory()) regular(src);
-      return true;
-    }});
+    for (const name of fs.readdirSync(host)) {
+      fs.cpSync(path.join(host,name),path.join(destination,name),{recursive:true,force:false,errorOnExist:true,filter:include});
+    }
     const copy=game(output).project;
     if (copy.engine!==project.engine || version(copy)!==version(project)) fail("副本数据校验失败。");
     if (external) installPortable(copy,dict,{exe,copySource:project});
