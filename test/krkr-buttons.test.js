@@ -69,6 +69,7 @@ test("menu font selection uses installed families, keeps Latin-only fonts out of
   if(chosen) assert.ok(CJK_MENU_FONTS.includes(chosen));
   const game=fixture(t), png=encodePngRgba(strip()), layout=analyseStrip(png);
   assert.throws(()=>renderStrip(png,layout,"开始游戏",{fonts:["Segoe UI"]}),error=>error.code==="E_MENU_FONT");
+  assert.throws(()=>renderStrip(png,layout,"开始游戏",{fonts:["No Such Menu Font"]}),error=>error.code==="E_MENU_FONT");
   assert.throws(()=>renderStrip(png,layout,"开始游戏",{fonts:[]}),error=>error.code==="E_MENU_FONT");
   const remote={source:name,confidence:97,review:"required",translated:false,segments:[{text:"ニューゲーム"}]};
   const record=processMenuButton(game,name,{fonts:["Segoe UI"]},{},remote);
