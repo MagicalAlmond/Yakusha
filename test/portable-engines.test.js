@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {spawnSync} from "node:child_process";
-import {createHash} from "node:crypto";
+import {createHash,randomBytes} from "node:crypto";
 import {crc32,inflateRawSync} from "node:zlib";
 import {writeRgssProject} from "./rgss-fixture.js";
 import {writeKrkrProject} from "./krkr-fixture.js";
@@ -102,6 +102,50 @@ function extractZip(file,dir) {
   return count;
 }
 
+// WScript.Shell reads shortcut paths through the ANSI code page, so a Chinese
+// .lnk path can fail on English runners. Copy the link to a random ASCII file
+// under the same temp root, inspect or edit it there, and copy edited bytes
+// back to the real Unicode path before removing the probe.
+function withShortcutProbe(file,base,callback) {
+  const roots=[base,os.tmpdir()].filter(value=>typeof value==="string" && /^[\x20-\x7e]+$/.test(value));
+  assert.ok(roots.length>0,"a pure ASCII scratch directory is required for WScript");
+  const probe=path.join(roots[0],"yakusha-link-"+randomBytes(8).toString("hex")+".lnk");
+  assert.match(probe,/^[\x20-\x7e]+$/);
+  assert.equal(fs.existsSync(probe),false);
+  fs.copyFileSync(file,probe);
+  try {
+    const run=command=>{
+      const result=spawnSync("powershell.exe",["-NoProfile","-NonInteractive","-Command",command],
+        {env:{...process.env,LINK_FILE:probe},windowsHide:true,timeout:30000,encoding:"utf8"});
+      assert.equal(result.status,0,result.error?.message || result.stderr);
+      return result;
+    };
+    return callback(run,probe);
+  } finally {
+    fs.rmSync(probe,{force:true});
+    assert.equal(fs.existsSync(probe),false,"shortcut probe file must be cleaned up");
+  }
+}
+// ShellLink canonicalizes 8.3 short temp paths to long paths; compare the
+// resolved file names on both sides of each shortcut assertion.
+function realPath(file) {
+  try { return fs.realpathSync.native(file); } catch { return path.resolve(file); }
+}
+
+function readShortcut(file,base) {
+  return withShortcutProbe(file,base,run=>{
+    const read=run("[Console]::OutputEncoding=[Text.Encoding]::UTF8; $l=(New-Object -ComObject WScript.Shell).CreateShortcut($env:LINK_FILE); @($l.TargetPath,$l.WorkingDirectory,$l.IconLocation,$l.Arguments) | ConvertTo-Json -Compress");
+    return JSON.parse(read.stdout.trim());
+  });
+}
+function editShortcutArguments(file,base,value) {
+  assert.match(value,/^[A-Za-z0-9 _-]+$/);
+  withShortcutProbe(file,base,(run,probe)=>{
+    run("$l=(New-Object -ComObject WScript.Shell).CreateShortcut($env:LINK_FILE); $l.Arguments='"+value+"'; $l.Save()");
+    fs.copyFileSync(probe,file);
+  });
+}
+
 for (const engine of ["rgss","krkr","renpy"]) {
   test(engine+" backs up game-local slots and metadata once, separately from packages",async t=>{
     const {root,cmd,zip}=await setup(t,engine);
@@ -175,14 +219,10 @@ for (const engine of ["rgss","krkr","renpy"]) {
     create(0);
     assert.deepEqual(fs.readdirSync(desktop).sort(),[existing,name].sort());
     assert.equal(fs.readFileSync(path.join(desktop,existing),"utf8"),"keep");
-    const read=spawnSync("powershell.exe",["-NoProfile","-NonInteractive","-Command",
-      "[Console]::OutputEncoding=[Text.Encoding]::UTF8; $l=(New-Object -ComObject WScript.Shell).CreateShortcut($env:LINK_FILE); @($l.TargetPath,$l.WorkingDirectory,$l.IconLocation,$l.Arguments) | ConvertTo-Json -Compress"],
-      {env:{...process.env,LINK_FILE:path.join(desktop,name)},windowsHide:true,timeout:15000,encoding:"utf8"});
-    assert.equal(read.status,0,read.error?.message || read.stderr);
-    const [target,cwd,icon,args]=JSON.parse(read.stdout.trim());
-    assert.equal(target,launcher);
-    assert.equal(cwd,copy);
-    assert.equal(icon.replace(/,\s*0$/,""),path.join(copy,"Game.exe"));
+    const [target,cwd,icon,args]=readShortcut(path.join(desktop,name),base);
+    assert.equal(realPath(target),realPath(launcher));
+    assert.equal(realPath(cwd),realPath(copy));
+    assert.equal(realPath(icon.replace(/,\s*0$/,"")),realPath(path.join(copy,"Game.exe")));
     assert.equal(args,"");
     fs.appendFileSync(path.join(copy,"Game.exe"),"changed");
     create(1);
@@ -239,23 +279,16 @@ for (const engine of ["rgss","krkr","renpy"]) {
     const validBytes=fs.readFileSync(valid);
     expect(["--shortcut",desktop],0);
     assert.ok(fs.readFileSync(valid).equals(validBytes));
-    const edit=spawnSync("powershell.exe",["-NoProfile","-NonInteractive","-Command",
-      "$l=(New-Object -ComObject WScript.Shell).CreateShortcut($env:LINK_FILE); $l.Arguments='--keep'; $l.Save()"],
-      {env:{...process.env,LINK_FILE:valid},windowsHide:true,timeout:15000,encoding:"utf8"});
-    assert.equal(edit.status,0,edit.error?.message || edit.stderr);
+    editShortcutArguments(valid,base,"--keep");
     const edited=fs.readFileSync(valid);
     expect(["--shortcut",desktop],0);
     const third=path.join(desktop,title+" (3).lnk");
     assert.ok(fs.readFileSync(valid).equals(edited));
     assert.ok(fs.statSync(third).isFile());
-    const read=spawnSync("powershell.exe",["-NoProfile","-NonInteractive","-Command",
-      "[Console]::OutputEncoding=[Text.Encoding]::UTF8; $l=(New-Object -ComObject WScript.Shell).CreateShortcut($env:LINK_FILE); @($l.TargetPath,$l.WorkingDirectory,$l.IconLocation,$l.Arguments) | ConvertTo-Json -Compress"],
-      {env:{...process.env,LINK_FILE:third},windowsHide:true,timeout:15000,encoding:"utf8"});
-    assert.equal(read.status,0,read.error?.message || read.stderr);
-    const [target,cwd,icon,args]=JSON.parse(read.stdout.trim());
-    assert.equal(target,launcher);
-    assert.equal(cwd,root);
-    assert.equal(icon.replace(/,\s*0$/,""),game);
+    const [target,cwd,icon,args]=readShortcut(third,base);
+    assert.equal(realPath(target),realPath(launcher));
+    assert.equal(realPath(cwd),realPath(root));
+    assert.equal(realPath(icon.replace(/,\s*0$/,"")),realPath(game));
     assert.equal(args,"");
     assert.deepEqual(fs.readdirSync(desktop).sort(),[title+".lnk",title+" (2).lnk",title+" (3).lnk"].sort());
   });
