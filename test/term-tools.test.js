@@ -9,7 +9,7 @@ import { sourceTerms } from "../src/pipeline/lexicon.js";
 import { translateDictionary } from "../src/pipeline/translate.js";
 import { verifyDictionary } from "../src/pipeline/verify.js";
 import { readGlossary, saveGlossary, glossaryPath } from "../gui/glossary.js";
-import { termTools, planRename, roleCards } from "../gui/term-tools.js";
+import { terminologyTools, planRename, roleCards } from "../gui/term-tools.js";
 import { runGuiCommand } from "../gui/handlers.js";
 import { characterHints, validateGroups } from "../src/pipeline/characters.js";
 
@@ -124,30 +124,30 @@ test("offline apply updates only selected rows and undo restores both files exac
   saveGlossary(root,[{source:"リーナ",target:"莉娜"},{source:"港",target:"港口",locked:true}]);
   const bytes = () => [dictionaryPath(root),glossaryPath(root)].map(f=>fs.readFileSync(f,"utf8"));
   const original = bytes();
-  const {signature}=termTools(root,{action:"preview",...rename});
+  const {signature}=terminologyTools(root,{action:"preview",...rename});
   assert.deepEqual(bytes(),original);
   const apply = {...rename,signature,action:"apply",keys:["リーナの手紙"]};
-  assert.throws(()=>termTools(root,{...apply,after:"其他"}),/stale/);
-  assert.throws(()=>termTools(root,{...apply,keys:["別人"]}),/stale/);
-  assert.equal(termTools(root,apply).count,1);
+  assert.throws(()=>terminologyTools(root,{...apply,after:"其他"}),/stale/);
+  assert.throws(()=>terminologyTools(root,{...apply,keys:["別人"]}),/stale/);
+  assert.equal(terminologyTools(root,apply).count,1);
   const entries=loadDictionary(dictionaryPath(root)).entries;
   assert.equal(entries["リーナの手紙"].text,"丽娜的信");
   assert.equal(entries["リーナ"].text,"莉娜");
   assert.ok(readGlossary(root).entries.every(e=>e.locked));
-  assert.equal(termTools(root,{action:"undo"}).count,1);
+  assert.equal(terminologyTools(root,{action:"undo"}).count,1);
   assert.deepEqual(bytes(),original);
 });
 
 test("preview and undo reject concurrent dictionary or glossary changes", t => {
   const root=game(t);
-  const preview=()=>termTools(root,{action:"preview",...rename}).signature;
-  const apply=signature=>termTools(root,{...rename,signature,action:"apply",keys:["リーナ"]});
+  const preview=()=>terminologyTools(root,{action:"preview",...rename}).signature;
+  const apply=signature=>terminologyTools(root,{...rename,signature,action:"apply",keys:["リーナ"]});
   const original=preview();
   fs.appendFileSync(dictionaryPath(root)," ");
   assert.throws(()=>apply(original),/stale/);
   apply(preview());
   saveGlossary(root,{A:"甲"});
-  assert.throws(()=>termTools(root,{action:"undo"}),/stale/);
+  assert.throws(()=>terminologyTools(root,{action:"undo"}),/stale/);
   assert.equal(readGlossary(root).entries[0].source,"A");
 });
 

@@ -7,7 +7,7 @@ import { approvalFor, dictionaryPath, loadDictionary, saveDictionary } from "../
 import { rmProfile } from "../src/engines/profile.js";
 import { planCorrections } from "../src/pipeline/corrections.js";
 import { saveGlossary, glossaryPath } from "../gui/glossary.js";
-import { correctNewTranslations, termTools } from "../gui/term-tools.js";
+import { correctNewTranslations, terminologyTools } from "../gui/term-tools.js";
 
 const row = (text, ...contexts) => ({text, contexts});
 const plan = (entries, manual = {}) => planCorrections(entries, Object.keys(entries), manual, rmProfile);
@@ -109,12 +109,12 @@ test("automatic correction only touches new rows and undo restores the exact unc
   assert.equal(changed["旧"].text, "舊譯");
   assert.equal(changed["はじめる"].text, "开始游戏");
   assert.equal(changed["町へ"].text, "回到城鎮");
-  assert.equal(termTools(root, {action:"scan"}).automatic, true);
-  assert.equal(termTools(root, {action:"undo"}).count, 1);
+  assert.equal(terminologyTools(root, {action:"scan"}).automatic, true);
+  assert.equal(terminologyTools(root, {action:"undo"}).count, 1);
   assert.deepEqual(fs.readFileSync(file), original);
   assert.deepEqual(fs.readFileSync(glossaryPath(root)), saved);
   assert.equal(run().count, 1);
   saveGlossary(root,{"町":"镇子"});
-  assert.throws(() => termTools(root,{action:"undo"}),/stale/);
+  assert.throws(() => terminologyTools(root,{action:"undo"}),/stale/);
   assert.equal(loadDictionary(file).entries["はじめる"].text, "开始游戏");
 });

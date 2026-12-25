@@ -38,7 +38,7 @@ window.termEditor = (() => {
     busy = true;
     submit.disabled = true;
     try {
-      const result = await window.yakusha.termTools(root, request);
+      const result = await window.yakusha.terminologyTools(root, request);
       if (root !== currentDir) return;
       if (result.ok) return result;
       announce(label(result.reason));

@@ -128,7 +128,7 @@ export function correctNewTranslations({root, data, keys, glossary, profile}, re
   }
 }
 
-export function termTools(root, request) {
+export function terminologyTools(root, request) {
   const { action } = request;
   const file = dictionaryPath(root);
   if (action === "scan") {

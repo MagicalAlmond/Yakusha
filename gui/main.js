@@ -39,7 +39,7 @@ import {
   saveApiKey,
 } from "./credentials.js";
 import { readDictionary, writeEntries, writeEntry } from "./dictionary.js";
-import { termTools } from "./term-tools.js";
+import { terminologyTools } from "./term-tools.js";
 import { memoryTools } from "./memory.js";
 import { readGlossary, saveGlossary } from "./glossary.js";
 import { translateDictionary } from "../src/pipeline/translate.js";
@@ -680,7 +680,7 @@ function registerIpc() {
   });
   ipcMain.handle("gui:term-tools", (_event, root, request) => {
     if (activeRun) return {ok:false, reason:"busy"};
-    try { return {ok:true, ...termTools(String(root), request)}; }
+    try { return {ok:true, ...terminologyTools(String(root), request)}; }
     catch (error) {
       return {ok:false, reason:["stale","invalid"].includes(error.message) ? error.message : "failed"};
     }

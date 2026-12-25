@@ -44,7 +44,7 @@
       box.disabled = true;
       let result;
       try {
-        result = await window.yakusha.termTools(root,{action:"sceneText",key:row.key,loc:row.loc,text,version});
+        result = await window.yakusha.terminologyTools(root,{action:"sceneText",key:row.key,loc:row.loc,text,version});
       } catch { result = null; }
       saving = false;
       if (!result?.ok) {
@@ -108,7 +108,7 @@
   }
   async function read(anchor, jump = false) {
     const project = root;
-    const result = await window.yakusha.termTools(project,{action:"dialogue"}).catch(()=>null);
+    const result = await window.yakusha.terminologyTools(project,{action:"dialogue"}).catch(()=>null);
     lock(false);
     if (currentDir!==project || root!==project) return;
     if (!result?.ok) {

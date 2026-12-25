@@ -10,7 +10,7 @@ import { translateDictionary } from "../src/pipeline/translate.js";
 import { verifyDictionary } from "../src/pipeline/verify.js";
 import { reviewContext } from "../src/pipeline/context-review.js";
 import { planMemory } from "../src/pipeline/memory.js";
-import { termTools } from "../gui/term-tools.js";
+import { terminologyTools } from "../gui/term-tools.js";
 
 function game(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(),"yakusha-scene-"));
@@ -73,16 +73,16 @@ test("authorised lines are ordered with anonymous speakers and never leak neighb
 
 test("scene edits reject stale or invalid input, isolate warnings and reset independently",t=>{
   const {root,file}=game(t);
-  const scan=()=>termTools(root,{action:"dialogue"});
+  const scan=()=>terminologyTools(root,{action:"dialogue"});
   const {rows,version}=scan();
   const {key,loc}=rows[0];
   const change={action:"sceneText",key,loc,version,text:"あ、好。"};
   for(const text of ["   ","はい。","\\C[1]是。","是。\n是。","%1是"]) {
-    assert.throws(()=>termTools(root,{...change,text}),/invalid/);
+    assert.throws(()=>terminologyTools(root,{...change,text}),/invalid/);
   }
-  assert.throws(()=>termTools(root,{...change,loc:rows[1].loc}),/invalid/);
-  const result=termTools(root,change);
-  assert.throws(()=>termTools(root,change),/stale/);
+  assert.throws(()=>terminologyTools(root,{...change,loc:rows[1].loc}),/invalid/);
+  const result=terminologyTools(root,change);
+  assert.throws(()=>terminologyTools(root,change),/stale/);
   const now=loadDictionary(file);
   assert.equal(now.entries[key].text,"是。");
   assert.equal(translatedOnly(now)[key],"是。");
@@ -91,7 +91,7 @@ test("scene edits reject stale or invalid input, isolate warnings and reset inde
   const next=scan().rows.filter(r=>r.key===key);
   assert.deepEqual(next.map(r=>r.issues),[["untranslated"],[]]);
   assert.deepEqual(next.map(r=>r.text),["あ、好。","是。"]);
-  termTools(root,{...change,version:result.version,text:""});
+  terminologyTools(root,{...change,version:result.version,text:""});
   assert.equal(loadDictionary(file).entries[key].sceneText,undefined);
 });
 
