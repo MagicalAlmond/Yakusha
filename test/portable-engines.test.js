@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import {spawnSync} from "node:child_process";
 import {createHash} from "node:crypto";
+import {crc32,inflateRawSync} from "node:zlib";
 import {writeRgssProject} from "./rgss-fixture.js";
 import {writeKrkrProject} from "./krkr-fixture.js";
 import {nativeAssets} from "./rgss-native-fixture.js";
@@ -63,12 +64,42 @@ function treeSnapshot(dir,skip=new Set()) {
   return rows;
 }
 
-// tar.exe converts -C arguments through the ANSI code page on English Windows
-// and turns Chinese directory names into "??". Let the process cwd carry the
-// Unicode path instead of a command-line argument.
+// Unpack the project's fixed ZIP format in-process. Windows tar decodes UTF-8
+// names only through the active ANSI code page, so an English runner cannot
+// read entries like "使用说明.txt" at all. Read local headers with the UTF-8
+// flag (0x800), inflateRawSync, verify lengths/CRC and reject unsafe paths.
 function extractZip(file,dir) {
-  const unpack=spawnSync("tar.exe",["-xf",file],{cwd:dir,windowsHide:true});
-  assert.equal(unpack.status,0,unpack.error?.message || unpack.stderr?.toString());
+  const bytes=fs.readFileSync(file), root=path.resolve(dir);
+  const fail=message=>{ throw new Error("invalid ZIP "+file+": "+message); };
+  let pos=0, count=0;
+  while(pos+4<=bytes.length && bytes.readUInt32LE(pos)===0x04034b50) {
+    if(pos+30>bytes.length) fail("truncated local header");
+    const flags=bytes.readUInt16LE(pos+6), method=bytes.readUInt16LE(pos+8);
+    const crc=bytes.readUInt32LE(pos+14), compressedSize=bytes.readUInt32LE(pos+18);
+    const size=bytes.readUInt32LE(pos+22), nameLength=bytes.readUInt16LE(pos+26);
+    const extraLength=bytes.readUInt16LE(pos+28);
+    if(flags!==0x800 || method!==8 || extraLength!==0) fail("unexpected header flags at "+pos);
+    const nameEnd=pos+30+nameLength, dataStart=nameEnd+extraLength, dataEnd=dataStart+compressedSize;
+    if(nameEnd>bytes.length || dataEnd>bytes.length) fail("truncated entry payload at "+pos);
+    const name=bytes.toString("utf8",pos+30,nameEnd);
+    const parts=name.split("/");
+    if(!name || name.includes("\\") || name.includes("\0") ||
+       !parts.every(part=>part && part!=="." && part!==".." && !part.includes(":"))) fail("unsafe entry name "+JSON.stringify(name));
+    const target=path.resolve(root,...parts);
+    if(!target.startsWith(root+path.sep)) fail("entry escapes destination: "+name);
+    const body=inflateRawSync(bytes.subarray(dataStart,dataEnd));
+    if(body.length!==size) fail("uncompressed length mismatch for "+name);
+    if(crc32(body)!==crc) fail("CRC mismatch for "+name);
+    fs.mkdirSync(path.dirname(target),{recursive:true});
+    fs.writeFileSync(target,body);
+    count++;
+    pos=dataEnd;
+  }
+  if(count===0) fail("no local entries");
+  if(pos+4>bytes.length || bytes.readUInt32LE(pos)!==0x02014b50) fail("missing central directory");
+  if(bytes.length<22 || bytes.readUInt32LE(bytes.length-22)!==0x06054b50) fail("missing end record");
+  if(bytes.readUInt32LE(bytes.length-6)!==pos) fail("central directory offset mismatch");
+  return count;
 }
 
 for (const engine of ["rgss","krkr","renpy"]) {
