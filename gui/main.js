@@ -48,6 +48,7 @@ import { localFormat, localServiceUrl } from "../src/pipeline/local-service.js";
 import { monitorHistory } from "./monitor.js";
 import { getAdapter, detectProject } from "../src/engines/registry.js";
 import { verifiedPortableLauncher } from "../src/engines/portable.js";
+import { rememberDesktopShortcut } from "../src/engines/desktop-shortcuts.js";
 import { backupSaves } from "../src/engines/rm/shared.js";
 import { backupLocalSaves } from "../src/engines/save-files.js";
 import { dictionaryPath, loadDictionary } from "../src/core/dict.js";
@@ -327,8 +328,13 @@ function registerIpc() {
       const cwd = shared.external ? result.project.root : launchDirectory(result.project);
       if (!listExecutables(cwd).includes(target)) return {ok:false};
       const launcher = shared.external ? verifiedPortableLauncher(shared) : path.join(cwd,GAME_LAUNCHER);
+      const icon = path.join(cwd,target);
       const desktop = app.getPath("desktop");
       const title = path.basename(cwd)+" - 中文版";
+      const remember = file => {
+        try { rememberDesktopShortcut(result.project.root,{file,target:launcher,cwd,icon:icon+",0"}); }
+        catch { /* The shortcut still works; automatic cleanup simply will not own it. */ }
+      };
       for (let i=1; i<=100; i++) {
         const file = path.join(desktop,title+(i===1 ? "" : " ("+i+")")+".lnk");
         const stat = fs.lstatSync(file,{throwIfNoEntry:false});
@@ -336,12 +342,16 @@ function registerIpc() {
           if (stat.isFile()) {
             try {
               const old = shell.readShortcutLink(file);
-              if (!old.args && path.relative(old.target,launcher) === "") return {ok:true,file};
+              if (!old.args && path.relative(old.target,launcher) === "") {
+                remember(file);
+                return {ok:true,file};
+              }
             } catch { /* Keep unrelated or damaged shortcuts intact. */ }
           }
           continue;
         }
-        const ok = shell.writeShortcutLink(file,"create",{target:launcher,cwd,icon:path.join(cwd,target),iconIndex:0,description:title});
+        const ok = shell.writeShortcutLink(file,"create",{target:launcher,cwd,icon,iconIndex:0,description:title});
+        if (ok) remember(file);
         return {ok,file};
       }
       return {ok:false};

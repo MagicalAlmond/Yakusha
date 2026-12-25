@@ -235,6 +235,14 @@ for (const engine of ["mz","rgss","krkr","renpy"]) test("gui-main: "+engine+" de
   assert.equal((await run()).file,result.file);
   assert.equal(writes.length,1);
   const folder = engine==="mz" ? root : path.join(root,"YakushaPatch");
+  const ledgerPath = path.join(root,"yakusha","desktop-shortcuts.json");
+  const ledger = {schema:1,links:[{file:result.file,target:path.join(folder,"启动中文版.exe"),cwd:root,icon:path.join(root,"Game.exe")+",0"}]};
+  assert.deepEqual(JSON.parse(fs.readFileSync(ledgerPath,"utf8")),ledger);
+  fs.rmSync(ledgerPath);
+  const reused = await run();
+  assert.equal(reused.file,result.file);
+  assert.deepEqual(JSON.parse(fs.readFileSync(ledgerPath,"utf8")),ledger);
+  assert.equal(writes.length,1);
   assert.equal(writes[0].details.target,path.join(folder,"启动中文版.exe"));
   assert.equal(writes[0].details.cwd,root);
   assert.equal(writes[0].details.icon,path.join(root,"Game.exe"));

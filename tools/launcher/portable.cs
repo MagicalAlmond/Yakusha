@@ -338,18 +338,30 @@ static class Portable {
         if(trimmed.Length==2 && trimmed[1]==':')trimmed+="\\";
         return trimmed;
     }
-    static string NormalizePath(string value) {
-        if(String.IsNullOrEmpty(value))return "";
-        string full;
-        try { full=TrimPath(Path.GetFullPath(value)); } catch { return value; }
+    static string LongPath(string full) {
         var buffer=new StringBuilder(32768);
         uint length=GetLongPathNameW(full,buffer,(uint)buffer.Capacity);
         if(length>0 && length<(uint)buffer.Capacity) {
             string expanded=buffer.ToString(0,(int)length);
-            try { expanded=TrimPath(Path.GetFullPath(expanded)); } catch {}
-            if(expanded.Length>0)full=expanded;
+            try { return TrimPath(Path.GetFullPath(expanded)); } catch { return TrimPath(expanded); }
         }
         return full;
+    }
+    static string NormalizePath(string value) {
+        if(String.IsNullOrEmpty(value))return "";
+        string full;
+        try { full=TrimPath(Path.GetFullPath(value)); } catch { return value; }
+        string probe=full, tail="";
+        while(!File.Exists(probe) && !Directory.Exists(probe)) {
+            string name=Path.GetFileName(probe);
+            string parent=Path.GetDirectoryName(probe);
+            if(String.IsNullOrEmpty(name) || String.IsNullOrEmpty(parent) || String.Equals(parent,probe,StringComparison.Ordinal))break;
+            tail=String.IsNullOrEmpty(tail) ? name : Path.Combine(name,tail);
+            probe=parent;
+        }
+        string resolved=(File.Exists(probe) || Directory.Exists(probe)) ? LongPath(probe) : TrimPath(probe);
+        if(!String.IsNullOrEmpty(tail))resolved=TrimPath(Path.Combine(resolved,tail));
+        return resolved;
     }
     static bool SamePath(string left,string right) {
         return String.Equals(NormalizePath(left),NormalizePath(right),StringComparison.OrdinalIgnoreCase);
@@ -391,6 +403,33 @@ static class Portable {
         var buffer=new StringBuilder(32768);
         link.GetIconLocation(buffer,buffer.Capacity,out index);
         return buffer.ToString();
+    }
+    // Remove one recorded desktop link only when it is still a regular file
+    // and every link field matches the values the GUI recorded. Exit codes:
+    // 0 removed, 3 preserved/absent/mismatched, 1 write failure, 2 bad input.
+    static int Unlink(string link,string launcher,string cwd,string icon,int expectedIcon) {
+        string path=Path.GetFullPath(link);
+        if(!File.Exists(path))return 3;
+        FileAttributes attributes;
+        try { attributes=File.GetAttributes(path); } catch { return 3; }
+        if((attributes & (FileAttributes.ReparsePoint | FileAttributes.Directory))!=0)return 3;
+        IShellLinkW old=null;
+        string target,arguments,working,iconPath;
+        int iconIndex=-1;
+        try {
+            old=OpenLink(path);
+            target=LinkTarget(old);
+            arguments=LinkArguments(old);
+            working=LinkWorkingDirectory(old);
+            iconPath=LinkIconLocation(old,out iconIndex);
+        } catch(Exception) { return 3; }
+        finally { ReleaseLink(old); }
+        if(!String.IsNullOrEmpty(arguments))return 3;
+        if(!Path.IsPathRooted(target) || !Path.IsPathRooted(working) || !Path.IsPathRooted(iconPath))return 3;
+        if(iconIndex!=expectedIcon)return 3;
+        if(!SamePath(target,launcher) || !SamePath(working,cwd) || !SamePath(iconPath,icon))return 3;
+        File.Delete(path);
+        return 0;
     }
     static void Shortcut(string desktop,string game) {
         string launcher=Child(Dir,"启动中文版.exe");
@@ -475,8 +514,18 @@ static class Portable {
         string action=quiet?args[0]:name=="启动中文版.exe"?"--zh":name=="启动原版.exe"?"--original":
             name=="清理临时补丁.exe"?"--uninstall":name=="创建桌面快捷方式.exe"?"--shortcut":
             name=="更新汉化.exe"?"--update":"";
-        if(action=="" || (quiet && action!="--check" && action!="--uninstall" && action!="--shortcut" && action!="--update"))return 2;
+        if(action=="" || (quiet && action!="--check" && action!="--uninstall" && action!="--shortcut" && action!="--update" && action!="--unlink"))return 2;
         if(quiet && action=="--shortcut" && (name!="创建桌面快捷方式.exe" || args.Length!=2 || !Path.IsPathRooted(args[1])))return 2;
+        if(action=="--unlink"){
+            int iconAt=args.Length==5 ? args[4].LastIndexOf(',') : -1;
+            int iconNumber=0;
+            if(args.Length!=5 || !Path.IsPathRooted(args[1]) || !Path.IsPathRooted(args[2]) || !Path.IsPathRooted(args[3]) ||
+                !Match(args[1],@"\.lnk$") || iconAt<=0 || !Path.IsPathRooted(args[4].Substring(0,iconAt)) ||
+                !Match(args[4].Substring(iconAt+1),@"^\d+$") ||
+                !int.TryParse(args[4].Substring(iconAt+1),out iconNumber))return 2;
+            try { return Unlink(args[1],args[2],args[3],args[4].Substring(0,iconAt),iconNumber); }
+            catch(Exception e) { Console.Error.WriteLine(e.Message); return 1; }
+        }
         try{
             using(var gate=new System.Threading.Mutex(false,"Local\\YakushaOffline-"+Hash(Root.ToUpperInvariant()))){
                 Check(gate.WaitOne(0),"游戏或补丁正在运行。请先关闭游戏。");

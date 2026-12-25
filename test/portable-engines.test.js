@@ -12,6 +12,8 @@ import {nativeAssets} from "./rgss-native-fixture.js";
 import {runGuiCommand} from "../gui/handlers.js";
 import {projectState} from "../gui/project-state.js";
 import {backupLocalSaves,localSaveState} from "../src/engines/save-files.js";
+import {rememberDesktopShortcut} from "../src/engines/desktop-shortcuts.js";
+import {writeShortcut} from "./helpers/shortcut-links.js";
 
 // CI has no untracked native/prebuilt directory; RGSS installs use the fixture.
 process.env.YAKUSHA_NATIVE_ASSETS = nativeAssets().dir;
@@ -505,6 +507,34 @@ for (const engine of ["rgss","krkr","renpy"]) {
     assert.equal((await cmd("install")).ok,false);
     assert.equal((await cmd("uninstall")).ok,false);
     assert.equal(fs.readFileSync(lease,"utf8"),"standalone");
+  });
+
+  test(engine+" local uninstall removes verified tracked desktop shortcuts",
+    {skip:process.platform!=="win32"},async t=>{
+    const {cmd,root,dir}=await setup(t,engine);
+    assert.ok((await cmd("install",{dual:true,exe:"Game.exe"})).ok);
+    const desktop=path.join(path.dirname(root),"桌面 "+engine);
+    fs.mkdirSync(desktop);
+    const launcher=path.join(dir,"启动中文版.exe"),game=path.join(root,"Game.exe");
+    const ledger=path.join(root,"yakusha","desktop-shortcuts.json");
+    const ours=path.join(desktop,"游戏 空格 - 中文版.lnk"),kept=path.join(desktop,"Kept.lnk");
+    writeShortcut(ours,{target:launcher,cwd:root,iconPath:game});
+    writeShortcut(kept,{target:launcher,cwd:root,iconPath:game,args:"--keep"});
+    rememberDesktopShortcut(root,{file:ours,target:launcher,cwd:root,icon:game+",0"});
+    rememberDesktopShortcut(root,{file:kept,target:launcher,cwd:root,icon:game+",0"});
+    const dry=await cmd("uninstall",{"dry-run":true});
+    assert.ok(dry.ok,dry.error?.message);
+    assert.ok(fs.existsSync(ours));
+    assert.ok(fs.existsSync(kept));
+    assert.equal(fs.existsSync(ledger),true);
+    const out=await cmd("uninstall");
+    assert.ok(out.ok,out.error?.message);
+    assert.equal(out.removed,true);
+    assert.equal(fs.existsSync(ours),false);
+    assert.equal(fs.existsSync(kept),true);
+    assert.equal(fs.existsSync(ledger),false);
+    assert.ok((await cmd("uninstall")).ok);
+    assert.equal(fs.existsSync(kept),true);
   });
 }
 

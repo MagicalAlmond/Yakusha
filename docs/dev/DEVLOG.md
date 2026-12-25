@@ -1,5 +1,13 @@
 # 开发交接文档（DEVLOG）
 
+## 2026-12-25 · 受管桌面快捷方式记录与卸载清理（Yakusha开发 群）
+
+**基线**　`Orca/yakusha-shortcut-cleanup`，起点 `6940b54c8325f2e6bc06452687750a8ecb0b6cc5`；只追加本地提交，不改写既有历史。
+
+- **受管清单**　`gui/main.js` 在首页创建或复用本地双入口快捷方式时，把完整 `file/target/cwd/icon` 写入游戏目录 `yakusha/desktop-shortcuts.json`。`src/engines/desktop-shortcuts.js` 对清单和 `yakusha` 目录做根目录约束、拒绝符号链接与非普通文件、限制 256 KiB / 512 条并对 JSON 原子写入。
+- **卸载核对**　`src/cli/runner.js` 仅在非 `--dry-run` 且确实移除了当前安装（三引擎便携层或 MV/MZ 等本地层）后触发清理；`portable.cs` 的 `--unlink` 用现有 Unicode `IShellLinkW`/`IPersistFile` 读取链接，要求普通 `.lnk`、参数为空，且目标、工作目录、图标路径/索引在短长 8.3 路径规范化后全部匹配才删除。手工改过、损坏、目录、重解析点/硬链接项与未记录桌面文件保留；缺失或不匹配记录从清单清除，删除失败保留记录供重试，清理失败不撤销已完成的文件卸载。
+- **测试与文档**　新增受管清单、混合 8.3 路径、删除失败重试、三引擎便携和 MV/MZ 本地卸载用例；测试通过 `Shell.Application` 的 Unicode `GetLink` 创建/读取链接，不依赖 WScript.Shell 或 ANSI 代码页。同步更新 `docs/gui.md`、`docs/roadmap.md` 与旧日志中的手动清理描述。
+
 ## 2026-12-25 · M9 五引擎离线差分更新（Yakusha开发 群）
 
 **基线**　`main` `b74a483a8049e1e96cf98b9f49a5c854dfb31a16`（冻结基线，不改写；本轮只做本地提交，未推送、未开 PR）。保留原有未提交 `docs/dev/DEVLOG.md` 摘要和 `.tmp/`。
@@ -19,13 +27,13 @@
 - **旧本地双入口兼容**　`verifiedPortableLauncher` 继续接受旧启动器 SHA-256 `a8b86e…`，实测上一轮本地双入口目录的 `启动中文版.exe` 和 `启动原版.exe` 均可解析。
 - **测试与校验**　完整 `node --test --test-reporter=spec "test/*.test.js"` **1265/1265** 通过（新增三引擎各 2 项离线 ZIP 快捷方式正常/异常用例）。`node native/verify.mjs` 4 项通过。便携版 `dist/yakusha-m9-zip-shortcut` 为 232 个文件 / 295.2 MiB，`--verify` 通过。GUI 验收以 `--exe dist/yakusha-m9-zip-shortcut/Yakusha.exe` 跑默认、`--playthrough`、`--player-only`、`--quality-only`、`--navigation` 五组均 `ok=true`（Electron 以 `--mute-audio` 启动）。
 - **真实 Windows 隔离桌面**　合成项目覆盖三引擎正常/异常快捷方式并回读 `.lnk`。另用前轮无声 RGSS VX-A 副本：336 个 WAV 逐样本零 PCM、无 RTP，已留存 `mute.jsonl`/`mute-launch.json`；导出 451,524 字节 ZIP，在隔离桌面创建链接并经 ShellExecute 双击，中文入口写回 `readback2.txt` 为 `2,12,9,2,1,1,3,2,2,2,2,1,1`，hook 日志含 `bootstrap ready` / `dictionary loaded: 736 entries`，入口与游戏进程均退出，临时组件和租约清理，游戏程序与数据哈希未变。证据留在本机 `.dsh-scratch/zip-shortcut-vx-20261225/`、`zip-shortcut-tests.log` 和 `zip-shortcut-gui-*.log`，不提交。
-- **未验项**　真实双击只做 RGSS VX-A 的启动、读档与词典加载，未点击界面或通关；Kirikiri、Ren’Py 离线 ZIP 快捷方式只做合成项目，未真实双击；其他 RGSS 版本、商业 Ren’Py、外部存档及三引擎差分更新未覆盖。卸载不自动删除玩家链接，按既有约定由玩家手动移除。
+- **未验项**　真实双击只做 RGSS VX-A 的启动、读档与词典加载，未点击界面或通关；Kirikiri、Ren’Py 离线 ZIP 快捷方式只做合成项目，未真实双击；其他 RGSS 版本、商业 Ren’Py、外部存档及三引擎差分更新未覆盖。该轮尚未实现受管快捷方式清单；后续首页卸载已改为核对清单后清理匹配链接。
 
 ## 2026-12-25 · M9 本地双入口桌面快捷方式（Yakusha开发 群）
 
 `main` 基线 `c300515` 已完成 M9 P2 独立中文版和五引擎本地存档双向迁移验收。下方如有 P2 尚未开始的旧摘要，以[路线图](../roadmap.md)和[迁移验收](../games.md#独立中文版存档迁移验收)为准。
 
-- 本轮补齐 RGSS、Kirikiri、Ren’Py 的 Windows 首页快捷方式。要求本地双入口安装记录完整、游戏程序存在且中文启动器与内置版本一致。卸载后隐藏按钮，已建链接由玩家自行清理。
+- 本轮补齐 RGSS、Kirikiri、Ren’Py 的 Windows 首页快捷方式。要求本地双入口安装记录完整、游戏程序存在且中文启动器与内置版本一致。卸载后隐藏按钮；该轮未记录链接，后续已增加 `desktop-shortcuts.json` 受管清单与核对清理。
 - 全量 Node 测试 1259/1259，原生资源 4 项、未签名便携版 232 个文件校验通过。源码 Electron 五引擎合成流程通过。另用临时探针把 Electron 桌面路径指向隔离目录，经 preload 和主进程为三引擎各创建两次，Windows 回读共 3 个 .lnk，目标、工作目录、图标路径和空参数均符合预期。
 - 两次 Electron 验收均带 `--mute-audio`，探针另断言开关生效。未启动真实游戏，未验证双击进入游戏或图标渲染。后续可补三引擎离线 ZIP 快捷方式工具及差分更新。
 

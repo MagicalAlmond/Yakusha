@@ -22,6 +22,7 @@ import * as dict from "../core/dict.js";
 import { stats as dictStats, translatedOnly } from "../core/dict.js";
 import { buildPatch } from "../engines/rm/patch-export.js";
 import { assertPortableIdle, exportPortable, exportPortableDelta, externalEngine, installPortable, launchPortable, portableState, uninstallPortable } from "../engines/portable.js";
+import { cleanupDesktopShortcuts } from "../engines/desktop-shortcuts.js";
 import { writeFileAtomic } from "../core/atomic.js";
 import { diagnose } from "../services/doctor.js";
 import { detectProject } from "../engines/registry.js";
@@ -1372,14 +1373,20 @@ async function commandInstall(dir, flags, sink) {
 async function commandUninstall(dir, flags, sink) {
   const dryRun = flags["dry-run"] === true;
   const { project, adapter } = requireProject(dir);
+  const cleanupShortcuts = () => {
+    try { cleanupDesktopShortcuts(project); }
+    catch { /* Files were already uninstalled; shortcut cleanup metadata must not undo that. */ }
+  };
   if (externalEngine(adapter.id)) {
     const payload=uninstallPortable(project,dryRun);
     if (payload) {
+      if (!dryRun && payload.removed) cleanupShortcuts();
       sink.out(dryRun ? "dry run   : nothing written" : "launchers archived: "+payload.backupPath);
       return {payload};
     }
   }
   const result = await pluginStep(() => adapter.uninstallRuntime(project, { dryRun }));
+  if (!dryRun && result.removed) cleanupShortcuts();
   if (result.native) {
     sink.out(result.removed ? "native components removed" : "the native components are not installed");
   } else if (adapter.capabilities && adapter.capabilities.runtime === "translation") {
