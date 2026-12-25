@@ -1,7 +1,10 @@
 // KAG horizontal three-state menu strips. Require matching glyph silhouettes,
 // independent foreground colours and a simple background before modifying pixels.
 import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
+import { randomBytes } from "node:crypto";
 import { decodePngRgba, encodePngRgba, comparePngImages } from "./visual.js";
 
 const labels = [
@@ -180,35 +183,29 @@ export const MENU_FONTS = Object.freeze([...CJK_MENU_FONTS, "Segoe UI"]);
 const LATIN_ONLY_FONTS = new Set(["segoe ui"]);
 const HAS_HAN = /\p{Script=Han}/u;
 function candidateFonts(text, candidates) {
-  const names = Array.from(candidates, String).filter(Boolean);
+  const names = Array.from(candidates, name => String(name).trim()).filter(Boolean);
   return HAS_HAN.test(text) ? names.filter(name => !LATIN_ONLY_FONTS.has(name.toLowerCase())) : names;
 }
 
-// Fixed script, no interpolation of project content. Send both the PNG and
-// the label as JSON over stdin and keep translation credentials out of GDI+.
-// Font selection uses only System.Drawing's installed families and available
-// styles; there is no per-call dynamic compilation.
+// Fixed script, no interpolation of project content. The request is a JSON
+// file with a random ASCII name under the temp directory, read through the
+// process cwd; credentials stay out of GDI+ and command lines.
+// Font selection tries candidates directly through System.Drawing's installed
+// FontFamily constructor and available styles; there is no per-call dynamic
+// compilation or full font-family enumeration.
 const script = String.raw`
 $ErrorActionPreference='Stop'
 [Console]::OutputEncoding=[Text.Encoding]::UTF8
 [void][System.Reflection.Assembly]::Load('System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a')
-$inputData=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([Console]::In.ReadToEnd())) | ConvertFrom-Json
-$installed=@{}
-foreach ($f in [Drawing.FontFamily]::Families) {
-  $installed[$f.Name]=$f
-  try {
-    $english=$f.GetName(1033)
-    if (-not [string]::IsNullOrEmpty($english)) { $installed[$english]=$f }
-  } catch {}
-}
+$requestPath=Join-Path (Get-Location).Path $env:YAKUSHA_MENU_REQUEST
+$inputData=[IO.File]::ReadAllText($requestPath,[Text.Encoding]::UTF8) | ConvertFrom-Json
 $family=$null
 $selected=''
 $style=1
 foreach ($name in @($inputData.fonts)) {
   $name=[string]$name
   if (-not $name) {continue}
-  if (-not $installed.ContainsKey($name)) {continue}
-  $candidate=$installed[$name]
+  try { $candidate=[Drawing.FontFamily]::new($name) } catch { continue }
   $bold=$false
   $regular=$false
   try { $bold=[bool]$candidate.IsStyleAvailable([Drawing.FontStyle]::Bold) } catch {}
@@ -254,23 +251,44 @@ $bitmap.Save($out,[Drawing.Imaging.ImageFormat]::Png)
 [Console]::Write([Convert]::ToBase64String($out.ToArray()))
 `;
 
+const probeCache = new Map();
+
+function cacheKey(text, fonts) {
+  return JSON.stringify([String(text), fonts.map(name => name.toLowerCase())]);
+}
+
 function runMenuScript(request) {
   const {SystemRoot,TEMP,TMP}=process.env;
   const exe=path.join(SystemRoot,"System32","WindowsPowerShell","v1.0","powershell.exe");
-  return execFileSync(exe,["-NoProfile","-NonInteractive","-EncodedCommand",Buffer.from(script,"utf16le").toString("base64")],{
-    windowsHide:true,env:{SystemRoot,TEMP,TMP},timeout:15000,maxBuffer:8*1024*1024,
-    input:Buffer.from(JSON.stringify(request)).toString("base64"),stdio:["pipe","pipe","pipe"],encoding:"utf8",
-  });
+  const scratch=fs.mkdtempSync(path.join(os.tmpdir(),"yakusha-menu-"));
+  const requestName="request-"+randomBytes(8).toString("hex")+".json";
+  const requestFile=path.join(scratch,requestName);
+  try {
+    fs.writeFileSync(requestFile,JSON.stringify(request),{encoding:"utf8",flag:"wx"});
+    return execFileSync(exe,["-NoProfile","-NonInteractive","-EncodedCommand",Buffer.from(script,"utf16le").toString("base64")],{
+      cwd:scratch,windowsHide:true,
+      env:{SystemRoot,TEMP,TMP,YAKUSHA_MENU_REQUEST:requestName},
+      timeout:120000,maxBuffer:16*1024*1024,
+      stdio:["ignore","pipe","pipe"],encoding:"utf8",
+    });
+  } finally {
+    fs.rmSync(scratch,{recursive:true,force:true});
+  }
 }
 
 // Return the first installed candidate with an available style for text.
-// Returns null on non-Windows, for unusable candidates or when none is installed.
+// Results (including "none") are cached per process for the same normalized
+// label and candidate order so repeated renders reuse one probe.
 export function resolveMenuFont(text, candidates = MENU_FONTS) {
   if (process.platform!=="win32") return null;
   const fonts=candidateFonts(text,candidates);
   if (!fonts.length) return null;
+  const key=cacheKey(text,fonts);
+  if (probeCache.has(key)) return probeCache.get(key);
   const name=runMenuScript({mode:"probe",text:String(text),fonts}).trim();
-  return name || null;
+  const result=name || null;
+  probeCache.set(key,result);
+  return result;
 }
 
 export function renderStrip(source,strip,text,options={}) {
@@ -282,13 +300,21 @@ export function renderStrip(source,strip,text,options={}) {
   if (!fonts.length) {
     throw Object.assign(Error("no installed menu font is available for the menu label"),{code:"E_MENU_FONT"});
   }
-  const request={mode:"render",fonts,png:restoreStrip(strip).toString("base64"),text,fg,
+  const key=cacheKey(text,fonts);
+  let requestFonts=fonts;
+  if (probeCache.has(key)) {
+    const cached=probeCache.get(key);
+    if (!cached) throw Object.assign(Error("no installed menu font is available for the menu label"),{code:"E_MENU_FONT"});
+    requestFonts=[cached];
+  }
+  const request={mode:"render",fonts:requestFonts,png:restoreStrip(strip).toString("base64"),text,fg,
     width:Math.floor(w*0.88),height:Math.min(box.height,Math.floor(h*0.74)),stroke:Math.max(2,h/14)};
   let out;
   try {
     out=runMenuScript(request);
   } catch (error) {
     if (error && error.status===3) {
+      probeCache.set(key,null);
       throw Object.assign(Error("no installed menu font is available for the menu label"),{code:"E_MENU_FONT"});
     }
     throw error;
