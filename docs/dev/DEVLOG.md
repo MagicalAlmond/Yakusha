@@ -1,5 +1,16 @@
 # 开发交接文档（DEVLOG）
 
+## 2026-12-26 · 五引擎外部存档目录备份与迁移（Yakusha开发 群）
+
+**基线**　`edbb9596c9cb520b8ea4de0fea17ae365f46a9ea`（当前 `origin/main`）；本地分支 `feat/external-save-directory`，只追加本地提交，未推送、未开 PR、未改写历史。工作树从固定基线新建，不修改主目录旧稿或其它 worktree。
+
+- **配置与安全边界**　`src/engines/save-files.js` 新增每游戏可选的 `yakusha/save-paths.json`（schema 1，单目录），保存游戏目录外、无链接的绝对普通目录；拒绝相对路径、缺失路径、文件、驱动器根、游戏目录及其内部、包含游戏目录的父目录、符号链接/目录联接和配置硬链接/损坏 JSON，配置写入使用同目录临时文件加 rename。扫描只读取该目录第一层符合当前引擎存档命名的普通文件，拒绝硬链接和非普通项，不自动发现文档、AppData 或云端。
+- **备份与共享入口**　MV/MZ/RGSS/Kirikiri/Ren’Py 的首次设置备份、首页手动备份和状态槽位统计均纳入已配置外部目录，备份文件保存在快照的 `external/` 子目录；`src/engines/rm/shared.js` 改为复用同一扫描/备份实现，同时拒绝 `yakusha/save-backups` 目录联接写入。
+- **双向迁移**　`src/engines/migration.js` 的预览、应用、备份与回滚支持 `external/...` 行；迁移要求两边都配置或都清除外部存档目录，外部路径计入预览令牌，单边配置、预览后改路径、伪造路径、硬链接和非普通项均被拒绝，外部目标文件覆盖失败时回滚。创建独立中文版不继承外部目录配置。
+- **GUI**　`gui/main.js` 新增 `gui:external-saves` 通道，`gui/preload.js` 暴露 `externalSaves`，首页存档区提供设置/更换/清除外部存档目录按钮，迁移对话框显示外部路径；中英文文案同步。
+- **测试与文档**　新增 `test/external-saves.test.js` 13 条（配置边界、五引擎备份、链接/硬链接拒绝、MV/MZ 共享备份、迁移/回滚/令牌/伪造路径、独立副本不继承配置）；`test/gui-main.test.js` 与 `test/gui-preload.test.js` 各增 1 条。全量 `node --test --test-reporter=spec "test/*.test.js"` 在 Node 24.14.0 与 Node 22.24.0 均为 **1297/1297** 通过（本地 Windows 验证将 `TEMP`/`TMP` 指向工作区内目录以避开沙箱对临时目录的删除限制；Node 22 另清除宿主机 `NODE_USE_ENV_PROXY` 的启动警告）。同步更新 `docs/gui.md`、`docs/limitations.md`、`docs/games.md`、`docs/roadmap.md` 与 `CHANGELOG.md`。
+- **未验项**　未在真实第三方存档插件、商业 Ren’Py 发行包、AppData/文档/云端实际路径或原生 MZ 宿主上验收；不自动发现外部路径、不合并索引，也不覆盖多个外部目录或具体插件的存档布局。未启动真实游戏；验证使用合成目录、单元与集成测试。
+
 ## 2026-12-25 · 受管桌面快捷方式记录与卸载清理（Yakusha开发 群）
 
 **基线**　`Orca/yakusha-shortcut-cleanup`，起点 `6940b54c8325f2e6bc06452687750a8ecb0b6cc5`；只追加本地提交，不改写既有历史。

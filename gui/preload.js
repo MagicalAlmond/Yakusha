@@ -50,6 +50,7 @@ contextBridge.exposeInMainWorld(WORLD, {
   logTail: () => ipcRenderer.invoke("gui:log-tail"),
   openFolder: (root) => ipcRenderer.invoke("gui:open-folder", root),
   backupSaves: (root) => ipcRenderer.invoke("gui:backup-saves", root),
+  externalSaves: (root, dir) => ipcRenderer.invoke("gui:external-saves", { root, dir }),
   migration: (request) => ipcRenderer.invoke("gui:migration", request),
   desktopShortcut: (root) => ipcRenderer.invoke("gui:desktop-shortcut", root),
   openLog: () => ipcRenderer.invoke("gui:open-log"),

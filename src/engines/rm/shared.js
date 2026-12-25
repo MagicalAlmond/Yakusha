@@ -1,8 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
-import { assertInsideRoot } from "../../core/paths.js";
 import { writeBytesAtomic } from "../../core/atomic.js";
 import { launchDirectory, selectExecutable, isBareExecutableName, GAME_LAUNCHER } from "../launch.js";
+import { inspectSaves, backupLocalSaves } from "../save-files.js";
 
 const SLOT = Buffer.from("YAKUSHA_GAME_BASENAME_V1", "utf16le");
 const SIZE = 260 * 2;
@@ -36,43 +36,20 @@ function owned(file) {
   catch { return false; }
 }
 
-function saves(root) {
-  const dir = path.join(root,"save");
-  const stat = fs.lstatSync(dir,{throwIfNoEntry:false});
-  if (!stat) return {dir, files:[], slots:0};
-  if (!stat.isDirectory()) refuse("Cannot back up a linked or invalid save directory");
-  const files = fs.readdirSync(dir,{withFileTypes:true}).filter(e=>{
-    if (!/\.(?:rpgsave|rmmzsave|jpeg|jpg|png|bak)$/i.test(e.name)) return false;
-    if (!e.isFile()) refuse("Cannot back up a linked or invalid save file");
-    return true;
-  }).map(e=>e.name);
-  return {dir, files, slots:files.filter(n=>/^(?:file|save)\d+\.(?:rpgsave|rmmzsave)$/i.test(n)).length};
-}
-
 export function sharedState(root) {
   const file = path.join(launchDirectory({root}),GAME_LAUNCHER);
   const target = owned(file);
   const backups = path.join(root,"yakusha","save-backups");
   const state = {target:target || "", conflict:target === false, backups:fs.existsSync(backups) ? backups : ""};
   try {
-    const {files,slots,dir} = saves(root);
-    return {...state, slots, dir, files:files.length};
+    const saves = inspectSaves({root,engine:"mv"});
+    return {...state, slots:saves.slots, dir:saves.dir, files:saves.files.length,
+      ...(saves.external ? {external:saves.external} : {})};
   } catch { return {...state, unavailable:true}; }
 }
 
 export function backupSaves(root) {
-  const {dir,files,slots} = saves(root);
-  if (!files.length) return null;
-  const parent = path.join(root,"yakusha","save-backups");
-  assertInsideRoot({root},parent);
-  fs.mkdirSync(parent,{recursive:true});
-  const folder = fs.mkdtempSync(path.join(parent,new Date().toISOString().replace(/[:.]/g,"-")+"-"));
-  for (const name of files) {
-    const source = path.join(dir,name);
-    assertInsideRoot({root},source);
-    fs.copyFileSync(source,path.join(folder,name),fs.constants.COPYFILE_EXCL);
-  }
-  return {folder,slots,files:files.length};
+  return backupLocalSaves({root,engine:"mv"});
 }
 
 export function installShared(project, options, install) {
@@ -85,7 +62,8 @@ export function installShared(project, options, install) {
   const bytes = render(target);
   const plan = {...options, dual:true};
   const preview = install(project,{...plan,dryRun:true});
-  const shared = {launcher:file,target,slots:saves(project.root).slots};
+  const saves = inspectSaves({root:project.root,engine:"mv"});
+  const shared = {launcher:file,target,slots:saves.slots,...(saves.external ? {external:saves.external} : {})};
   if (options.dryRun) return {...preview,shared};
   if (!previous) shared.backup = backupSaves(project.root);
   if (previous !== target) writeBytesAtomic(file,bytes);

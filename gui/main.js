@@ -50,7 +50,7 @@ import { getAdapter, detectProject } from "../src/engines/registry.js";
 import { verifiedPortableLauncher } from "../src/engines/portable.js";
 import { rememberDesktopShortcut } from "../src/engines/desktop-shortcuts.js";
 import { backupSaves } from "../src/engines/rm/shared.js";
-import { backupLocalSaves } from "../src/engines/save-files.js";
+import { backupLocalSaves, setExternalSaveDir } from "../src/engines/save-files.js";
 import { dictionaryPath, loadDictionary } from "../src/core/dict.js";
 import { databaseGlossary } from "../src/pipeline/lexicon.js";
 import { projectState } from "./project-state.js";
@@ -395,6 +395,19 @@ function registerIpc() {
       }
       if (!["mv","mz"].includes(result.adapter.id)) return {ok:false};
       return {ok:true, backup:backupSaves(root)};
+    } catch (error) { return {ok:false, message:error.message}; }
+  });
+  ipcMain.handle("gui:external-saves", (_event, request) => {
+    try {
+      const {root, dir} = request || {};
+      if (typeof root !== "string" || !path.isAbsolute(root) ||
+          !(dir === null || (typeof dir === "string" && path.isAbsolute(dir)))) {
+        return {ok:false, message:"Invalid external save directory request."};
+      }
+      const result = detectProject(root);
+      if (!result.ok || path.relative(root,result.project.root)!=="") return {ok:false, message:"Invalid game directory."};
+      const external = setExternalSaveDir(result.project, dir);
+      return {ok:true, external:external || ""};
     } catch (error) { return {ok:false, message:error.message}; }
   });
   ipcMain.handle("gui:project-state", async (_event, root, engine) => {

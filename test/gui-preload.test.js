@@ -29,7 +29,7 @@ const flush = () => new Promise((resolve) => setTimeout(resolve, 5));
 test("gui-preload: the bridge is exposed as window.yakusha with the documented surface", () => {
   assert.equal(WORLD, "yakusha");
   assert.deepEqual(Object.keys(api).sort(), [
-    "backupSaves", "cancel", "checkLocaleLauncher", "checkOcr", "clearApiKey", "commands", "desktopShortcut", "hasApiKey", "listModels", "loadDictionary",
+    "backupSaves", "cancel", "checkLocaleLauncher", "checkOcr", "clearApiKey", "commands", "desktopShortcut", "externalSaves", "hasApiKey", "listModels", "loadDictionary",
     "loadGlossary", "loadOcr", "loadOcrImage", "logPath", "logTail", "memory", "migration", "monitorClear", "monitorExport", "monitorList", "monitorReport",
     "onProgress", "onResult", "onWarning", "openFolder", "openLog",
     "pathForFile", "pickDirectory", "pickOpenFile", "pickSaveFile", "projectState",
@@ -59,6 +59,16 @@ test("gui-preload: desktop shortcuts only take a game directory", async () => {
   stub.__reset();
   await api.desktopShortcut("D:/games/test");
   assert.deepEqual(state.rendererInvokes,[["gui:desktop-shortcut","D:/games/test"]]);
+});
+
+test("gui-preload: external save folders forward root and directory or null", async () => {
+  stub.__reset();
+  await api.externalSaves("D:/games/test","D:/saves/external");
+  await api.externalSaves("D:/games/test",null);
+  assert.deepEqual(state.rendererInvokes,[
+    ["gui:external-saves",{root:"D:/games/test",dir:"D:/saves/external"}],
+    ["gui:external-saves",{root:"D:/games/test",dir:null}],
+  ]);
 });
 
 test("gui-preload: run forwards the whole request to gui:run", async () => {

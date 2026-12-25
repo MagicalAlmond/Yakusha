@@ -65,6 +65,7 @@ const IPC_CHANNELS = [
   "gui:locale-check",
   "gui:open-folder",
   "gui:backup-saves",
+  "gui:external-saves",
   "gui:migration",
   "gui:desktop-shortcut",
   "gui:open-log",
@@ -182,6 +183,37 @@ test("gui-main: only the save action backs up a Ren'Py game, and only from its d
   assert.equal(result.ok,true,result.message);
   assert.equal(result.backup.slots,1);
   assert.equal(fs.readFileSync(path.join(result.backup.folder,"game/saves/1-1.save"),"utf8"),"progress");
+});
+
+test("gui-main: external save folder is configured per game and included in backup",async t=>{
+  const base=fs.mkdtempSync(path.join(os.tmpdir(),"yakusha-external-save-ipc-"));
+  t.after(()=>fs.rmSync(base,{recursive:true,force:true}));
+  const root=path.join(base,"Game");
+  const game=path.join(root,"game");
+  const external=path.join(base,"external");
+  fs.mkdirSync(path.join(game,"saves"),{recursive:true});
+  fs.mkdirSync(external);
+  fs.writeFileSync(path.join(game,"script.rpy"),'label start:\n    "Hello"\n    return\n');
+  fs.writeFileSync(path.join(game,"saves","1-1.save"),"local");
+  fs.writeFileSync(path.join(external,"2-2.save"),"external");
+  const call=(name,request)=>stub.ipcMain.__invoke("gui:"+name,null,request);
+  assert.equal((await call("external-saves",{root,dir:undefined})).ok,false);
+  assert.equal((await call("external-saves",{root:game,dir:external})).ok,false);
+  const set=await call("external-saves",{root,dir:external});
+  assert.equal(set.ok,true,set.message);
+  assert.equal(set.external,path.resolve(external));
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(root,"yakusha","save-paths.json"),"utf8")),
+    {schema:1,external:path.resolve(external)});
+  const backup=await call("backup-saves",root);
+  assert.equal(backup.ok,true,backup.message);
+  assert.equal(backup.backup.slots,2);
+  assert.equal(backup.backup.files,2);
+  assert.equal(fs.readFileSync(path.join(backup.backup.folder,"game/saves/1-1.save"),"utf8"),"local");
+  assert.equal(fs.readFileSync(path.join(backup.backup.folder,"external/2-2.save"),"utf8"),"external");
+  const cleared=await call("external-saves",{root,dir:null});
+  assert.equal(cleared.ok,true,cleared.message);
+  assert.equal(cleared.external,"");
+  assert.equal(fs.existsSync(path.join(root,"yakusha","save-paths.json")),false);
 });
 
 for (const engine of ["mz","rgss","krkr","renpy"]) test("gui-main: "+engine+" desktop shortcut requires an intact dual install and preserves unrelated links",
