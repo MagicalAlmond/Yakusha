@@ -460,8 +460,10 @@ export function validateTranslation(source, target, options = {}, entry) {
 
   // MZ expands %1 %2 in skill and state messages with the actor name, so a
   // translation that drops or renumbers them prints the wrong text.
-  const sourceSlots = source.match(new RegExp(slotsPattern.source, slotsPattern.flags.includes("g") ? slotsPattern.flags : slotsPattern.flags + "g")) || [];
-  const targetSlots = target.match(new RegExp(slotsPattern.source, slotsPattern.flags.includes("g") ? slotsPattern.flags : slotsPattern.flags + "g")) || [];
+  const slotsOf = grammar?.placeholders ?? ((text) =>
+    text.match(new RegExp(slotsPattern.source, slotsPattern.flags.includes("g") ? slotsPattern.flags : slotsPattern.flags + "g")) || []);
+  const sourceSlots = slotsOf(source);
+  const targetSlots = slotsOf(target);
   if (sourceSlots.join(",") !== targetSlots.join(",")) {
     return { ok: false, reason: "placeholders differ: " + JSON.stringify(sourceSlots) + " vs " + JSON.stringify(targetSlots) };
   }

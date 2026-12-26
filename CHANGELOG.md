@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+- 修复 Ren’Py 译文校验和词典审计把 `[[戻る]` 中的可见文字误认成占位符的问题。嵌套插值按完整表达式比对。
+
 - 修复 Ren’Py 明文界面把纯插值、标签或符号误收为翻译词条的问题。含可见文字的界面标签仍保留原文和行号。
 
 - 修复 Ren’Py 编译界面漏提 `[[戻]`、`{{Start}` 等带转义括号的文字，同时排除只有嵌套插值的词条。

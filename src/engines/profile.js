@@ -26,6 +26,7 @@ export { TRADITIONAL, VERIFY_KANA, isUntranslated };
  * @property {{
  *   tokenize: (line: string) => Array<{ t: string, v: string }>,
  *   controlCodes: (text: string) => string[],
+ *   placeholders?: (text: string) => string[],
  *   plainText: (text: string) => string,
  *   visibleText: (text: string) => string,
  * }} grammar the engine's escape-code grammar

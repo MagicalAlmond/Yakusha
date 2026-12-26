@@ -39,6 +39,34 @@ test("the Ren'Py adapter exposes its own profile", () => {
   assert.deepEqual(rmProfile.grammar.controlCodes("Hello {i}world{/i} [name]!"), []);
 });
 
+test("Ren'Py allows translated text inside escaped brackets alongside real interpolation", () => {
+  const options = { profile: renpyProfile };
+  for (const [source, text] of [
+    ["[[戻る]", "[[返回]"],
+    ["[[戻る] [name]", "[[返回] [name]"],
+    ["{b}[[[[開始]{/b} [[[player!q]]", "{b}[[[[开始]{/b} [[[player!q]]"],
+  ]) {
+    assert.deepEqual(validateTranslation(source, text, options), { ok: true });
+    assert.deepEqual(verifyDictionary({ entries: { [source]: { text } } }, options).problems, []);
+  }
+});
+
+test("Ren'Py checks complete interpolations even with relaxed control codes", () => {
+  const options = { profile: renpyProfile, strictCodes: false };
+  for (const [source, text] of [
+    ["品名 [items[index].name]", "名称 [prices[index].name]"],
+    ["戻る [[[name]]", "返回 [[[other]]"],
+    ["{color=[shade]}戻る{/color}", "{color=[other]}返回{/color}"],
+    ["[[戻る] [name]", "[[返回]"],
+  ]) {
+    const result = validateTranslation(source, text, options);
+    assert.equal(result.ok, false);
+    assert.match(result.reason, /placeholders differ/);
+    const report = verifyDictionary({ entries: { [source]: { text } } }, options);
+    assert.equal(report.counts.slots, 1);
+  }
+});
+
 test("rmProfile reproduces the hardcoded prompt wording", () => {
   const withProfile = systemPrompt({ profile: rmProfile });
   const without = systemPrompt({});

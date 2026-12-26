@@ -137,13 +137,13 @@ export function hasVisibleScreenText(text) {
 }
 
 /**
- * Placeholder pattern for a Ren'Py line.
- *
- * Ren'Py interpolates [name]; the RPG Maker validator looks for %1. Reporting
- * the interpolation here too keeps the two checks consistent even though the
- * code comparison above already covers order.
+ * Fallback pattern for simple placeholders, including those inside text tags.
  */
 const SLOTS = /\[[^[\]]*\]/g;
+
+function placeholders(text) {
+  return controlCodes(text).flatMap((code) => code.startsWith("[") ? [code] : code.match(SLOTS) || []);
+}
 
 /**
  * The Ren'Py profile.
@@ -174,7 +174,7 @@ export const renpyProfile = {
     ].join(", "),
   },
 
-  grammar: { tokenize, controlCodes, plainText, visibleText: plainText },
+  grammar: { tokenize, controlCodes, placeholders, plainText, visibleText: plainText },
 
   slots: SLOTS,
 

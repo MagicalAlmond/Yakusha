@@ -165,6 +165,7 @@ export function verifyDictionary(dictionary, options = {}) {
   const visibleOf = grammar && grammar.visibleText ? grammar.visibleText : visibleText;
   const tokenizeOf = grammar && grammar.tokenize ? grammar.tokenize : tokenize;
   const slotsRe = checks && checks.slots instanceof RegExp ? checks.slots : /%[0-9]+/g;
+  const slotsOf = grammar?.placeholders ?? ((text) => text.match(slotsRe) || []);
 
   /** @type {Problem[]} */
   const problems = [];
@@ -347,8 +348,8 @@ export function verifyDictionary(dictionary, options = {}) {
 
     // MZ substitutes %1 %2 with actor or item names when the line is drawn, so a
     // translation that drops or renumbers them prints the wrong subject.
-    const sourceSlots = key.match(slotsRe) || [];
-    const targetSlots = target.match(slotsRe) || [];
+    const sourceSlots = slotsOf(key);
+    const targetSlots = slotsOf(target);
     if (isPopup(entry) && !validPopup(key, target)) {
       report("slots", "error", key, target, "plugin text placeholders differ");
     } else if (sourceSlots.join(",") !== targetSlots.join(",")) {
