@@ -1,5 +1,20 @@
 # 开发交接文档（DEVLOG）
 
+## 2026-12-26 · 翻译主线缺口审计与 Kirikiri 已审核图片替换过期诊断（Yakusha开发 群）
+
+**基线**　`d6a5708513f59b17fe2ebdc3df7d1ee145043854`（固定 `origin/main`）；本地分支 `feat/translation-gap-audit`，从该 SHA 新建，只追加本地提交，未推送、未开 PR、未改写历史。工作树从固定基线新建，不修改主目录旧稿或其它 worktree，未触碰存档管理/外部目录/手动备份。
+
+- **短只读审计与选择理由**　按 `docs/dev/DEVLOG.md` 顶部、`docs/roadmap.md`、`docs/limitations.md` 与 `docs/games.md` 的 M8 记录，核对四个优先方向后选择 Kirikiri 已审核图片替换的安装可追溯性：
+  - MV/MZ 运行时参数刷新与诊断已在 `2c33e2a` 与 `d6a5708` 收口，`status`/`doctor` 与安装批准清单一致，本轮不重复扩张。
+  - RGSS 词表播种边界（`translate.js` 的 `glossaryOnly`、`dict.addEntry` 的 `seeded` 标记与 `doctor` 的 `sync` 排除）未发现可合成复现的确定性缺陷；原生绘制钩子匹配逻辑属 C#/exe，本轮不改。
+  - Ren'Py 命名字符显示名（`define e = Character("...")`）是否在未加 `_()` 时经 `translate schinese strings:` 在真实引擎中生效，无法在无实机条件下确定，拒绝猜测式覆盖。
+  - **Kirikiri 有明确代码证据缺口**：`src/engines/krkr/patch.js` 的 `dictionaryHash()` 只哈希 `krkrPairs()` 文本对，不包含 `buildImageOverrides()` 的已审核替换图；`patchStatus()` 与 `doctor` 因此无法发现「只改了已审核替换图、未改字典文本」的过期安装，玩家审批新图后不知道必须重装 patch。该缺口用户价值明确、可用合成 XP3+PNG 完整验收、不扩大提取/执行/安全风险，也不改 C#/exe。
+- **实现**　`buildPatchFiles` 计算 `imageHash`（按路径排序的替换图 `{name, sha256}` 稳定摘要），`installPatch` 写入 `yakusha/krkr-patch.json` 的 `imageHash` 并在 `changed` 判定中加入对比；`patchStatus` 独立复核当前 `buildImageOverrides` 的 `imageHash`，返回 `imagesStale`；`src/services/doctor.js` 对 `imagesStale` 给出 `install` / `runtime` 的 `warn`，文案区分「字典已改」「已审核图片替换已改」「两者都改」，旧清单无 `imageHash` 时按原文本过期逻辑兼容。未新增 GUI 入口，未改安装/卸载文件所有权，默认安装/卸载仍只动受管文件。
+- **测试**　`test/krkr-patch.test.js` 新增 1 条：合成 1×1 PNG 与 `.ks` 的 XP3，审核替换图后安装，断言清单 `imageHash` 与 `patchStatus` 干净；只改替换图片节、不改字典文本，断言 `dictionaryStale:false`、`imagesStale:true`、`doctor` 报 `reviewed image replacements have changed` 警告；重装后 `changed:true`、`imageHash` 变化且过期标记清零。总计 1330/1330（较基线 +1）。
+- **文档**　更新 `docs/limitations.md`、`docs/commands.md`（doctor 段）、`CHANGELOG.md` 与本节。
+- **门禁与结果**　工作树 `git diff --check` 无问题；从提交后的固定 SHA 在干净 `%TEMP%` 用 `git archive` 导出无 `.git`、`node_modules`、`native/prebuilt` 的目录，顺序以 Node 24.24.0 与 Node 22.24.0 完整运行 `node --test --test-reporter=spec "test/*.test.js"` 均为 **1330/1330** 通过（本机 Windows 验证将 `TEMP`/`TMP` 指向工作区内干净目录，并清除 `NODE_USE_ENV_PROXY` 以避免 Node 22 的代理实验警告污染测试 stderr）；提交内容扫描无禁用商业汉化工具专名及禁用缩写。工作树 clean。
+- **未验项**　未启动真实 Kirikiri 游戏或 Electron GUI，未做实机标题按钮画面验收；已审核替换图的过期提示由合成 XP3/PNG、`patchStatus` 与 `doctor` 命令验证，自动 OCR 替换的 `sourceSha256`/`replacementSha256` 与尺寸守卫沿用既有测试。
+
 ## 2026-12-26 · MV/MZ 第三方插件参数候选可发现性与批准清单刷新诊断（Yakusha开发 群）
 
 **基线**　`2c33e2ad163f8945a7526cf858aa416e9ba3b1e0`（固定 `origin/main`）；本地分支 `feat/plugin-candidate-discoverability`，从该 SHA 新建，只追加本地提交，未推送、未开 PR、未改写历史。工作树从固定基线新建，不修改主目录旧稿或其它 worktree。本轮严格限定在翻译主线，未新增存档管理、外部目录或手动备份入口。

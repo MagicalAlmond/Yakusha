@@ -13,6 +13,9 @@ import path from "node:path";
 
 import { installPatch, manifestPath, patchStatus, uninstallPatch } from "../src/engines/krkr/patch.js";
 import { extractKrkrProject } from "../src/engines/krkr/extract.js";
+import { saveImageOverride } from "../src/engines/krkr/assets.js";
+import { saveDictionary } from "../src/core/dict.js";
+import { runCommand } from "../src/cli/runner.js";
 import { buildXp3 } from "../src/engines/krkr/xp3writer.js";
 import { decodeKs } from "../src/engines/krkr/ks.js";
 import { openXp3 } from "../src/engines/krkr/xp3.js";
@@ -199,4 +202,40 @@ test("literal KAG search paths also deliver unambiguous scenario names at the ar
   assert.ok(!patch.entry("shared.ks"));
   assert.ok(!patch.entry("ui.ks"));
   assert.equal(installPatch(project,dict).changed,false);
+});
+
+test("reviewed image replacement changes are tracked in the manifest and doctor",async () => {
+  const png=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=","base64");
+  const image="graphic/title_bt_newgame.png";
+  const {root,dataDir,archives}=writeProject(tempDir(),[
+    {name:"data.xp3",files:[
+      {name:image,data:png,mode:1},
+      {name:"s.ks",data:source("こんにちは\n"),mode:1},
+    ]},
+  ]);
+  const project={root,dataDir,archives};
+  const replacement=path.join(root,"translated-button.png");
+  fs.writeFileSync(replacement,Buffer.concat([png,Buffer.from("v1","utf8")]));
+  saveImageOverride(project,image,replacement);
+  const dict={entries:{"こんにちは":{text:"你好",contexts:["s.ks:1"],locator:["data.xp3:s.ks:1"]}}};
+  saveDictionary(path.join(root,"yakusha","dictionary.json"),{game:"fixture",entries:dict.entries});
+  const first=installPatch(project,dict);
+  const manifest=JSON.parse(fs.readFileSync(manifestPath(project),"utf8"));
+  assert.equal(typeof manifest.imageHash,"string");
+  assert.equal(first.imageHash,manifest.imageHash);
+  assert.equal(patchStatus(project).imagesStale,false);
+  assert.equal(patchStatus(project).dictionaryStale,false);
+  fs.writeFileSync(replacement,Buffer.concat([png,Buffer.from("v2","utf8")]));
+  const status=patchStatus(project);
+  assert.equal(status.dictionaryStale,false);
+  assert.equal(status.imagesStale,true);
+  const report=await runCommand("doctor",[root]);
+  const install=report.payload.checks.find(check=>check.id==="install");
+  assert.equal(install.level,"warn");
+  assert.match(install.message,/reviewed image replacements have changed/);
+  const second=installPatch(project,dict);
+  assert.equal(second.changed,true);
+  assert.notEqual(second.imageHash,first.imageHash);
+  assert.equal(patchStatus(project).imagesStale,false);
+  assert.equal(patchStatus(project).dictionaryStale,false);
 });

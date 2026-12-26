@@ -75,7 +75,7 @@ export function manifestPath(project) {
  * {@link patchStatus} when it needs to report the damage.
  *
  * @param {{ root: string }} project
- * @returns {{ schema: number, engine: string, archive: string, entries: number, files?: string[], dictionaryHash?: string, archiveHash?: string }|null}
+ * @returns {{ schema: number, engine: string, archive: string, entries: number, files?: string[], dictionaryHash?: string, imageHash?: string, archiveHash?: string }|null}
  */
 export function readPatchManifest(project) {
   let raw;
@@ -152,6 +152,20 @@ function dictionaryHash(pairs) {
   const ordered = pairs
     .map((pair) => ({ source: pair.source, target: pair.target }))
     .sort((a, b) => (a.source < b.source ? -1 : a.source > b.source ? 1 : 0));
+  return sha256(Buffer.from(JSON.stringify(ordered), "utf8"));
+}
+
+/**
+ * Stable hash of the image replacements the patch delivers. Doctor compares
+ * this with the manifest so approving or changing an OCR image replacement is
+ * detected even when no line translation changed.
+ * @param {Array<{name:string,data:Buffer}>} files
+ * @returns {string}
+ */
+function imageFilesHash(files) {
+  const ordered = files
+    .map((file) => ({ name: file.name, sha256: sha256(file.data) }))
+    .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   return sha256(Buffer.from(JSON.stringify(ordered), "utf8"));
 }
 
@@ -498,6 +512,7 @@ function buildPatchFiles(project, dict, skipArchive) {
     files: files.concat(images.files),
     entries,
     imageEntries: images.files.length,
+    imageHash: imageFilesHash(images.files),
     skipped,
     undecodable,
   };
@@ -536,6 +551,7 @@ export function installPatch(project, dict, options = {}) {
     imageEntries: built.imageEntries,
     files: built.files.map((file) => file.name),
     dictionaryHash: dictionaryHash(pairs),
+    imageHash: built.imageHash,
     archiveHash: sha256(archive),
     updatedAt: new Date().toISOString(),
   };
@@ -543,7 +559,9 @@ export function installPatch(project, dict, options = {}) {
   if (fs.existsSync(target.path)) {
     try {
       const before = fs.readFileSync(target.path);
-      changed = !before.equals(archive) || !existingManifest || existingManifest.dictionaryHash !== nextManifest.dictionaryHash;
+      changed = !before.equals(archive) || !existingManifest ||
+        existingManifest.dictionaryHash !== nextManifest.dictionaryHash ||
+        existingManifest.imageHash !== nextManifest.imageHash;
     } catch {
       changed = true;
     }
@@ -560,6 +578,7 @@ export function installPatch(project, dict, options = {}) {
       skipped: built.skipped,
       undecodable: built.undecodable,
       dictionaryHash: nextManifest.dictionaryHash,
+      imageHash: nextManifest.imageHash,
       archiveHash: nextManifest.archiveHash,
       dryRun: true,
     };
@@ -578,6 +597,7 @@ export function installPatch(project, dict, options = {}) {
     skipped: built.skipped,
     undecodable: built.undecodable,
     dictionaryHash: nextManifest.dictionaryHash,
+    imageHash: nextManifest.imageHash,
     archiveHash: nextManifest.archiveHash,
   };
 }
@@ -620,7 +640,7 @@ export function uninstallPatch(project, options = {}) {
  * Read-only delivery status for doctor.
  *
  * @param {{ root: string, dataDir: string }} project
- * @returns {{ path: string|null, exists: boolean, entries: number, files: number, mode: "patch", intact: boolean, problems: string[], dictionaryStale: boolean, archive?: string }}
+ * @returns {{ path: string|null, exists: boolean, entries: number, files: number, mode: "patch", intact: boolean, problems: string[], dictionaryStale: boolean, imagesStale?: boolean, archive?: string }}
  */
 export function patchStatus(project) {
   const manifestFile = manifestPath(project);
@@ -658,6 +678,14 @@ export function patchStatus(project) {
       }
     }
   }
+  let imagesStale = false;
+  if (exists && typeof manifest.imageHash === "string") {
+    try {
+      imagesStale = imageFilesHash(buildImageOverrides(project, manifest.archive).files) !== manifest.imageHash;
+    } catch {
+      imagesStale = false;
+    }
+  }
   return {
     path: target,
     exists,
@@ -667,6 +695,7 @@ export function patchStatus(project) {
     intact: problems.length === 0,
     problems,
     dictionaryStale: stale,
+    imagesStale,
     archive: manifest.archive,
   };
 }

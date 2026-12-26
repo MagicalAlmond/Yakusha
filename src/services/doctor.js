@@ -206,6 +206,8 @@ export function diagnose(project, options = {}) {
     // problems, so they still land on the info branch below.
     const damaged = delivery.intact === false && (present || (Array.isArray(delivery.problems) && delivery.problems.length > 0));
     const stale = present && !damaged && delivery.dictionaryStale === true;
+    const imagesStale = present && !damaged && delivery.imagesStale === true;
+    const outOfDate = stale || imagesStale;
     const reinstall = "yakusha install <game>";
     installCheck = damaged
       ? add(
@@ -213,12 +215,15 @@ export function diagnose(project, options = {}) {
           "fail",
           relPath + " is damaged" + (delivery.problems && delivery.problems.length ? ": " + delivery.problems.join(", ") : "") + " - run: yakusha install \"<game>\""
         )
-      : stale
-      ? add("install", "warn", relPath + " is out of date: the project dictionary has changed since install - run: " + reinstall)
+      : outOfDate
+      ? add("install", "warn", relPath + " is out of date: " +
+          (stale && imagesStale ? "the project dictionary and image replacements have changed" :
+            stale ? "the project dictionary has changed" : "the reviewed image replacements have changed") +
+          " since install - run: " + reinstall)
       : present
       ? add("install", "ok", relPath + " (written by install)")
       : add("install", "info", "not installed - run: yakusha install <game>");
-    if (present && !damaged && stale) {
+    if (present && !damaged && outOfDate) {
       runtime = { embedded: false, entries: delivery.entries || 0, path: relPath, found: deliveryPath };
       add(
         "runtime",
