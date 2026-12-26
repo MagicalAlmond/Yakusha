@@ -56,6 +56,30 @@ test("embedded scene edits require matching document, position, command, source 
   assert.deepEqual(read("\\C[1]はい"),["\\C[1]是","\\C[1]是"]);
 });
 
+test("an embedded source named entries keeps the entire dictionary available", () => {
+  const { context, api } = runPlugin({ entries: "条目", Potion: "药水" });
+  const items = [null, { name: "Potion", description: "entries" }];
+  load(context, "$dataItems", "Items.json", items);
+  assert.deepEqual(items[1], { name: "药水", description: "条目" });
+  assert.equal(api.translate("Ｐｏｔｉｏｎ"), "药水");
+});
+
+test("entries can carry a scene override without becoming a dictionary wrapper", () => {
+  const loc = "CommonEvents.json#/1/list/0/parameters/0";
+  const { context, api } = runPlugin({ entries: { text: "条目", sceneText: { [loc]: "记录" } } });
+  const list = [{ code: 401, parameters: ["entries"] }];
+  load(context, "$dataCommonEvents", "CommonEvents.json", [null, { list }]);
+  assert.equal(list[0].parameters[0], "记录");
+  assert.equal(api.translate("entries"), "条目");
+});
+
+test("a wrapped dictionary can use entries, text and sceneText as source keys", () => {
+  const { api } = runPlugin({ entries: { entries: "条目", text: "文本", sceneText: { text: "场景" } } });
+  assert.equal(api.translate("entries"), "条目");
+  assert.equal(api.translate("text"), "文本");
+  assert.equal(api.translate("sceneText"), "场景");
+});
+
 test("the plugin installs its hook and exposes window.__YAKUSHA", () => {
   const { context, api } = runPlugin({});
   assert.ok(api, "window.__YAKUSHA missing");

@@ -272,7 +272,13 @@
             state.loaded = false;
             return 0;
         }
-        const entries = parsed && typeof parsed === "object" && parsed.entries ? parsed.entries : parsed;
+        // A flat --embed map can translate the literal source "entries". Its scene
+        // overrides map event locations to strings, while a wrapped "sceneText" key
+        // would itself hold a translation.
+        const nested = parsed && parsed.entries;
+        const sceneEntry = nested && typeof nested.text === "string" && nested.sceneText &&
+            typeof nested.sceneText === "object" && typeof nested.sceneText.text !== "string";
+        const entries = nested && typeof nested === "object" && !sceneEntry ? nested : parsed;
         const dict = Object.create(null);
         state.scenes = Object.create(null);
         let count = 0;
