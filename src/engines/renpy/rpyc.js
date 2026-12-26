@@ -26,6 +26,7 @@
 import zlib from "node:zlib";
 
 import { loads } from "./pickle.js";
+import { plainText } from "./profile.js";
 
 /** ASCII marker at offset 0 of the current container format. */
 const HEADER = "RENPY RPC2";
@@ -373,8 +374,7 @@ function collectScreenDisplayable(node, state) {
  * @returns {boolean} true when at least one letter or digit remains
  */
 function hasVisibleText(text) {
-  const stripped = text.replace(/\{[^{}]*\}/g, "").replace(/\[[^\]]*\]/g, "");
-  return /[\p{L}\p{N}]/u.test(stripped);
+  return /[\p{L}\p{N}]/u.test(plainText(text));
 }
 /**
  * Turn one positional screen argument into display text.

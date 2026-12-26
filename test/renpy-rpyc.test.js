@@ -317,6 +317,21 @@ test("compiled and source screens agree on fixed raw and formatted strings", () 
   }
 });
 
+test("compiled screens keep visible labels inside escaped brackets and braces", () => {
+  const marked = '_("[[戻]")';
+  const plain = '"{{Start}"';
+  const source = ["screen sample():", "    my_label " + marked, "    text " + plain].join("\n");
+  const expected = ["[[戻]", "{{Start}"];
+  const units = collectScriptStrings(source, "game/custom.rpy").strings;
+  assert.deepEqual(units.map((unit) => unit.text), expected);
+  assert.deepEqual(customScreenStrings(marked, plain).map((unit) => unit.text), expected);
+});
+
+test("compiled screens skip tags, glyphs and nested interpolation without visible words", () => {
+  assert.deepEqual(customScreenStrings('_("[name]")', '"{b}{/b}!"'), []);
+  assert.deepEqual(customScreenStrings('_("{{{b}}")', '"[a[b].c]"'), []);
+});
+
 test("compiled and source screens both ignore marked and plain byte strings", () => {
   const marked = '_(B"Bytes")';
   const plain = 'b"BadData"';

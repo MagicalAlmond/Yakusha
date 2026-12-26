@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+- 修复 Ren’Py 编译界面漏提 `[[戻]`、`{{Start}` 等带转义括号的文字，同时排除只有嵌套插值的词条。
+
 - 修复 Ren’Py 明文脚本把 `b`、`br`、`rb` 前缀的字节串误收为翻译词条的问题。同名角色与引号之间有空格时仍提取对白。
 
 - 修复 Ren’Py 编译界面漏提固定文本的问题。现在可识别 `r`、`f`、`fr` 和 `rf` 前缀，原始字符串保留反斜杠，带花括号的格式化模板仍跳过。
