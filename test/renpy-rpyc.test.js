@@ -6,6 +6,7 @@ import zlib from "node:zlib";
 
 import { loads } from "../src/engines/renpy/pickle.js";
 import { collectStrings, isRpyc, readContainer, readScript } from "../src/engines/renpy/rpyc.js";
+import { collectScriptStrings } from "../src/engines/renpy/rpyscript.js";
 
 /**
  * Path of the committed fixture, produced by compiling a hand-written .rpy with
@@ -285,19 +286,41 @@ test("collectStrings reads a marked string from a plugin displayable", () => {
     { text: "Plain", kind: "screen", file: "game/custom.rpy", line: null },
   ]);
 });
-test("compiled screen markers allow a trailing comma but reject a second argument", () => {
+function customScreenStrings(marked, plain) {
   const bytes = readFileSync(CUSTOM_FIXTURE);
   const { start, size } = readContainer(bytes).slots.find((entry) => entry.slot === 1);
   const payload = zlib.inflateSync(bytes.subarray(start, start + size));
-  for (const [original, replacement] of [['_("Marked")', '_("Start",)'], ['_("Plain")', '_("X","Y")']]) {
+  for (const [original, replacement] of [['_("Marked")', marked], ['_("Plain")', plain]]) {
     const offset = payload.indexOf(original);
     assert.ok(offset >= 0);
     assert.equal(Buffer.byteLength(replacement), Buffer.byteLength(original));
     payload.write(replacement, offset);
   }
 
-  const result = collectStrings(container([payload]), "game/custom.rpy");
-  assert.deepEqual(result.strings, [{ text: "Start", kind: "screen", file: "game/custom.rpy", line: null }]);
+  return collectStrings(container([payload]), "game/custom.rpy").strings;
+}
+
+test("compiled screen markers allow a trailing comma but reject a second argument", () => {
+  const strings = customScreenStrings('_("Start",)', '_("X","Y")');
+  assert.deepEqual(strings, [{ text: "Start", kind: "screen", file: "game/custom.rpy", line: null }]);
+});
+
+test("compiled and source screens agree on fixed raw and formatted strings", () => {
+  for (const [marked, plain, expected] of [
+    ['_(rf"A\\nB")', 'Fr"画面"', ["A\\nB", "画面"]],
+    ['_(r"ABC\\n")', 'f"Start\\n"', ["ABC\\n", "Start\n"]],
+  ]) {
+    const source = ["screen sample():", "    my_label " + marked, "    text " + plain].join("\n");
+    const units = collectScriptStrings(source, "game/custom.rpy").strings;
+    assert.deepEqual(units.map((unit) => unit.text), expected);
+    assert.deepEqual(customScreenStrings(marked, plain).map((unit) => unit.text), expected);
+  }
+});
+
+test("compiled screens still skip formatted templates and byte strings", () => {
+  assert.deepEqual(customScreenStrings('_(f"X{n}!")', 'RF"X{n}!!"'), []);
+  assert.deepEqual(customScreenStrings('_(fr"X{n}")', 'b"BadData"'), []);
+  assert.deepEqual(customScreenStrings('_(f"A{{}}")', 'F"X{{}}Y!"'), []);
 });
 
 test("collectStrings keeps the caller supplied file name verbatim", () => {

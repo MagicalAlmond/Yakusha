@@ -425,9 +425,12 @@ function screenExpression(source) {
  * @returns {string|null} decoded text, or null when the candidate is not one literal
  */
 function screenStringLiteral(text) {
-  const match = /^[uU]?("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')$/s.exec(text);
+  const match = /^([urf]|fr|rf)?("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')$/is.exec(text);
   if (match === null) return null;
-  return decodeScreenEscapes(match[1].slice(1, -1));
+  const prefix = match[1] ?? "";
+  const body = match[2].slice(1, -1);
+  if (/f/i.test(prefix) && /[{}]/.test(body)) return null;
+  return /r/i.test(prefix) ? body : decodeScreenEscapes(body);
 }
 
 /**
