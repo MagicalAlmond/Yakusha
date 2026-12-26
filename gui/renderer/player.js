@@ -1300,6 +1300,7 @@ window.playerView = (() => {
     externalManager = null;
     setText("external-saves-status", "");
     if (root && root === currentDir) await refreshProjectState(root, ui.engine);
+    render();
   });
   $("play-import").onclick = () => $("import-run").click();
   $("play-lang").onchange = () => {

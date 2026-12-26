@@ -6,8 +6,8 @@
 
 - **选择理由**　上一轮交付了最多 8 个有序外部存档目录，但首页只能追加和“清除全部”，无法逐项移除或调整顺序；而迁移按添加顺序配对，调整顺序只能清空后重新添加，容易误操作。补齐逐项管理是当前最合理、边界最清晰且无需真实游戏样本的确定性缺口；自动发现 AppData/云端、商业 Ren’Py/第三方插件、原生 MZ 宿主和日志窗口文字仍缺少可复现样本或会扩大自动扫描风险，继续留作未验项。
 - **UI 与失败语义**　首页在有外部目录时显示「管理外部存档目录…」对话框：逐项列出路径，提供上移、下移、移除和添加目录，最多仍受后端 8 个目录/重复/包含/链接校验约束。每次操作立即通过既有 `gui:external-saves` 数组 IPC 写回；请求期间锁定按钮并显示进行中文案，成功后用返回的 `externals` 刷新列表，失败时保留当前列表、保留旧配置并同时显示行内错误与 toast；关闭对话框时刷新首页状态。原有快速添加、清除全部、旧字符串/`null` IPC 和 schema 1/2 配置保持兼容。
-- **测试与文档**　扩展 `test/external-saves.test.js` 验证引擎层重排、移除与 schema 1/2 切换，扩展 `test/gui-main.test.js` 验证数组 IPC 重排、移除以及重复/缺失/游戏目录内/超上限失败时原配置不变，`test/gui-renderer.test.js` 增加 `player.js` 引用 ID 的页面存在性检查。全量 `node --test --test-reporter=spec "test/*.test.js"` 在本地 Node 24.14.0 为 **1309/1309** 通过（本地 Windows 验证将 `TEMP`/`TMP` 指向工作区内目录以避开沙箱临时目录删除限制）。同步更新 `docs/gui.md`、`docs/limitations.md`、`docs/games.md`、`docs/roadmap.md` 与 `CHANGELOG.md`。
-- **未验项**　未做真实 GUI 窗口点击验收（仅静态页面 ID、i18n 与 IPC/引擎测试）；未自动发现 AppData/文档/云端或第三方插件路径，未在真实第三方插件或商业 Ren’Py 样本上验证布局，未合并索引，未启动真实游戏；本轮未修改 C# 或 `.exe`。
+- **测试与文档**　扩展 `test/external-saves.test.js` 验证引擎层重排、移除与 schema 1/2 切换，扩展 `test/gui-main.test.js` 验证数组 IPC 重排、移除以及重复/缺失/游戏目录内/超上限失败时原配置不变，`test/gui-renderer.test.js` 增加 `player.js` 引用 ID 的页面存在性检查。新增 `test/gui-player.test.js`（7 条）以 Node/vm 假 DOM 直接执行 `player.js`，覆盖上移/下移有序发送与行更新、逐项移除保留后端规范化结果、添加追加与 IPC/目录选择异步锁定、取消阻止、失败保留列表与错误提示、关闭刷新并清空状态后重开读取最新列表，以及 `ui.saves.externals`、旧 `ui.saves.external` 字符串和 MV/MZ `shared.externals` 三种数据源；测试暴露并修复了关闭管理对话框后仅刷新状态、未重绘首页路径的问题（关闭回调现调用 `render()`）。全量 `node --test --test-reporter=spec "test/*.test.js"` 在本地 Node 24.14.0 为 **1316/1316** 通过（本地 Windows 验证将 `TEMP`/`TMP` 指向工作区内目录以避开沙箱临时目录删除限制）。同步更新 `docs/gui.md`、`docs/limitations.md`、`docs/games.md`、`docs/roadmap.md` 与 `CHANGELOG.md`。
+- **未验项**　未做真实 GUI 窗口点击验收（已用 Node/vm 假 DOM 直接执行 `player.js` 覆盖管理对话框行为，另有页面 ID 静态检查、i18n 与 IPC/引擎测试）；未自动发现 AppData/文档/云端或第三方插件路径，未在真实第三方插件或商业 Ren’Py 样本上验证布局，未合并索引，未启动真实游戏；本轮未修改 C# 或 `.exe`。
 
 ## 2026-12-26 · 最多 8 个有序外部存档目录（Yakusha开发 群）
 
