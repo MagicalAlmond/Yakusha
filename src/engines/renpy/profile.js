@@ -123,6 +123,20 @@ export function plainText(text) {
 }
 
 /**
+ * Whether a screen literal still contains text after markup and slots are removed.
+ *
+ * A value such as "[message!tq]" or a lone "▸" is a placeholder or a glyph, not
+ * a translatable label. Adding it to the dictionary would either do nothing or
+ * put a translated prefix in front of a value the engine fills in at runtime.
+ *
+ * @param {string} text decoded screen text
+ * @returns {boolean} true when at least one letter or digit remains
+ */
+export function hasVisibleScreenText(text) {
+  return /[\p{L}\p{N}]/u.test(plainText(text));
+}
+
+/**
  * Placeholder pattern for a Ren'Py line.
  *
  * Ren'Py interpolates [name]; the RPG Maker validator looks for %1. Reporting

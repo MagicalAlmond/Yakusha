@@ -26,7 +26,7 @@
 import zlib from "node:zlib";
 
 import { loads } from "./pickle.js";
-import { plainText } from "./profile.js";
+import { hasVisibleScreenText } from "./profile.js";
 
 /** ASCII marker at offset 0 of the current container format. */
 const HEADER = "RENPY RPC2";
@@ -355,7 +355,7 @@ function collectScreenDisplayable(node, state) {
     ? screenLiteral(expression)
     : screenMarkedLiteral(expression);
   if (text === null || text.length === 0) return;
-  if (!hasVisibleText(text)) return;
+  if (!hasVisibleScreenText(text)) return;
   const line =
     expression !== null && typeof expression === "object" && typeof expression.linenumber === "number"
       ? expression.linenumber
@@ -363,19 +363,6 @@ function collectScreenDisplayable(node, state) {
   addUnitAt(state, text, "screen", line);
 }
 
-/**
- * Whether a screen literal still contains text after markup and slots are removed.
- *
- * A value such as "[message!tq]" or a lone "▸" is a placeholder or a glyph, not
- * a translatable label. Adding it to the dictionary would either do nothing or
- * put a translated prefix in front of a value the engine fills in at runtime.
- *
- * @param {string} text decoded screen text
- * @returns {boolean} true when at least one letter or digit remains
- */
-function hasVisibleText(text) {
-  return /[\p{L}\p{N}]/u.test(plainText(text));
-}
 /**
  * Turn one positional screen argument into display text.
  *

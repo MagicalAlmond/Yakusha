@@ -40,6 +40,8 @@
  * @module engines/renpy/rpyscript
  */
 
+import { hasVisibleScreenText } from "./profile.js";
+
 /** Quote characters that can open a Ren'Py string literal. */
 const QUOTES = new Set(['"', "'", "`"]);
 
@@ -446,11 +448,11 @@ function extractLine(context, line) {
   while (stack.length > 0 && stack[stack.length - 1].indent >= line.indent) stack.pop();
 
   const inTranslate = stack.some((entry) => entry.kind === "translate");
-  if (!inTranslate) collectMarkers(context, tokens);
-
   const inScreen = stack.some((entry) => entry.kind === "screen");
   const inOpaque = stack.some((entry) => entry.kind === "opaque");
   const inMenu = stack.length > 0 && stack[stack.length - 1].kind === "menu";
+
+  if (!inTranslate) collectMarkers(context, tokens, inScreen && !inOpaque);
 
   const characterName = characterDeclaration(tokens);
   if (characterName) pushUnits(context, characterName, "string");
@@ -588,8 +590,9 @@ function sayString(tokens) {
  *
  * @param {{ file: string, strings: ScriptString[], undecodable: number }} context
  * @param {Token[]} tokens
+ * @param {boolean} inScreen
  */
-function collectMarkers(context, tokens) {
+function collectMarkers(context, tokens, inScreen) {
   for (let index = 0; index + 3 < tokens.length; index += 1) {
     const name = tokens[index];
     if (name.type !== "name" || name.text !== "_") continue;
@@ -601,7 +604,9 @@ function collectMarkers(context, tokens) {
     const closeIndex = next.type === "op" && next.text === "," ? index + 4 : index + 3;
     const close = tokens[closeIndex];
     if (close?.type !== "op" || close.text !== ")") continue;
-    pushUnits(context, argument, "string");
+    const screenLabel = inScreen && index === 1 && tokens[0].type === "name"
+      && !["if", "elif"].includes(tokens[0].text);
+    pushUnits(context, argument, "string", screenLabel);
     index = closeIndex;
   }
 }
@@ -612,12 +617,14 @@ function collectMarkers(context, tokens) {
  * @param {{ file: string, strings: ScriptString[], undecodable: number }} context
  * @param {Token} token
  * @param {"say"|"menu"|"string"|"screen"} kind
+ * @param {boolean} [screenLabel]
  */
-function pushUnits(context, token, kind) {
+function pushUnits(context, token, kind, screenLabel = kind === "screen") {
   if (token.unterminated || token.bytes) return;
   if (token.formatted && /[{}]/.test(token.text)) return;
   for (const part of decodeToken(token)) {
     if (part.text.length === 0) continue;
+    if (screenLabel && !hasVisibleScreenText(part.text)) continue;
     context.strings.push({ text: part.text, kind, file: context.file, line: part.line });
   }
 }

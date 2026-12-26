@@ -355,6 +355,49 @@ test("collects screen text arguments and ignores paths and style values", () => 
   assert.ok(!texts.includes("title_style"));
 });
 
+test("screen labels skip bare placeholders and glyphs but preserve visible text and line numbers", () => {
+  const { strings } = collectScriptStrings([
+    'screen quick_menu():',
+    '    vbox:',
+    '        text "[message!tq]"',
+    '        textbutton "▸" action Return()',
+    '        label "{b}[a[b].c]{/b}"',
+    '        text "{b}戻る [name]{/b}"',
+    '        tooltip "[[戻]"',
+    '        notify "3"',
+    'label start:',
+    '    "[message!tq]"',
+    '    menu:',
+    '        "▸":',
+    '            pass',
+  ].join("\n"), "game/screens.rpy");
+
+  assert.deepEqual(pairs(strings), [
+    "screen|{b}戻る [name]{/b}", "screen|[[戻]", "screen|3", "say|[message!tq]", "menu|▸",
+  ]);
+  assert.deepEqual(strings.map((unit) => unit.line), [6, 7, 8, 10, 12]);
+});
+
+test("screen marker filtering leaves unrelated translation markers alone", () => {
+  const { strings } = collectScriptStrings([
+    'define hint = _("[name]")',
+    'screen sample():',
+    '    my_label _("[name]")',
+    '    textbutton _("▸",) action Return()',
+    '    text _("{{Start}")',
+    '    $ icon = _("★")',
+    '    if _("[condition]"):',
+    '        text "[name]"',
+    '    python:',
+    '        value = _("[value]")',
+  ].join("\n"), "game/screens.rpy");
+
+  assert.deepEqual(pairs(strings), [
+    "string|[name]", "string|{{Start}", "string|★", "string|[condition]", "string|[value]",
+  ]);
+  assert.deepEqual(strings.map((unit) => unit.line), [1, 5, 6, 7, 10]);
+});
+
 test("treats a marked screen button like any other marker", () => {
   const { strings } = fixture("screens");
   const marked = strings.filter((unit) => unit.kind === "string").map((unit) => unit.text);
