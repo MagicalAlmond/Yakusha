@@ -1,5 +1,7 @@
-// The player view coordinates existing commands. The library stores display
-// metadata only. Re-scan a selected game before trusting cached state.
+// The player view coordinates translation and delivery commands only. The
+// default home never exposes save management (backup/migration/external
+// folders); it shows only read-only shared-save status. Library metadata is
+// display-only, and a selected game is re-scanned before trusting cached state.
 window.playerView = (() => {
   const label = (key, params) => t("player." + key, params);
   const store = recentStorage();
@@ -25,7 +27,6 @@ window.playerView = (() => {
   let mode = read("yakusha.theme", "auto");
   let active = "", started = 0, note = "", choosing = false, guided = false;
   let service = {}, coverRoot, stars = false, pricePerMillion = 0, plannedTokens = 0;
-  let externalManager = null;
   const busy = () => Boolean(active || choosing);
   const configured = () => service.model && ["openai", "compatible"].includes(service.provider);
   const serviceName = () => service.provider === "mock" ? label("demo") : configured() ? service.model : label("need");
@@ -196,10 +197,6 @@ window.playerView = (() => {
 
   function externalPair() {
     return ["rgss","krkr","renpy"].includes(ui.engine);
-  }
-  function currentExternals() {
-    const saves = ui.saves || ui.shared;
-    return saves?.externals || (saves?.external ? [saves.external] : []);
   }
   function dualSetup(requested=false) {
     if ((!ui.shared && !(requested && externalPair())) || !ui.launchers?.length) return {};
@@ -649,8 +646,6 @@ window.playerView = (() => {
     $("play-compare").hidden = !ui.readable || !(ui.translatedCount > 0);
     const canPackage = (ui.shared || externalPair()) && ui.readable && ui.launchers?.length && ui.translatedCount > 0;
     setHidden("export-patch", !canPackage);
-    setHidden("create-copy", !canPackage);
-    setHidden("migrate-saves", !ui.readable || !(ui.shared || externalPair()));
     setHidden("desktop-shortcut", !ui.shared?.target || !ui.installed);
     $("play-restore").hidden = !ui.installed && !ui.repair;
     setHidden("play-original", !ui.shared?.target || !ui.installed);
@@ -659,22 +654,12 @@ window.playerView = (() => {
     setHidden("play-dual", externalPair() && !ui.shared ? (!canPackage || ui.installed || ui.repair) :
       !ui.shared || !ui.installed || !ui.launchers?.length ||
       Boolean(ui.shared.target && (!preferredLauncher() || preferredLauncher() === ui.shared.target)));
+    // Read-only fact only: the default page has no save-management controls.
     const saves = ui.saves || ui.shared;
-    const externals = currentExternals();
     setHidden("save-controls", !has || (!ui.readable && !saves?.unavailable));
     setText("save-path", saves?.unavailable ? label("unsafeSaves") :
-      [saves?.dir && (saves.files || saves.backups) && !externals.includes(saves.dir) ? saves.dir : "",
-        ...externals.map(value => label("externalLabel", {path:value}))].filter(Boolean).join(" · "));
-    setHidden("open-saves", !saves?.files);
-    setText("open-saves",label("saves",{count:saves?.slots || 0}));
-    if ($("open-saves")) $("open-saves").title = saves?.dir || "";
-    setHidden("backup-saves", !saves?.files);
-    setHidden("open-backups", !saves?.backups);
-    setHidden("external-saves", !ui.readable);
-    setText("external-saves", label("externalSaves"));
-    setHidden("manage-external-saves", !ui.readable || !externals.length);
-    setText("manage-external-saves", label("manageExternalSaves"));
-    setHidden("clear-external-saves", !externals.length);
+      [saves?.dir && (saves.files || saves.backups) ? saves.dir : "",
+        saves?.slots ? label("saves", {count:saves.slots}) : ""].filter(Boolean).join(" · "));
     for (const el of $("game-controls").querySelectorAll("button, select")) el.disabled = busy();
     $("vx-menu").hidden = !(ui.engine === "rgss" && String(ui.engineVersion) === "2" && sourceLang() === "ja" && ui.extracted);
     setText("play-service", serviceName());
@@ -976,140 +961,9 @@ window.playerView = (() => {
   $("play-restore").onclick = () => run("uninstall");
   $("play-original").onclick = () => launchCurrent(true);
   $("play-dual").onclick = () => run("install",undefined,{dual:true});
-  function migrationRows(rows, selected, update) {
-    const list = $("migration-rows");
-    for (const kind of ["slot","thumbnail","global","system","unknown"]) {
-      const group = rows.filter(row => row.kind === kind);
-      if (!group.length) continue;
-      const heading = document.createElement("h3");
-      heading.textContent = label("kind." + kind);
-      list.appendChild(heading);
-      if (kind === "global" || kind === "system") {
-        const warning = document.createElement("p");
-        warning.className = "migration-warning";
-        warning.textContent = label(kind + "Warning");
-        list.appendChild(warning);
-      }
-      for (const {path,status} of group) {
-        const line = document.createElement("label");
-        const check = document.createElement("input");
-        check.type = "checkbox";
-        check.disabled = kind === "unknown" || !["source-only","conflict"].includes(status);
-        check.onchange = () => {
-          if (check.checked) selected.set(path,{kind,status});
-          else selected.delete(path);
-          update();
-        };
-        const file = document.createElement("span");
-        file.textContent = path;
-        const state = document.createElement("strong");
-        state.textContent = label("status." + status);
-        if (status === "conflict") state.className = "migration-warning";
-        line.append(check,file,state);
-        list.appendChild(line);
-      }
-    }
-  }
-
-  async function migrate(create) {
-    const root = currentDir;
-    if (!root || busy()) return;
-    const exe = create && (dualSetup(true).exe || await chooseLauncher(true));
-    if ((create && !exe) || root !== currentDir) return;
-    choosing = true;
-    const dialog = $("migration"), list = $("migration-rows"), apply = $("migration-apply");
-    const reverse = $("migration-reverse"), refresh = $("migration-refresh"), close = $("migration-close");
-    let source = root, target, token, pending = false, external = {source:"", target:"", sources:[], targets:[]};
-    const selected = new Map();
-    const route = () => {
-      const lines = external.sources?.length
-        ? external.sources.map((path,index) => label("externalRoute", {source:path, target:external.targets?.[index] || "—"}))
-        : external.source || external.target ? [label("externalRoute", {source:external.source || "—", target:external.target || "—"})] : [];
-      return label("route",{source,target}) + (lines.length ? "\n" + lines.join("\n") : "");
-    };
-    const summary = () => label("selection",{
-      count:selected.size, conflicts:[...selected.values()].filter(row => row.status === "conflict").length,
-    });
-    function lock(value) {
-      pending = value;
-      close.disabled = reverse.disabled = refresh.disabled = value;
-      list.inert = value;
-      apply.disabled = value || !selected.size;
-    }
-    async function request(action) {
-      lock(true);
-      setText("migration-route",route());
-      setText("migration-status",label("working." + action));
-      const paths = [...selected.keys()];
-      selected.clear();
-      list.replaceChildren();
-      list.scrollTop = 0;
-      try {
-        const result = await window.yakusha.migration({action,source,target,exe,token,paths});
-        if (!result.ok) throw new Error(result.message || label("failed"));
-        if (action === "create") {
-          target = result.root;
-          setText("migration-route",route());
-          setText("migration-status",label("copyReady",{target}));
-        } else if (action === "preview") {
-          token = result.token;
-          external = result.external || {source:"", target:"", sources:[], targets:[]};
-          setText("migration-route",route());
-          migrationRows(result.rows,selected,() => {
-            apply.disabled = !selected.size;
-            setText("migration-status",summary());
-          });
-          setText("migration-status",result.rows.length ? summary() : label("noFiles"));
-        } else {
-          setText("migration-status",label("migrated",{count:result.files,backup:result.backup}));
-          if (target === currentDir) await refreshProjectState(root,ui.engine);
-        }
-      } catch (error) {
-        setText("migration-status",error.message);
-        if (action === "create") reverse.hidden = refresh.hidden = true;
-      } finally {
-        lock(false);
-      }
-    }
-    try {
-      target = create ? await window.yakusha.pickSaveFile("Yakusha-CN",label("copyDestination"),[]) :
-        await window.yakusha.pickDirectory();
-      if (!target || root !== currentDir) return;
-      if (create && !await ask(label("createCopy"),label("copyHelp",{exe}) + "\n" + route(),label("createCopy"))) return;
-      if (root !== currentDir) return;
-      reverse.hidden = refresh.hidden = false;
-      reverse.onclick = () => {
-        [source,target] = [target,source];
-        external = {
-          source:external.target || "", target:external.source || "",
-          sources:external.targets || [], targets:external.sources || [],
-        };
-        request("preview");
-      };
-      refresh.onclick = () => request("preview");
-      close.onclick = () => dialog.close();
-      dialog.oncancel = event => { if (pending) event.preventDefault(); };
-      apply.onclick = async () => {
-        const warning = [...selected.values()].some(row => row.kind === "global") ? "\n" + label("globalWarning") : "";
-        if (await ask(label("applyMigration"),[route(),summary(),label("overwrite") + warning].join("\n"),
-          label("applyMigration")) && root === currentDir) await request("apply");
-      };
-      dialog.showModal();
-      dialog.scrollTop = 0;
-      const closed = new Promise(resolve => { dialog.onclose = resolve; });
-      await request(create ? "create" : "preview");
-      await closed;
-    } catch (error) {
-      showToast({title:label("migrate"),detail:error.message,kind:"error"});
-    } finally {
-      list.replaceChildren();
-      reverse.onclick = refresh.onclick = close.onclick = apply.onclick = dialog.onclose = dialog.oncancel = null;
-      choosing = false;
-      render();
-    }
-  }
-  $("create-copy").onclick = () => migrate(true);
-  $("migrate-saves").onclick = () => migrate(false);
+  // Save management (independent copies, migration, backup UI and external
+  // folders) is frozen compatibility only; its IPC stays in main/preload for
+  // old clients and tests, but the default renderer does not expose it.
   $("desktop-shortcut").onclick = async () => {
     const root = currentDir;
     if (!root || busy()) return;
@@ -1147,169 +1001,6 @@ window.playerView = (() => {
       ...(base ? {format:"delta",base} : {format:"patch"}),exe,out,force:true,"source-lang":sourceLang(),
     });
   };
-  $("open-saves").onclick = () => window.yakusha.openFolder((ui.saves || ui.shared).dir);
-  $("open-backups").onclick = () => window.yakusha.openFolder((ui.saves || ui.shared).backups);
-  $("backup-saves").onclick = async () => {
-    const root = currentDir;
-    $("backup-saves").disabled = true;
-    try {
-      const result = await window.yakusha.backupSaves(root);
-      if (root !== currentDir) return;
-      if (!result.backup) throw new Error(result.message || label("failed"));
-      showToast({title:label("backup"),kind:"success",detail:label("backed",{count:result.backup.files,path:result.backup.folder})});
-      await refreshProjectState(root,ui.engine);
-    } catch (error) {
-      showToast({title:label("backup"),kind:"error",detail:error.message});
-    } finally { render(); }
-  };
-  async function updateExternalSaves(root,dirs,added) {
-    const result = await window.yakusha.externalSaves(root,dirs);
-    if (root !== currentDir) return;
-    if (!result?.ok) throw new Error(result?.message || label("failed"));
-    const cleared = dirs === null || (Array.isArray(dirs) && !dirs.length);
-    showToast({title:label("externalSaves"),kind:"success",
-      detail:cleared ? label("externalCleared") : label("externalSaved",{path:added || result.external || ""})});
-    await refreshProjectState(root,ui.engine);
-  }
-  $("external-saves").onclick = async () => {
-    const root = currentDir;
-    if (!root || busy()) return;
-    const dir = await window.yakusha.pickDirectory();
-    if (!dir || root !== currentDir) return;
-    try { await updateExternalSaves(root,[...currentExternals(),dir],dir); }
-    catch (error) { showToast({title:label("externalSaves"),kind:"error",detail:error.message}); }
-    finally { render(); }
-  };
-  $("clear-external-saves").onclick = async () => {
-    const root = currentDir;
-    const paths = currentExternals();
-    if (!root || !paths.length || busy()) return;
-    if (!await ask(label("clearExternalSaves"),label("clearExternalHelp",{paths:paths.join("\n")}),label("clearExternalSaves"))) return;
-    if (root !== currentDir) return;
-    try { await updateExternalSaves(root,null); }
-    catch (error) { showToast({title:label("clearExternalSaves"),kind:"error",detail:error.message}); }
-    finally { render(); }
-  };
-  const externalDialog = $("external-saves-dialog");
-  function renderExternalManager() {
-    const list = $("external-saves-list");
-    list.replaceChildren();
-    const manager = externalManager;
-    if (!manager) return;
-    const locked = Boolean(manager.busy || manager.picking);
-    if (!manager.dirs.length) {
-      const empty = document.createElement("p");
-      empty.textContent = label("externalEmpty");
-      list.append(empty);
-    }
-    manager.dirs.forEach((dir,index) => {
-      const row = document.createElement("div");
-      row.className = "external-save-row";
-      const path = document.createElement("span");
-      path.className = "external-save-path";
-      path.dir = "auto";
-      path.textContent = dir;
-      path.title = dir;
-      const actions = document.createElement("div");
-      actions.className = "external-save-actions";
-      const addButton = (key, disabled, handler) => {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.className = "btn small";
-        button.textContent = label(key);
-        button.disabled = Boolean(disabled || locked);
-        button.onclick = handler;
-        actions.append(button);
-      };
-      addButton("externalMoveUp", index === 0, () => reorderExternal(index, index - 1));
-      addButton("externalMoveDown", index === manager.dirs.length - 1, () => reorderExternal(index, index + 1));
-      addButton("externalRemove", false, () => applyExternalManager(manager.dirs.filter((_, position) => position !== index), "removed", dir));
-      row.append(path, actions);
-      list.append(row);
-    });
-    $("external-saves-add").disabled = locked;
-    $("external-saves-done").disabled = locked;
-    $("external-saves-add").textContent = label("externalAdd");
-    $("external-saves-done").textContent = label("externalDone");
-  }
-  function reorderExternal(from, to) {
-    const manager = externalManager;
-    if (!manager || manager.busy || manager.picking || to < 0 || to >= manager.dirs.length || from === to) return;
-    const next = [...manager.dirs];
-    const [moved] = next.splice(from, 1);
-    next.splice(to, 0, moved);
-    applyExternalManager(next, "reordered");
-  }
-  async function applyExternalManager(nextDirs, outcome, path) {
-    const manager = externalManager;
-    if (!manager || manager.busy || manager.picking) return;
-    const root = manager.root;
-    manager.busy = true;
-    setText("external-saves-status", label("externalWorking"));
-    renderExternalManager();
-    try {
-      const result = await window.yakusha.externalSaves(root, nextDirs);
-      if (manager !== externalManager || root !== currentDir) return;
-      if (!result?.ok) throw new Error(result?.message || label("failed"));
-      manager.dirs = result.externals || [];
-      setText("external-saves-status", outcome === "removed" ? label("externalRemoved", {path}) :
-        outcome === "reordered" ? label("externalReordered") :
-        label("externalSaved", {path:path || result.external || ""}));
-    } catch (error) {
-      if (manager !== externalManager) return;
-      setText("external-saves-status", error.message);
-      showToast({title:label("externalSaves"),kind:"error",detail:error.message});
-    } finally {
-      if (manager === externalManager) {
-        manager.busy = false;
-        renderExternalManager();
-      }
-    }
-  }
-  $("manage-external-saves").onclick = () => {
-    const root = currentDir;
-    if (!root || busy()) return;
-    externalManager = {root, dirs:[...currentExternals()], busy:false, picking:false};
-    setText("external-saves-status", "");
-    renderExternalManager();
-    externalDialog.showModal();
-  };
-  $("external-saves-add").onclick = async () => {
-    const manager = externalManager;
-    if (!manager || manager.busy || manager.picking) return;
-    manager.picking = true;
-    renderExternalManager();
-    let dir;
-    try { dir = await window.yakusha.pickDirectory(); }
-    catch (error) {
-      if (manager === externalManager) {
-        const message = error?.message || label("externalPickFailed");
-        setText("external-saves-status", message);
-        showToast({title:label("externalSaves"),kind:"error",detail:message});
-      }
-      return;
-    }
-    finally {
-      manager.picking = false;
-      if (manager === externalManager) renderExternalManager();
-    }
-    if (!dir || manager !== externalManager || manager.root !== currentDir) return;
-    await applyExternalManager([...manager.dirs, dir], "added", dir);
-  };
-  $("external-saves-done").onclick = () => {
-    if (externalManager?.busy || externalManager?.picking) return;
-    externalDialog.close();
-  };
-  externalDialog.addEventListener("cancel", event => {
-    if (externalManager?.busy || externalManager?.picking) event.preventDefault();
-  });
-  externalDialog.addEventListener("close", async () => {
-    const root = externalManager?.root;
-    externalManager = null;
-    setText("external-saves-status", "");
-    if (root && root === currentDir) await refreshProjectState(root, ui.engine);
-    render();
-  });
   $("play-import").onclick = () => $("import-run").click();
   $("play-lang").onchange = () => {
     $("source-lang").value = $("play-lang").value;

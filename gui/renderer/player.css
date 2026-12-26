@@ -1,23 +1,3 @@
-#migration { width:min(720px,92vw); max-height:88vh; overflow:auto; color:var(--ink); background:var(--surface); border:0; border-radius:18px; padding:24px; }
-#migration::backdrop { background:#061f2c88; }
-#migration h2 { margin:0; font-size:21px; }
-#migration h3 { font-size:15px; margin:18px 0 6px; }
-#migration p { font-size:14px; white-space:pre-line; line-height:1.6; overflow-wrap:anywhere; }
-#migration-rows { max-height:36vh; overflow:auto; }
-#migration-rows label { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:10px; padding:9px 4px; border-bottom:1px solid var(--line); font-size:13px; overflow-wrap:anywhere; }
-#migration-rows label:has(:checked) { background:var(--teal-soft); }
-#migration .migration-warning { color:var(--clay); }
-#migration footer .hero-actions { justify-content:flex-end; }
-#external-saves-dialog { width:min(680px,92vw); max-height:88vh; overflow:auto; color:var(--ink); background:var(--surface); border:0; border-radius:18px; padding:24px; }
-#external-saves-dialog::backdrop { background:#061f2c88; }
-#external-saves-dialog h2 { margin:0 0 8px; font-size:21px; }
-#external-saves-dialog p { font-size:14px; line-height:1.6; overflow-wrap:anywhere; }
-#external-saves-list { max-height:40vh; overflow:auto; margin:14px 0; }
-.external-save-row { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:10px; padding:9px 4px; border-bottom:1px solid var(--line); }
-.external-save-path { font-size:13px; overflow-wrap:anywhere; }
-.external-save-actions { display:flex; gap:6px; flex-wrap:wrap; justify-content:flex-end; }
-#external-saves-dialog footer { justify-content:flex-end; }
-#external-saves-status { min-height:1.4em; font-size:13px; color:var(--muted); }
 /* Player home and shared appearance */
 body[data-page="overview"] .app-shell { grid-template-columns: minmax(0,1fr); }
 body[data-page="overview"] .rail, body[data-page="overview"] .project-chip { display:none; }

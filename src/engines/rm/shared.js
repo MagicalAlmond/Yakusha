@@ -36,20 +36,26 @@ function owned(file) {
   catch { return false; }
 }
 
-export function sharedState(root) {
+/**
+ * Legacy shared-state view. Omitting `options` keeps the frozen external
+ * directory behavior for compatibility callers; default GUI/install/launch
+ * pass `{external:false}` so only the game's own save files are inspected.
+ */
+export function sharedState(root, options = {}) {
   const file = path.join(launchDirectory({root}),GAME_LAUNCHER);
   const target = owned(file);
   const backups = path.join(root,"yakusha","save-backups");
   const state = {target:target || "", conflict:target === false, backups:fs.existsSync(backups) ? backups : ""};
   try {
-    const saves = inspectSaves({root,engine:"mv"});
+    const saves = inspectSaves({root,engine:"mv"}, options);
     return {...state, slots:saves.slots, dir:saves.dir, files:saves.files.length,
       ...(saves.externals.length ? {externals:saves.externals} : {})};
   } catch { return {...state, unavailable:true}; }
 }
 
-export function backupSaves(root) {
-  return backupLocalSaves({root,engine:"mv"});
+/** Legacy explicit backup operation; `{external:false}` is local-only. */
+export function backupSaves(root, options = {}) {
+  return backupLocalSaves({root,engine:"mv"}, options);
 }
 
 export function installShared(project, options, install) {
@@ -62,11 +68,12 @@ export function installShared(project, options, install) {
   const bytes = render(target);
   const plan = {...options, dual:true};
   const preview = install(project,{...plan,dryRun:true});
-  const saves = inspectSaves({root:project.root,engine:"mv"});
-  const shared = {launcher:file,target,slots:saves.slots,
-    ...(saves.externals.length ? {externals:saves.externals} : {})};
+  // Default product path: only the game's own save layout. Old saved external
+  // directories are a frozen compatibility feature and never a prerequisite.
+  const saves = inspectSaves({root:project.root,engine:"mv"},{external:false});
+  const shared = {launcher:file,target,slots:saves.slots};
   if (options.dryRun) return {...preview,shared};
-  if (!previous) shared.backup = backupSaves(project.root);
+  if (!previous) shared.backup = backupSaves(project.root,{external:false});
   if (previous !== target) writeBytesAtomic(file,bytes);
   try {
     return {...install(project,plan),shared};

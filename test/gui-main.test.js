@@ -304,8 +304,15 @@ for (const engine of ["mz","rgss","krkr","renpy"]) test("gui-main: "+engine+" de
       assert.ok(result.ok,result.error?.message);
     }
   }
+  // Old external-directory configuration may be corrupt or stale; shortcut
+  // creation must still resolve and preserve it byte for byte.
+  const saveConfig=path.join(root,"yakusha","save-paths.json");
+  fs.mkdirSync(path.dirname(saveConfig),{recursive:true});
+  fs.writeFileSync(saveConfig,"{broken external save config");
+  const beforeSaveConfig=fs.readFileSync(saveConfig);
   const result = await run();
   assert.ok(result.ok,result.message);
+  assert.deepEqual(fs.readFileSync(saveConfig),beforeSaveConfig);
   assert.equal(result.file,path.join(dir,"Game - 中文版 (2).lnk"));
   assert.equal((await run()).file,result.file);
   assert.equal(writes.length,1);
@@ -693,12 +700,23 @@ test("gui-main: gui:project-state reads the dictionary and native state", async 
     fs.writeFileSync(path.join(tmp, "Settings.exe"), "");
     fs.writeFileSync(path.join(tmp, "Game.exe"), "");
     fs.mkdirSync(path.join(tmp, "Folder.exe"));
+    fs.mkdirSync(path.join(tmp, "save"), { recursive: true });
+    fs.writeFileSync(path.join(tmp, "save", "file0.rmmzsave"), "progress");
+    const config = path.join(tmp, "yakusha", "save-paths.json");
+    fs.writeFileSync(config, "{broken external save config");
+    const beforeConfig = fs.readFileSync(config);
     const state = await stub.ipcMain.__invoke("gui:project-state", null, tmp, "mz");
     assert.deepEqual(state.launchers, ["Game.exe", "Settings.exe"]);
     assert.equal(state.ok, true);
     assert.equal(state.dictionary.total, 2);
     assert.equal(state.dictionary.translated, 1);
     assert.equal(state.native.installed, false);
+    assert.deepEqual(fs.readFileSync(config), beforeConfig);
+    if (process.platform === "win32") {
+      assert.equal(state.shared.unavailable, undefined);
+      assert.equal(state.shared.slots, 1);
+      assert.equal(state.shared.externals, undefined);
+    }
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

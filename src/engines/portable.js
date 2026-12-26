@@ -284,11 +284,12 @@ export function installPortable(project,dict,options={}) {
   const result={pluginPath:launcher,registered:true,state:previous?"updated":"installed",
     shared:{external:true,launcher,target:manifest.exe,entries:manifest.entries}};
   if (!previous) {
-    const saves=localSaveState(project);
+    // Default product path: local game saves only, independent of any frozen
+    // save-paths.json compatibility file.
+    const saves=localSaveState(project,{external:false});
     if (saves.unavailable) fail("请检查游戏内的存档和备份目录，无法安全备份。");
     result.shared.slots=saves.slots;
-    if (saves.externals?.length) result.shared.externals=saves.externals;
-    if (!options.dryRun) result.shared.backup=backupLocalSaves(project);
+    if (!options.dryRun) result.shared.backup=backupLocalSaves(project,{external:false});
   }
   if (options.dryRun) return result;
   const stage=fs.mkdtempSync(path.join(root,".yakusha-stage-"));

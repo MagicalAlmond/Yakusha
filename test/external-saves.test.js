@@ -451,3 +451,36 @@ test("creating a Chinese copy leaves external save configuration behind",async t
   createChineseCopy(root,destination,"Game.exe");
   assert.equal(fs.existsSync(path.join(destination,"yakusha","save-paths.json")),false);
 });
+
+test("product save paths ignore broken external configs and never rewrite them",t=>{
+  const {root,project}=createProject(t,"mv");
+  const save="save/file1.rpgsave";
+  put(root,save,"progress");
+  const config=path.join(root,"yakusha","save-paths.json");
+  fs.mkdirSync(path.dirname(config),{recursive:true});
+  for (const text of [
+    "{broken",
+    JSON.stringify({schema:2,externals:[path.join(path.dirname(root),"missing-external")]}),
+    JSON.stringify({schema:1,external:"relative/external"}),
+  ]) {
+    fs.writeFileSync(config,text);
+    const before=fs.readFileSync(config);
+    const state=localSaveState(project,{external:false});
+    assert.equal(state.unavailable,undefined,text);
+    assert.equal(state.slots,1);
+    assert.equal(state.externals,undefined);
+    assert.deepEqual(fs.readFileSync(config),before);
+    const shared=sharedState(root,{external:false});
+    assert.equal(shared.unavailable,undefined);
+    assert.equal(shared.slots,1);
+    assert.equal(shared.externals,undefined);
+    assert.deepEqual(fs.readFileSync(config),before);
+    const backup=backupLocalSaves(project,{external:false});
+    assert.equal(fs.readFileSync(path.join(backup.folder,path.basename(save)),"utf8"),"progress");
+    assert.equal(backup.externals,undefined);
+    assert.deepEqual(fs.readFileSync(config),before);
+    assert.equal(projectState(root,"mv",{external:false}).shared.unavailable,undefined);
+    // The legacy default stays strict for callers that explicitly ask for it.
+    assert.equal(localSaveState(project).unavailable,true);
+  }
+});

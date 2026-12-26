@@ -1,5 +1,17 @@
 # 开发交接文档（DEVLOG）
 
+## 2026-12-26 · 翻译主线范围收口：默认 GUI 撤下存档管理，失效外部配置不再阻断翻译流程（Yakusha开发 群）
+
+**基线**　`721996acc198f8b07ffcb568ba8f770b3a566fef`（固定 `origin/main`）；本地分支 `feat/translation-scope-focus`，从该 SHA 新建，只追加本地提交，未推送、未开 PR、未改写历史。工作树从固定基线新建，不修改主目录旧稿或其它 worktree。
+
+- **选择理由**　owner 明确产品聚焦游戏翻译与尽可能直接加载原存档。此前沿 M9 扩展的独立中文版、双向迁移、最多 8 个外部存档目录、逐项管理和手动备份让存档管理喧宾夺主；同时默认安装路径在 `installShared`/`installPortable` 与 GUI `projectState` 中会读取 `yakusha/save-paths.json`，旧配置损坏、缺失或指向不存在目录时会让扫描抛错并以 `unavailable` 阻断双入口安装。本轮先收口默认界面与主流程，再在保证旧数据兼容的前提下切断这条阻断。
+- **默认界面与主流程**　`gui/renderer/index.html` 与 `player.js` 撤下创建独立中文版、迁移存档、打开存档、备份存档、打开备份、外部存档目录添加/管理/清除按钮及迁移/外部目录对话框；首页存档区只保留只读的共用存档说明 `player.saveFact` 和本地路径/槽位数 `save-path`。`player.css` 删除对应弹窗样式。扫描、提取、翻译、校验、安装/卸载、本地双入口、原版启动、导出补丁、更新和快捷方式入口不变。中英文 `player.externalPair`、`player.unsafeSaves`、`player.externalPatch` 文案同步说明只备份/使用游戏自身存档，不再提已配置外部目录。
+- **后端边界与兼容**　`src/engines/save-files.js` 的 `inspectSaves`/`localSaveState`/`backupLocalSaves` 增加 `{external:false}` 选项；默认 GUI、`projectState`（经 `gui:project-state` 与 `gui:desktop-shortcut` 传入）、`installShared` 和 `installPortable` 全部显式走本地游戏存档路径，完全不读取 `save-paths.json`，因此旧配置缺失、损坏、指向不存在目录或链接时不会阻断安装/重装/启动状态/快捷方式/更新/卸载，也不会删除、迁移或改写旧配置、备份与存档。首次双入口的内部只读校验与安全备份保留。旧 schema 1/2 读取、`external/` 备份格式、`gui:external-saves`/`gui:backup-saves`/`gui:migration`/preload 入口、迁移与外部目录引擎函数继续保留；`src/engines/save-files.js`、`src/engines/migration.js`、`gui/main.js`、`gui/preload.js` 均加注释标明这是冻结兼容面，不得再接回默认流程或继续扩展。`projectState(root, engine)` 与 `sharedState(root)` 省略选项时保留旧外部行为供兼容调用与既有测试使用，默认 IPC 传入 `{external:false}`。
+- **测试**　重写 `test/gui-player.test.js`（3 条）以真实 `player.js` 假 DOM 证明默认页不存在上述入口、旧外部状态只显示本地只读状态且不触发存档 IPC、正常启动/快捷方式/安装确认只调用翻译主线命令；扩展 `test/external-saves.test.js`（损坏 JSON、缺失目录 schema 2、相对路径 schema 1 下本地扫描/备份跳过外部配置且保留配置字节，同时默认兼容 API 仍严格报错）；扩展 `test/shared-launch.test.js`（MV/MZ 旧配置损坏时 dry-run、首次双入口、更新、假 spawn 启动路径、卸载均成功并逐字节保留存档与配置）；扩展 `test/portable-engines.test.js`（RGSS/Kirikiri/Ren’Py 同样覆盖 dry-run、安装、更新、状态与卸载并保留配置与存档）；扩展 `test/gui-main.test.js`（MZ 与 RGSS/Kirikiri/Ren’Py 快捷方式路径及 `gui:project-state` 在损坏配置下成功且不改写配置）。`tools/gui-acceptance.mjs` 同步改为断言冻结控件不存在、不再点击手动备份/迁移，仅核对首次内部备份。
+- **文档**　更新 `docs/gui.md`（新增存档兼容与默认界面说明，历史迁移/外部目录章节标注冻结兼容）、`docs/roadmap.md`（M9 状态与范围校正，明确存档能力仅服务直接加载原存档、安装更新卸载不碰进度与最小安全备份；独立版、迁移、外部目录和手动备份冻结）、`docs/limitations.md`、`docs/games.md`、`CHANGELOG.md` 与本节。
+- **门禁与结果**　工作树 `git diff --check` 无问题；从提交后的固定 SHA 用 `git archive` 导出到无 `.git`、`node_modules`、`native/prebuilt` 的干净目录，按顺序以 Node 24.24.0 与 Node 22.24.0 完整运行 `node --test --test-reporter=spec "test/*.test.js"` 均为 **1318/1318** 通过（本机 Windows 验证将 `TEMP`/`TMP` 指向工作区内目录，并清除 `NODE_USE_ENV_PROXY` 以避免 Node 22 的代理实验警告污染测试 stderr）；提交内容扫描无禁用商业汉化工具专名及禁用缩写。工作树 clean。
+- **未验项**　未启动真实游戏或 Electron GUI；未做真实窗口点击验收（改用真实 `player.js` 在 Node/vm 假 DOM 中的行为测试与 IPC/IPC 状态测试）；启动路径验证为 MV/MZ 假 spawn 与三引擎启动前置状态/快捷方式，三引擎未实际运行 `启动中文版.exe` 预检；旧迁移/外部目录兼容入口仅以既有单元测试覆盖，未做真实旧用户配置升级演练。
+
 ## 2026-12-26 · 外部存档管理选择目录失败处理（Yakusha开发 群）
 
 **基线**　`c8159e25f29b84d1708d239c7f0a1e76c6d5afab`（当前 `origin/main`）；本地分支 `fix/external-save-pick-error`，只追加本地提交，未推送、未开 PR、未改写历史。工作树从固定基线新建，不修改主目录旧稿或其它 worktree。

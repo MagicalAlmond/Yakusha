@@ -1,6 +1,8 @@
-// Loads the real i18n, renderer and player scripts in a Node vm with a small
-// fake DOM. This exercises player.js's actual external-save dialog handlers and
-// state transitions instead of reimplementing them in the test.
+// Loads the real i18n, delivery, renderer and player scripts in a Node vm with
+// a small fake DOM. This exercises the default player page itself: save
+// management entries must be absent, the page exposes only read-only shared-save
+// status, and ordinary translation/delivery actions never invoke the frozen
+// save-management IPC channels.
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -104,7 +106,8 @@ class FakeElement {
   }
   focus() {}
   showModal() { this.open = true; }
-  close() {
+  close(returnValue) {
+    if (returnValue !== undefined) this.returnValue = returnValue;
     this.open = false;
     this.dispatch("close");
   }
@@ -137,9 +140,11 @@ function makePlayerDom() {
     return button;
   });
   const storage = makeStorage();
-  const externalCalls = [];
-  let externalHandler = async (_root, dirs) => ({ok: true, external: dirs[0] || "", externals: [...dirs]});
-  let pickHandler = async () => null;
+  const calls = [];
+  const record = (name, fn) => async (...args) => {
+    calls.push({name, args});
+    return fn(...args);
+  };
   const document = {
     body: new FakeElement("body"),
     documentElement: {lang: ""},
@@ -162,7 +167,7 @@ function makePlayerDom() {
     localStorage: storage,
     addEventListener() {},
     yakusha: {
-      run: async () => ({ok: true, outcome: "ok"}),
+      run: record("run", async () => ({ok: true, outcome: "ok"})),
       hasApiKey: async () => false,
       cancel: () => {},
       onProgress: () => {},
@@ -174,11 +179,11 @@ function makePlayerDom() {
       saveEntries: async () => ({ok: true, translated: 0, pendingCount: 0}),
       pickOpenFile: async () => null,
       pickSaveFile: async () => null,
+      pickDirectory: record("pickDirectory", async () => null),
       testProvider: async () => ({ok: true, latencyMs: 1, reply: "OK"}),
       testRemoteOcr: async () => ({ok: true, attempts: 1, confidence: 90, segments: 1}),
       loadGlossary: async () => ({ok: true, exists: false, file: "C:/games/alpha/yakusha/glossary.json", entries: []}),
       saveGlossary: async () => ({ok: true, exists: true, file: "C:/games/alpha/yakusha/glossary.json", entries: []}),
-      pickDirectory: async () => pickHandler(),
       pathForFile: () => "",
       resolveInput: async (value) => ({input: value, path: value, kind: "directory"}),
       logPath: async () => "C:/logs/yakusha/gui.log",
@@ -186,14 +191,11 @@ function makePlayerDom() {
       logTail: async () => ({ok: true, path: "C:/logs/yakusha/gui.log", lines: []}),
       listModels: async () => ({ok: true, models: []}),
       projectState: async () => ({ok: true, dictionary: {translated: 0, pending: 0, total: 0}, native: {installed: false, intact: true}}),
-      externalSaves: async (root, dirs) => {
-        externalCalls.push([root, dirs]);
-        return externalHandler(root, dirs);
-      },
-      backupSaves: async () => ({ok: true, backup: {files: 0, folder: "C:/games/alpha/yakusha/save-backups/x"}}),
-      openFolder: async () => true,
-      migration: async () => ({ok: false, message: "not used"}),
-      desktopShortcut: async () => ({ok: false}),
+      externalSaves: record("externalSaves", async () => ({ok: true, externals: []})),
+      backupSaves: record("backupSaves", async () => ({ok: true, backup: {files: 0, folder: "C:/games/alpha/yakusha/save-backups/x"}})),
+      openFolder: record("openFolder", async () => true),
+      migration: record("migration", async () => ({ok: false, message: "not used"})),
+      desktopShortcut: record("desktopShortcut", async () => ({ok: true, file: "C:/Desktop/Game - 中文版.lnk"})),
       memory: async () => ({ok: false}),
     },
   };
@@ -208,9 +210,7 @@ function makePlayerDom() {
   const player = window.playerView;
   assert.ok(player, "playerView should be exposed");
   return {
-    context, document, window, elements, storage, player, externalCalls,
-    setExternalHandler(handler) { externalHandler = handler; },
-    setPickHandler(handler) { pickHandler = handler; },
+    context, document, window, elements, storage, player, calls,
     setProject({root = "C:/games/alpha", engine = "mv", saves, shared} = {}) {
       const assign = (name, value) => `ui.${name} = ${value === undefined ? "undefined" : JSON.stringify(value)};`;
       vm.runInContext(
@@ -219,6 +219,14 @@ function makePlayerDom() {
         context
       );
     },
+    setUi(fields) {
+      for (const [name, value] of Object.entries(fields)) {
+        vm.runInContext(`ui.${name} = ${value === undefined ? "undefined" : JSON.stringify(value)};`, context);
+      }
+    },
+    saveCalls() {
+      return calls.filter(({name}) => ["externalSaves", "migration", "backupSaves", "openFolder", "pickDirectory"].includes(name));
+    },
   };
 }
 
@@ -226,26 +234,6 @@ const flush = async () => {
   await new Promise((resolve) => setImmediate(resolve));
   await new Promise((resolve) => setImmediate(resolve));
 };
-const plain = (value) => JSON.parse(JSON.stringify(value));
-
-function rows(dom) {
-  return dom.elements.get("external-saves-list").children;
-}
-
-function rowButtons(row) {
-  return row.children[1].children;
-}
-
-function rowPaths(dom) {
-  return rows(dom).map((row) => row.children[0].textContent);
-}
-
-async function openManager(dom) {
-  await dom.player.render();
-  await dom.elements.get("manage-external-saves").click();
-  assert.equal(dom.elements.get("external-saves-dialog").open, true);
-  return rows(dom);
-}
 
 async function initialize() {
   const dom = makePlayerDom();
@@ -254,236 +242,91 @@ async function initialize() {
   return dom;
 }
 
-test("player external manager: move up and move down send ordered arrays and update rows", async () => {
-  const dom = await initialize();
-  dom.setProject({saves: {dir: "C:/games/alpha/save", files: 3, slots: 3, externals: ["A", "B", "C"]}});
-  await openManager(dom);
-  assert.deepEqual(rowPaths(dom), ["A", "B", "C"]);
-  dom.setExternalHandler(async (_root, dirs) => ({ok: true, external: dirs[0] || "", externals: [...dirs]}));
+const REMOVED_IDS = [
+  "create-copy", "migrate-saves", "open-saves", "backup-saves", "open-backups",
+  "external-saves", "manage-external-saves", "clear-external-saves",
+  "migration", "external-saves-dialog",
+];
 
-  await rowButtons(rows(dom)[1])[0].click();
-  await flush();
-  assert.deepEqual(plain(dom.externalCalls.at(-1)), ["C:/games/alpha", ["B", "A", "C"]]);
-  assert.deepEqual(rowPaths(dom), ["B", "A", "C"]);
-
-  // B is now first; its second button moves it down.
-  await rowButtons(rows(dom)[0])[1].click();
-  await flush();
-  assert.deepEqual(plain(dom.externalCalls.at(-1)), ["C:/games/alpha", ["A", "B", "C"]]);
-  assert.deepEqual(rowPaths(dom), ["A", "B", "C"]);
-  assert.equal(rows(dom)[0].children[0].textContent, "A");
-});
-
-test("player external manager: removing one row keeps backend normalized results", async () => {
-  const dom = await initialize();
-  dom.setProject({saves: {dir: "C:/games/alpha/save", files: 3, slots: 3, externals: ["A", "B", "C"]}});
-  await openManager(dom);
-  dom.setExternalHandler(async (_root, dirs) => ({
-    ok: true,
-    external: "A",
-    externals: ["A", "/normalized/C", ...dirs.slice(2)],
-  }));
-  await rowButtons(rows(dom)[1])[2].click();
-  await flush();
-  assert.deepEqual(plain(dom.externalCalls.at(-1)), ["C:/games/alpha", ["A", "C"]]);
-  assert.deepEqual(rowPaths(dom), ["A", "/normalized/C"]);
-  assert.match(dom.elements.get("external-saves-status").textContent, /Removed external save folder: B/);
-});
-
-test("player external manager: adding a folder appends it and locks controls while IPC is pending", async () => {
-  const dom = await initialize();
-  dom.setProject({saves: {dir: "C:/games/alpha/save", files: 1, slots: 1, externals: ["A"]}});
-  await openManager(dom);
-  let resolveAdd;
-  const addGate = new Promise((resolve) => { resolveAdd = resolve; });
-  let addArgs;
-  dom.setPickHandler(async () => "D");
-  dom.setExternalHandler(async (root, dirs) => {
-    addArgs = [root, dirs];
-    await addGate;
-    return {ok: true, external: "A", externals: [...dirs]};
-  });
-  const pending = dom.elements.get("external-saves-add").click();
-  await flush();
-  assert.equal(dom.elements.get("external-saves-add").disabled, true);
-  assert.equal(dom.elements.get("external-saves-done").disabled, true);
-  for (const button of rowButtons(rows(dom)[0])) assert.equal(button.disabled, true);
-  await dom.elements.get("external-saves-done").click();
-  assert.equal(dom.elements.get("external-saves-dialog").open, true);
-  let prevented = false;
-  await dom.elements.get("external-saves-dialog").dispatch("cancel", {preventDefault() { prevented = true; }});
-  assert.equal(prevented, true);
-  resolveAdd();
-  await pending;
-  await flush();
-  assert.deepEqual(plain(addArgs), ["C:/games/alpha", ["A", "D"]]);
-  assert.deepEqual(rowPaths(dom), ["A", "D"]);
-  assert.equal(dom.elements.get("external-saves-add").disabled, false);
-  assert.equal(dom.elements.get("external-saves-done").disabled, false);
-  assert.equal(rowButtons(rows(dom)[0])[0].disabled, true);
-  assert.equal(rowButtons(rows(dom)[0])[1].disabled, false);
-  assert.equal(rowButtons(rows(dom)[0])[2].disabled, false);
-});
-
-test("player external manager: pending pickDirectory locks controls and blocks cancel", async () => {
-  const dom = await initialize();
-  dom.setProject({saves: {dir: "C:/games/alpha/save", files: 2, slots: 2, externals: ["A", "B"]}});
-  await openManager(dom);
-  const toastCount = dom.elements.get("toasts").children.length;
-  let resolvePick;
-  dom.setPickHandler(() => new Promise((resolve) => { resolvePick = resolve; }));
-  const pending = dom.elements.get("external-saves-add").click();
-  await flush();
-  assert.equal(dom.elements.get("external-saves-add").disabled, true);
-  assert.equal(dom.elements.get("external-saves-done").disabled, true);
-  for (const row of rows(dom)) {
-    for (const button of rowButtons(row)) assert.equal(button.disabled, true);
+test("default player page has no save-management entries and only read-only shared-save status", () => {
+  for (const id of REMOVED_IDS) {
+    assert.doesNotMatch(HTML, new RegExp('\\bid="' + id + '"'), "default page still exposes #" + id);
   }
-  let prevented = false;
-  await dom.elements.get("external-saves-dialog").dispatch("cancel", {preventDefault() { prevented = true; }});
-  assert.equal(prevented, true);
-  resolvePick(null);
-  await pending;
-  await flush();
-  assert.equal(dom.elements.get("external-saves-add").disabled, false);
-  assert.equal(dom.elements.get("external-saves-done").disabled, false);
-  assert.equal(rowButtons(rows(dom)[0])[1].disabled, false);
-  assert.equal(rowButtons(rows(dom)[0])[2].disabled, false);
-  assert.equal(rowButtons(rows(dom)[1])[0].disabled, false);
-  assert.deepEqual(rowPaths(dom), ["A", "B"]);
-  assert.equal(dom.elements.get("external-saves-status").textContent, "");
-  assert.equal(dom.elements.get("toasts").children.length, toastCount);
+  assert.match(HTML, /id="save-controls"/);
+  assert.match(HTML, /id="save-fact"[^>]*data-i18n="player\.saveFact"/);
+  assert.match(HTML, /id="save-path"/);
+  const controls = HTML.slice(HTML.indexOf('id="save-controls"'), HTML.indexOf('id="game-list"'));
+  assert.doesNotMatch(controls, /<button\b/, "save controls must not contain management buttons");
+  const i18nContext = {navigator: {language: "en"}};
+  vm.runInNewContext(fs.readFileSync(path.join(RENDERER, "i18n.js"), "utf8"), i18nContext);
+  const i18n = i18nContext.YAKUSHA_I18N;
+  assert.match(i18n.STRINGS.en["player.saveFact"], /save files/i);
+  assert.match(i18n.STRINGS.zh["player.saveFact"], /共用游戏自身存档/);
 });
 
-test("player external manager: pickDirectory rejection is handled, shows error, keeps rows and unlocks controls", async () => {
+test("legacy external-save state is rendered as read-only local status without invoking save IPC", async () => {
   const dom = await initialize();
-  dom.setProject({saves: {dir: "C:/games/alpha/save", files: 2, slots: 2, externals: ["A", "B"]}});
-  await openManager(dom);
-  const callsBefore = dom.externalCalls.length;
-  const toastsBefore = dom.elements.get("toasts").children.length;
-  const unhandled = [];
-  const onUnhandled = (reason) => { unhandled.push(reason); };
-  process.on("unhandledRejection", onUnhandled);
-  let pending;
-  try {
-    dom.setPickHandler(async () => { throw new Error("picker unavailable"); });
-    // Like a browser event handler, ignore the click promise to expose any leak.
-    pending = dom.elements.get("external-saves-add").click();
-    await flush();
-    await flush();
-    assert.deepEqual(unhandled, [], "pickDirectory rejection should be handled");
-    await pending;
-  } finally {
-    process.off("unhandledRejection", onUnhandled);
-    if (pending) await pending.catch(() => {});
-  }
-  await flush();
-  assert.deepEqual(rowPaths(dom), ["A", "B"]);
-  assert.equal(dom.externalCalls.length, callsBefore);
-  assert.equal(dom.elements.get("external-saves-status").textContent, "picker unavailable");
-  assert.equal(dom.elements.get("toasts").children.length, toastsBefore + 1);
-  const toast = dom.elements.get("toasts").children.at(-1);
-  assert.equal(toast.dataset.kind, "error");
-  assert.match(toast.textContent, /picker unavailable/);
-  assert.equal(dom.elements.get("external-saves-add").disabled, false);
-  assert.equal(dom.elements.get("external-saves-done").disabled, false);
-  assert.equal(rowButtons(rows(dom)[0])[0].disabled, true);
-  assert.equal(rowButtons(rows(dom)[0])[1].disabled, false);
-  assert.equal(rowButtons(rows(dom)[0])[2].disabled, false);
-
-  // The same controls remain usable after recovering from the rejection.
-  dom.setPickHandler(async () => "C");
-  await dom.elements.get("external-saves-add").click();
-  await flush();
-  assert.deepEqual(rowPaths(dom), ["A", "B", "C"]);
-  assert.deepEqual(plain(dom.externalCalls.at(-1)), ["C:/games/alpha", ["A", "B", "C"]]);
-  assert.equal(dom.elements.get("external-saves-status").textContent, "External save folder added: C");
-  assert.equal(dom.elements.get("external-saves-add").disabled, false);
-  assert.equal(dom.elements.get("external-saves-done").disabled, false);
-});
-
-test("player external manager: pickDirectory rejection without a message uses the localized fallback", async () => {
-  const dom = await initialize();
-  dom.setProject({saves: {dir: "C:/games/alpha/save", files: 1, slots: 1, externals: ["A"]}});
-  await openManager(dom);
-  dom.setPickHandler(async () => { throw ""; });
-  await dom.elements.get("external-saves-add").click();
-  await flush();
-  assert.deepEqual(rowPaths(dom), ["A"]);
-  assert.equal(dom.elements.get("external-saves-status").textContent,
-    "Could not choose an external save folder. Check permissions and try again.");
-  assert.match(dom.elements.get("toasts").children.at(-1).textContent, /Could not choose an external save folder/);
-  assert.equal(dom.elements.get("external-saves-add").disabled, false);
-  assert.equal(dom.elements.get("external-saves-done").disabled, false);
-});
-
-test("player external manager: IPC failures and throw keep rows and unlock controls", async () => {
-  const dom = await initialize();
-  dom.setProject({saves: {dir: "C:/games/alpha/save", files: 2, slots: 2, externals: ["A", "B"]}});
-  await openManager(dom);
-  dom.setExternalHandler(async () => ({ok: false, message: "duplicate folder"}));
-  await rowButtons(rows(dom)[0])[1].click();
-  await flush();
-  assert.deepEqual(rowPaths(dom), ["A", "B"]);
-  assert.equal(dom.elements.get("external-saves-status").textContent, "duplicate folder");
-  assert.match(dom.elements.get("toasts").children.at(-1).textContent, /duplicate folder/);
-  assert.equal(dom.elements.get("external-saves-done").disabled, false);
-
-  dom.setExternalHandler(async () => { throw new Error("disk busy"); });
-  await rowButtons(rows(dom)[1])[2].click();
-  await flush();
-  assert.deepEqual(rowPaths(dom), ["A", "B"]);
-  assert.equal(dom.elements.get("external-saves-status").textContent, "disk busy");
-  assert.match(dom.elements.get("toasts").children.at(-1).textContent, /disk busy/);
-  assert.equal(dom.elements.get("external-saves-done").disabled, false);
-  assert.deepEqual(plain(dom.externalCalls.map(([, dirs]) => dirs)), [["B", "A"], ["A"]]);
-});
-
-test("player external manager: closing refreshes state, clears manager and reopening reads latest list", async () => {
-  const dom = await initialize();
-  dom.setProject({saves: {dir: "C:/games/alpha/save", files: 2, slots: 2, externals: ["A", "B"]}, engine: "mv"});
-  await openManager(dom);
-  const refreshCalls = [];
-  const original = dom.context.refreshProjectState;
-  dom.context.refreshProjectState = async (root, engine) => {
-    refreshCalls.push([root, engine]);
-    return original(root, engine);
-  };
-  dom.window.yakusha.projectState = async () => ({
-    ok: true,
-    dictionary: {translated: 0, pending: 0, total: 0, exists: false},
-    native: {installed: false, intact: true},
-    saves: {dir: "C:/games/alpha/save", files: 3, slots: 3, externals: ["A", "B", "C"]},
+  dom.setProject({
+    saves: {
+      dir: "C:/games/alpha/save",
+      files: 2,
+      slots: 2,
+      backups: "C:/games/alpha/yakusha/save-backups",
+      externals: ["D:/legacy-external-save"],
+    },
   });
-  await dom.elements.get("external-saves-done").click();
-  await flush();
-  assert.equal(dom.elements.get("external-saves-dialog").open, false);
-  assert.deepEqual(refreshCalls, [["C:/games/alpha", "mv"]]);
-  assert.deepEqual(rowPaths(dom), ["A", "B"]);
-  assert.match(dom.elements.get("save-path").textContent, /A/);
-  assert.match(dom.elements.get("save-path").textContent, /C/);
-  await openManager(dom);
-  assert.deepEqual(rowPaths(dom), ["A", "B", "C"]);
+  await dom.player.render();
+  assert.equal(dom.elements.get("save-controls").hidden, false);
+  assert.match(dom.elements.get("save-path").textContent, /C:\/games\/alpha\/save/);
+  assert.match(dom.elements.get("save-path").textContent, /Saves · 2 slots/);
+  assert.doesNotMatch(dom.elements.get("save-path").textContent, /legacy-external-save/);
+  for (const id of REMOVED_IDS) assert.equal(dom.document.getElementById(id), null);
+  assert.deepEqual(dom.saveCalls(), []);
 });
 
-test("player external manager: currentExternals supports saves.externals, legacy saves.external and shared.externals", async () => {
+test("normal launch, shortcut and install-confirm actions never call frozen save-management IPC", async () => {
   const dom = await initialize();
-  // Modern external-engine shape.
-  dom.setProject({saves: {dir: "C:/games/alpha/game/saves", files: 2, slots: 2, externals: ["S1", "S2"]}});
-  await openManager(dom);
-  assert.deepEqual(rowPaths(dom), ["S1", "S2"]);
-  await dom.elements.get("external-saves-done").click();
-  await flush();
+  dom.setProject({
+    root: "C:/games/alpha",
+    engine: "mv",
+    saves: {dir: "C:/games/alpha/save", files: 2, slots: 2, backups: "C:/games/alpha/yakusha/save-backups"},
+    shared: {launcher: "C:/games/alpha/启动中文版.exe", target: "Game.exe", slots: 2},
+  });
+  dom.setUi({
+    launchers: ["Game.exe"],
+    installed: true,
+    extracted: true,
+    pending: 0,
+    total: 10,
+    translatedCount: 10,
+    verified: true,
+    repair: false,
+    capabilities: {launch: true, runtime: "plugin"},
+  });
+  await dom.player.render();
+  assert.equal(dom.elements.get("play-original").hidden, false);
+  assert.equal(dom.elements.get("desktop-shortcut").hidden, false);
+  assert.equal(dom.elements.get("export-patch").hidden, false);
 
-  // Legacy single string from older save-paths schema.
-  dom.setProject({saves: {dir: "C:/games/alpha/game/saves", files: 1, slots: 1, external: "Legacy"}});
-  await openManager(dom);
-  assert.deepEqual(rowPaths(dom), ["Legacy"]);
-  await dom.elements.get("external-saves-done").click();
+  await dom.elements.get("desktop-shortcut").click();
   await flush();
+  assert.ok(dom.calls.some(({name}) => name === "desktopShortcut"));
 
-  // MV/MZ shared state with externals, and no ui.saves.
-  dom.setProject({engine: "mz", shared: {launcher: "www/启动中文版.exe", target: "Game.exe", slots: 2, externals: ["Shared1", "Shared2"]}});
-  await openManager(dom);
-  assert.deepEqual(rowPaths(dom), ["Shared1", "Shared2"]);
+  await dom.elements.get("play-original").click();
+  await flush();
+  const launch = dom.calls.find(({name, args}) => name === "run" && args[0] === "launch");
+  assert.ok(launch, "launching the original entry must use the normal launch command");
+
+  // Installing an update (dual-entry install) asks for confirmation, then runs
+  // only the translation install command.
+  dom.setUi({verified: true, pending: 0});
+  const installing = dom.elements.get("play-dual").click();
+  await flush();
+  assert.equal(dom.elements.get("player-confirm").open, true);
+  dom.elements.get("player-confirm").close("yes");
+  await installing;
+  await flush();
+  assert.ok(dom.calls.some(({name, args}) => name === "run" && args[0] === "install"));
+  assert.ok(dom.calls.some(({name, args}) => name === "run" && args[0] === "launch"));
+  assert.deepEqual(dom.saveCalls(), []);
 });

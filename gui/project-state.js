@@ -24,9 +24,12 @@ import { localSaveState } from "../src/engines/save-files.js";
 /**
  * @param {string} root project root
  * @param {string} [engine] engine id reported by scan
+ * @param {{external?: boolean}} [options] Default GUI passes `{external:false}`
+ *   so old `save-paths.json` files never affect status or block install/launch.
+ *   Omitting it keeps the frozen external-directory behavior for old callers.
  * @returns {{ ok: true, dictionary: { exists: boolean, translated: number, pending: number, total: number }, native: { installed: boolean, intact: boolean } } | { ok: false, error: { code: string, message: string } }}
  */
-export function projectState(root, engine) {
+export function projectState(root, engine, options = {}) {
   const result = {
     ok: true,
     installed: false,
@@ -60,7 +63,7 @@ export function projectState(root, engine) {
     }
   }
 
-  if (externalEngine(engine)) result.saves=localSaveState({root,engine});
+  if (externalEngine(engine)) result.saves=localSaveState({root,engine}, options);
   try {
     const portable=portableState({root,engine},pairs);
     if (portable) {
@@ -73,7 +76,7 @@ export function projectState(root, engine) {
       result.installed = result.native.installed && result.native.intact;
       result.needsRepair = result.native.installed && !result.installed;
     } else if (engine === "mz" || engine === "mv") {
-      if (process.platform === "win32") result.shared = sharedState(root);
+      if (process.platform === "win32") result.shared = sharedState(root, options);
       const project = { pluginDir: path.join(root, "js", "plugins"), pluginsFile: path.join(root, "js", "plugins.js") };
       if (engine === "mv" && bundledMvVersion(root)) {
         Object.assign(project, {root, bundled:true, indexPath:path.join(root, "index.html"), pluginsFile:null});

@@ -49,6 +49,9 @@ contextBridge.exposeInMainWorld(WORLD, {
   logPath: () => ipcRenderer.invoke("gui:log-path"),
   logTail: () => ipcRenderer.invoke("gui:log-tail"),
   openFolder: (root) => ipcRenderer.invoke("gui:open-folder", root),
+  // Frozen compatibility APIs kept for old renderer builds and tests. The
+  // default player page exposes no save-management controls and does not call
+  // backupSaves/externalSaves/migration.
   backupSaves: (root) => ipcRenderer.invoke("gui:backup-saves", root),
   externalSaves: (root, dir) => ipcRenderer.invoke("gui:external-saves", { root, dir }),
   migration: (request) => ipcRenderer.invoke("gui:migration", request),

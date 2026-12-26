@@ -194,6 +194,51 @@ function editShortcutArguments(file,base,value) {
 }
 
 for (const engine of ["rgss","krkr","renpy"]) {
+  test(engine+" product install, update, launch state and uninstall ignore broken external save config",async t=>{
+    const {cmd,root,dictionary}=await setup(t,engine);
+    const rel={
+      rgss:"Save1.rvdata",
+      krkr:"savedata/data0.bmp",
+      renpy:"game/saves/1-2-LT1.save",
+    }[engine];
+    const saveFile=path.join(root,...rel.split("/"));
+    fs.mkdirSync(path.dirname(saveFile),{recursive:true});
+    fs.writeFileSync(saveFile,"original progress");
+    const config=path.join(root,"yakusha","save-paths.json");
+    fs.mkdirSync(path.dirname(config),{recursive:true});
+    fs.writeFileSync(config,"{broken external config");
+    const beforeConfig=fs.readFileSync(config);
+    const beforeSave=fs.readFileSync(saveFile);
+    assert.ok((await cmd("install",{dual:true,"dry-run":true})).ok);
+    const installed=await cmd("install",{dual:true});
+    assert.ok(installed.ok,installed.error?.message);
+    assert.equal(installed.shared.slots,1);
+    assert.equal(fs.readFileSync(path.join(installed.shared.backup.folder,...rel.split("/")),"utf8"),"original progress");
+    assert.deepEqual(fs.readFileSync(config),beforeConfig);
+    assert.deepEqual(fs.readFileSync(saveFile),beforeSave);
+    const state=projectState(root,engine,{external:false});
+    assert.equal(state.ok,true);
+    assert.equal(state.installed,true);
+    assert.equal(state.shared?.external,true);
+    assert.equal(state.saves.unavailable,undefined);
+    assert.equal(state.saves.slots,1);
+    assert.equal(state.saves.externals,undefined);
+    assert.deepEqual(fs.readFileSync(config),beforeConfig);
+    const updated=await cmd("install");
+    assert.ok(updated.ok,updated.error?.message);
+    assert.equal(updated.shared?.external,true);
+    assert.deepEqual(fs.readFileSync(config),beforeConfig);
+    assert.deepEqual(fs.readFileSync(saveFile),beforeSave);
+    const removed=await cmd("uninstall");
+    assert.ok(removed.ok,removed.error?.message);
+    assert.equal(projectState(root,engine,{external:false}).installed,false);
+    assert.deepEqual(fs.readFileSync(config),beforeConfig);
+    assert.deepEqual(fs.readFileSync(saveFile),beforeSave);
+    assert.ok(fs.existsSync(dictionary));
+  });
+}
+
+for (const engine of ["rgss","krkr","renpy"]) {
   test(engine+" backs up game-local slots and metadata once, separately from packages",async t=>{
     const {root,cmd,zip}=await setup(t,engine);
     const project={root,engine};

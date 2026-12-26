@@ -428,13 +428,11 @@ async function runChain(cdp, chain, dir, logFile, artifacts, timeout) {
     await wait('$("player-confirm").open && $("confirm-info").textContent.includes("YakushaPatch")',"install pair");
     await clickJs(cdp,"#confirm-yes");
     await wait('!playerView.busy() && ui.shared?.external && !$("play-original").hidden && !$("desktop-shortcut").hidden',"dual launch controls");
-    await wait('ui.saves?.slots===1 && !$("backup-saves").hidden && !$("open-backups").hidden',"local save controls");
+    await wait('ui.saves?.slots===1 && !$("save-controls").hidden && $("save-path").textContent.includes("1")',"local save status");
+    await wait('!$("backup-saves") && !$("open-backups") && !$("external-saves") && !$("manage-external-saves") && !$("clear-external-saves")',"frozen save controls hidden");
     const parent=path.join(dir,"yakusha","save-backups");
-    if (fs.readdirSync(parent).length!==1) throw Error("First install should back up once");
-    await clickJs(cdp,"#backup-saves");
-    await wait('!$("backup-saves").disabled',"manual save backup");
     const copies=fs.readdirSync(parent);
-    if (copies.length!==2 || copies.some(name=>fs.readFileSync(path.join(parent,name,slot),"utf8")!=="original slot")) throw Error("Save backup mismatch");
+    if (copies.length!==1 || copies.some(name=>fs.readFileSync(path.join(parent,name,slot),"utf8")!=="original slot")) throw Error("Save backup mismatch");
     await capture(cdp,path.join(artifacts,chain.id+"-pair.png"));
     await clickJs(cdp,"#play-restore");
     await wait('$("player-confirm").open',"uninstall launchers");
@@ -1070,27 +1068,10 @@ async function checkPlaythrough(cdp, root, shots, timeout) {
       await click("#confirm-yes");
     }
     await wait('ui.installed && !playerView.busy()', "applied");
-    await wait('ui.shared?.target==="Game.exe" && !$("play-original").hidden && $("open-saves").textContent.includes("1")',"shared saves");
+    await wait('ui.shared?.target==="Game.exe" && !$("play-original").hidden && $("save-path").textContent.includes("1")',"shared saves");
+    await wait('!$("create-copy") && !$("migrate-saves") && !$("backup-saves") && !$("open-backups") && !$("external-saves")',"default page has no save management");
     const backups = path.join(root,"yakusha","save-backups");
     if (fs.readdirSync(backups).length !== 1 || !fs.existsSync(path.join(root,"启动中文版.exe"))) throw new Error("Missing first install backup or launcher");
-    await click("#backup-saves");
-    await wait('!$("backup-saves").disabled', "manual backup");
-    if (fs.readdirSync(backups).length !== 2) throw new Error("Manual backup failed");
-    await wait('!$("create-copy").hidden && !$("migrate-saves").hidden',"migration controls");
-    const copy = root + "-independent";
-    const migrate = async request => {
-      const result = await cdp.evaluate("window.yakusha.migration("+JSON.stringify({source:root,target:copy,...request})+")");
-      if (!result.ok) throw new Error("Migration failed: "+result.message);
-      return result;
-    };
-    await migrate({action:"create",exe:"Game.exe"});
-    const slot = "save/file1.rmmzsave";
-    if (fs.existsSync(path.join(copy,slot)) || !fs.existsSync(path.join(copy,"启动中文版.exe"))) throw new Error("Invalid copy");
-    const preview = await migrate({action:"preview"});
-    if (!preview.rows.some(r=>r.path===slot && r.status==="source-only")) throw new Error("Missing slot");
-    await migrate({action:"apply",token:preview.token,paths:[slot]});
-    const reverse = await migrate({action:"preview",source:copy,target:root});
-    if (!reverse.rows.some(r=>r.path===slot && r.status==="same")) throw new Error("Migration mismatch");
     await click("#export-patch");
     await wait('$("player-confirm").open && $("confirm-info").textContent.includes("YakushaPatch") && $("confirm-info").textContent.includes("Game.exe")', "offline patch preview");
     await capture(cdp,path.join(shots,"patch-preview.png"));

@@ -322,7 +322,7 @@ function registerIpc() {
       if (process.platform !== "win32" || typeof root !== "string" || !path.isAbsolute(root)) return {ok:false};
       const result = detectProject(root);
       if (!result.ok) return {ok:false};
-      const {shared,installed} = projectState(result.project.root,result.adapter.id);
+      const {shared,installed} = projectState(result.project.root,result.adapter.id,{external:false});
       if (!installed || !shared?.target) return {ok:false};
       const {target} = shared;
       const cwd = shared.external ? result.project.root : launchDirectory(result.project);
@@ -357,6 +357,10 @@ function registerIpc() {
       return {ok:false};
     } catch (error) { return {ok:false,message:error.message}; }
   });
+  // Frozen compatibility-only channels below (`gui:migration`,
+  // `gui:backup-saves`, `gui:external-saves`) stay for old IPC clients and
+  // existing tests. The default renderer no longer exposes or invokes them;
+  // do not wire them into default install, launch or shortcut flows.
   ipcMain.handle("gui:migration", async (_event, request) => {
     if (activeRun) return {ok:false, message:"Another operation is in progress."};
     const {action,source,target,exe,token,paths} = request || {};
@@ -412,9 +416,12 @@ function registerIpc() {
       return {ok:true, external:externals[0] || "", externals};
     } catch (error) { return {ok:false, message:error.message}; }
   });
+  // Default GUI uses the game's own save layout only. Old save-paths.json
+  // files are never read in this status path, so corrupt or missing external
+  // directories cannot block install, launch or shortcut creation.
   ipcMain.handle("gui:project-state", async (_event, root, engine) => {
     try {
-      const state = projectState(String(root || ""), typeof engine === "string" ? engine : undefined);
+      const state = projectState(String(root || ""), typeof engine === "string" ? engine : undefined, {external:false});
       if (state.ok && root) {
         try {
           const folder = launchDirectory({ root });

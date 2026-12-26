@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import {EventEmitter} from "node:events";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -10,6 +11,7 @@ import {GAME_LAUNCHER, listExecutables} from "../src/engines/launch.js";
 import {backupSaves, sharedState, installShared} from "../src/engines/rm/shared.js";
 import {renderPlugin} from "../src/core/install.js";
 import {runGuiCommand} from "../gui/handlers.js";
+import {projectState} from "../gui/project-state.js";
 
 function game(t,engine = "mv") {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(),"yakusha-dual-"));
@@ -64,8 +66,55 @@ for (const engine of ["mv","mz"]) test(engine+" dual setup backs up once, surviv
   assert.equal(fs.readdirSync(sharedState(now).backups).length,2);
 });
 
-test("dual install refuses ambiguous targets and never overwrites or removes an unrelated executable", t=>{
-  const {host,starter} = game(t);
+for (const engine of ["mv","mz"]) test(engine+" product flow ignores broken external save config and preserves saves/config",async t=>{
+  const {host,root,save,slot} = game(t,engine);
+  const config=path.join(root,"yakusha","save-paths.json");
+  fs.mkdirSync(path.dirname(config),{recursive:true});
+  fs.writeFileSync(config,JSON.stringify({schema:2,externals:[path.join(path.dirname(host),"missing-external")]}));
+  const beforeConfig=fs.readFileSync(config);
+  const beforeSave=fs.readFileSync(path.join(save,slot));
+  const command=flags=>runGuiCommand("install",[host],{flags});
+  assert.ok((await command({dual:true,"dry-run":true})).ok);
+  const setup=await command({dual:true});
+  assert.ok(setup.ok,setup.error?.message);
+  assert.equal(setup.shared.backup.files,2);
+  assert.deepEqual(fs.readFileSync(config),beforeConfig);
+  assert.deepEqual(fs.readFileSync(path.join(save,slot)),beforeSave);
+  const state=projectState(root,engine,{external:false});
+  assert.equal(state.shared.unavailable,undefined);
+  assert.equal(state.shared.target,"Game.exe");
+  assert.equal(state.shared.slots,1);
+  assert.equal(state.shared.externals,undefined);
+  assert.deepEqual(fs.readFileSync(config),beforeConfig);
+  const update=await command({});
+  assert.ok(update.ok,update.error?.message);
+  assert.equal(update.shared.backup,undefined);
+  assert.equal(sharedState(root,{external:false}).target,"Game.exe");
+  assert.equal(sharedState(root,{external:false}).slots,1);
+  // The launch path resolves the original executable without consulting the
+  // frozen external save configuration; spawn is faked, no game starts.
+  const {project,adapter}=detectProject(host);
+  const calls=[];
+  await adapter.launch(project,{platform:"win32",spawn(exe,args,options){
+    calls.push({exe,args,options});
+    const child=new EventEmitter();
+    child.pid=4321;
+    child.unref=()=>{};
+    queueMicrotask(()=>child.emit("spawn"));
+    return child;
+  }});
+  assert.equal(calls.length,1);
+  assert.equal(calls[0].exe,path.join(host,"Game.exe"));
+  assert.deepEqual(fs.readFileSync(config),beforeConfig);
+  assert.deepEqual(fs.readFileSync(path.join(save,slot)),beforeSave);
+  const removed=await runGuiCommand("uninstall",[host],{flags:{}});
+  assert.ok(removed.ok,removed.error?.message);
+  assert.deepEqual(fs.readFileSync(config),beforeConfig);
+  assert.deepEqual(fs.readFileSync(path.join(save,slot)),beforeSave);
+  assert.equal(fs.readFileSync(path.join(setup.shared.backup.folder,slot),"utf8"),"progress");
+});
+
+test("dual install refuses ambiguous targets and never overwrites or removes an unrelated executable", t=>{  const {host,starter} = game(t);
   const {project,adapter} = detectProject(host);
   const install = exe=>adapter.installRuntime(project,{dual:true,exe});
   fs.writeFileSync(path.join(host,"工具.exe"),"tool");

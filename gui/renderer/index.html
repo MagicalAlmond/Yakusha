@@ -138,15 +138,8 @@
               <button id="play-import" type="button" data-i18n="player.import">Import translation</button>
               <button id="export-patch" type="button" data-i18n="player.exportPatch" hidden></button>
               <button id="desktop-shortcut" type="button" data-i18n="player.shortcut" hidden></button>
-              <button id="create-copy" type="button" data-i18n="player.createCopy" hidden></button>
-              <button id="migrate-saves" type="button" data-i18n="player.migrate" hidden></button>
               <div id="save-controls" hidden>
-                <button id="open-saves" type="button" hidden></button>
-                <button id="backup-saves" type="button" data-i18n="player.backup" hidden></button>
-                <button id="open-backups" type="button" data-i18n="player.backups" hidden></button>
-                <button id="external-saves" type="button" data-i18n="player.externalSaves" hidden></button>
-                <button id="manage-external-saves" type="button" data-i18n="player.manageExternalSaves" hidden></button>
-                <button id="clear-external-saves" type="button" data-i18n="player.clearExternalSaves" hidden></button>
+                <span id="save-fact" data-i18n="player.saveFact"></span>
                 <span id="save-path" dir="auto"></span>
               </div>
             </div>
@@ -590,33 +583,6 @@
   <script src="i18n.js"></script>
   <script src="delivery.js"></script>
   <script src="recent.js"></script>
-  <dialog id="migration" aria-labelledby="migration-heading">
-    <h2 id="migration-heading" data-i18n="player.migrate"></h2>
-    <p id="migration-route"></p>
-    <div class="hero-actions">
-      <button class="btn" id="migration-reverse" type="button" data-i18n="player.reverse"></button>
-      <button class="btn" id="migration-refresh" type="button" data-i18n="player.refreshPreview"></button>
-    </div>
-    <p data-i18n="player.migrationHelp"></p>
-    <div id="migration-rows"></div>
-    <footer>
-      <p id="migration-status" role="status"></p>
-      <div class="hero-actions">
-        <button class="btn" id="migration-close" type="button" data-i18n="player.dismiss"></button>
-        <button class="btn primary" id="migration-apply" type="button" data-i18n="player.applyMigration" disabled></button>
-      </div>
-    </footer>
-  </dialog>
-  <dialog id="external-saves-dialog" aria-labelledby="external-saves-title">
-    <h2 id="external-saves-title" data-i18n="player.manageExternalSaves"></h2>
-    <p data-i18n="player.externalManagerHelp"></p>
-    <div id="external-saves-list"></div>
-    <p id="external-saves-status" role="status"></p>
-    <footer class="hero-actions">
-      <button class="btn" id="external-saves-add" type="button" data-i18n="player.externalAdd"></button>
-      <button class="btn primary" id="external-saves-done" type="button" data-i18n="player.externalDone"></button>
-    </footer>
-  </dialog>
   <dialog id="launch-choice" aria-labelledby="launch-heading">
     <h2 id="launch-heading" data-i18n="player.chooseExe"></h2>
     <p data-i18n="player.exeHelp"></p>

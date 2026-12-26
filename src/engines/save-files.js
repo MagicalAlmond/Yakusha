@@ -1,6 +1,11 @@
-// Only inspect well-known paths under the game plus one user-selected external
-// save directory. Never evaluate game settings or follow a configured save
-// path into a player's other profiles. Links and hard links are rejected.
+// Save discovery for the game's own well-known paths plus a frozen legacy
+// external-directory capability. Product paths (default GUI, install,
+// reinstall, launch, shortcut and uninstall) call these functions with
+// `{external:false}`: they must never read `save-paths.json`, so an old
+// missing, damaged or stale external configuration cannot block translation.
+// The external helpers below stay for old schema 1/2 data, existing backups
+// and explicit compatibility callers; do not add them to the default flow.
+// Links and hard links are rejected in the game's own save paths as well.
 import fs from "node:fs";
 import path from "node:path";
 import {assertInsideRoot} from "../core/paths.js";
@@ -101,6 +106,12 @@ function checkConfigFile(file) {
   return stat;
 }
 
+/**
+ * Validate one legacy external-save directory. Frozen compatibility: keep
+ * old config/backup access working, but do not call it from product flows.
+ * @param {{root: string, engine?: string}} project
+ * @param {string} dir
+ */
 export function validateExternalSaveDir(project,dir) {
   if (typeof dir!=="string" || !path.isAbsolute(dir) || dir.includes("\0")) invalid("External save directory must be an absolute path");
   const resolved=path.resolve(dir);
@@ -132,10 +143,13 @@ export function externalPrefix(count,index) {
   return count===1 ? "external/" : "external/"+(index+1)+"/";
 }
 
-// Read and validate opt-in external save directories. Missing config means no
-// external directories; malformed or linked metadata is refused rather than
-// silently ignored. Schema 1 (single string) stays readable for compatibility;
-// schema 2 stores an ordered list of 2..MAX_EXTERNAL_DIRS directories.
+/**
+ * Frozen compatibility reader for `yakusha/save-paths.json` (schema 1 single
+ * string, schema 2 ordered list). Keeps old external-directory configs and
+ * backups readable; the default product no longer exposes or requires this.
+ * @param {{root: string, engine?: string}} project
+ * @returns {string[]} resolved external directories in configured order
+ */
 export function externalSaveDirs(project) {
   const dir=home(project);
   if (!dir) return [];
@@ -163,6 +177,12 @@ export function externalSaveDir(project) {
   return dirs.length ? dirs[0] : null;
 }
 
+/**
+ * Frozen compatibility writer for old schema 1/2 external-directory configs.
+ * Never called by default GUI or install/launch/shortcut paths.
+ * @param {{root: string, engine?: string}} project
+ * @param {string[]} dirs
+ */
 export function setExternalSaveDirs(project,dirs) {
   if (!Array.isArray(dirs) || dirs.length>MAX_EXTERNAL_DIRS) invalid("Invalid external save directory list");
   const resolved=canonicalExternalDirs(project,dirs);
@@ -186,6 +206,7 @@ export function setExternalSaveDirs(project,dirs) {
   return resolved;
 }
 
+/** Legacy single-directory compatibility wrapper. */
 export function setExternalSaveDir(project,dir) {
   if (dir===null) {
     setExternalSaveDirs(project,[]);
@@ -194,7 +215,7 @@ export function setExternalSaveDir(project,dir) {
   return setExternalSaveDirs(project,[dir])[0];
 }
 
-function scan(project) {
+function scan(project, options = {}) {
   const layout=layouts[project.engine];
   if (!layout) invalid("Unsupported save layout");
   checkRoot(project);
@@ -218,7 +239,9 @@ function scan(project) {
     }
     if (files.length>before) locations.push(dir);
   }
-  const externals=externalSaveDirs(project);
+  // Compatibility callers may still opt into old external-directory configs.
+  // Product callers pass {external:false} and never inspect save-paths.json.
+  const externals=options.external===false ? [] : externalSaveDirs(project);
   let externalFiles=0;
   for (let index=0;index<externals.length;index+=1) {
     const root=validateExternalSaveDir(project,externals[index]);
@@ -238,22 +261,42 @@ function scan(project) {
   return {parent,files,slots:slots.size,dir,external:externals[0] || "",externals};
 }
 
-export function inspectSaves(project) {
-  const {dir,files,slots,parent,external,externals}=scan(project);
+/**
+ * Inspect save files and slots. Defaults to the legacy external-directory
+ * behavior for compatibility tests and callers; pass `{external:false}` for
+ * the default product path (game's own save layout only).
+ * @param {{root: string, engine: string}} project
+ * @param {{external?: boolean}} [options]
+ */
+export function inspectSaves(project, options = {}) {
+  const {dir,files,slots,parent,external,externals}=scan(project, options);
   return {dir,files,slots,backups:fs.existsSync(parent) ? parent : "",external,externals};
 }
 
-export function localSaveState(project) {
+/**
+ * Non-throwing save-state view for GUI status. `{external:false}` keeps the
+ * default product independent of old `save-paths.json` files.
+ * @param {{root: string, engine: string}} project
+ * @param {{external?: boolean}} [options]
+ */
+export function localSaveState(project, options = {}) {
   try {
-    const {dir,files,slots,backups,external,externals}=inspectSaves(project);
+    const {dir,files,slots,backups,external,externals}=inspectSaves(project, options);
     return {dir,files:files.length,slots,backups,...(externals.length ? {external,externals} : {})};
   } catch {
     return {unavailable:true};
   }
 }
 
-export function backupLocalSaves(project) {
-  const {parent,files,slots,external,externals}=scan(project);
+/**
+ * Create one immutable snapshot under `yakusha/save-backups/`. Product flows
+ * use `{external:false}`; omitting it preserves the frozen external-directory
+ * compatibility behavior for explicit callers.
+ * @param {{root: string, engine: string}} project
+ * @param {{external?: boolean}} [options]
+ */
+export function backupLocalSaves(project, options = {}) {
+  const {parent,files,slots,external,externals}=scan(project, options);
   if (!files.length) return null;
   fs.mkdirSync(parent,{recursive:true});
   const stage=fs.mkdtempSync(path.join(parent,".incomplete-"));

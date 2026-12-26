@@ -1,3 +1,9 @@
+// FROZEN COMPATIBILITY ONLY (2026-12-26 scope correction). Independent
+// Chinese copies, bidirectional save migration and external-directory pairing
+// are not part of the default product or future roadmap. The default GUI no
+// longer exposes them and normal install/launch/shortcut flows never call this
+// module. Keep it, its data formats and its tests for old GUI IPC clients and
+// existing copies/backups; do not extend this file as a product feature.
 import fs from "node:fs";
 import path from "node:path";
 import {createHash} from "node:crypto";
