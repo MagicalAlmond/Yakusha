@@ -106,6 +106,45 @@ test("image override replacement paths stay inside the game root", () => {
   assert.deepEqual(built.files[0].data, fs.readFileSync(inside));
 });
 
+test("image overrides accept double-dot name prefixes but reject parent segments", () => {
+  const game = project();
+  const source = "graphic/frame/interface/title/title_bt_newgame.png";
+  fs.mkdirSync(path.join(game.root, "..buttons"));
+  for (const name of ["..btn.png", "..buttons/new.png"]) {
+    fs.writeFileSync(path.join(game.root, name), png);
+    assert.equal(saveImageOverride(game, source, name).replacement, name);
+    const built = buildImageOverrides(game);
+    assert.deepEqual(built.problems, []);
+    assert.deepEqual(built.files[0].data, png);
+  }
+  assert.throws(() => saveImageOverride(game, source, "..buttons/../..btn.png"), { code: "E_IMAGE_REPLACEMENT" });
+});
+
+test("image overrides retain project-relative paths when the game root is a junction", () => {
+  const game = project();
+  const parent = fs.mkdtempSync(path.join(os.tmpdir(), "yakusha-krkr-alias-"));
+  made.push(parent);
+  const root = path.join(parent, "game");
+  fs.symlinkSync(game.root, root, "junction");
+  const dataDir = path.join(root, "data");
+  const archive = path.join(dataDir, "data.xp3");
+  const alias = { root, dataDir, archives: [archive] };
+  fs.writeFileSync(archive, buildXp3([{ name: "start.png", data: png }, { name: "exit.png", data: png }]));
+  const start = rgbaPng(255, 0, 0);
+  const exit = rgbaPng(0, 255, 0);
+  fs.writeFileSync(path.join(dataDir, "new.png"), start);
+  fs.writeFileSync(path.join(root, "quit.png"), exit);
+  saveImageOverride(alias, "start.png", "data/new.png");
+  const saved = saveImageOverride(alias, "exit.png", path.join(root, "quit.png"));
+  const config = JSON.parse(fs.readFileSync(saved.file, "utf8"));
+  assert.deepEqual(config.entries.map(row => row.replacement), ["data/new.png", "quit.png"]);
+  const built = buildImageOverrides(alias);
+  assert.deepEqual(built.problems, []);
+  assert.deepEqual(built.files, [{ name: "start.png", data: start }, { name: "exit.png", data: exit }]);
+  fs.symlinkSync(game.dataDir, path.join(root, "linked"), "junction");
+  assert.throws(() => saveImageOverride(alias, "start.png", "linked/new.png"), { code: "E_IMAGE_REPLACEMENT" });
+});
+
 test("krkr image overrides avoid root aliases when a basename is ambiguous", () => {
   const game = project();
   const second = path.join(game.dataDir, "extra.xp3");

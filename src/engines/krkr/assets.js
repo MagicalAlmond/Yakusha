@@ -54,6 +54,10 @@ function safeJson(file) {
   try { return JSON.parse(fs.readFileSync(file, "utf8")); } catch { return null; }
 }
 
+function isChildPath(relative) {
+  return relative !== "" && relative !== ".." && !relative.startsWith(".." + path.sep) && !path.isAbsolute(relative);
+}
+
 /**
  * Resolve a replacement path strictly inside the game root. Validates the
  * lexical path, realpath of both root and target, every intermediate component
@@ -73,7 +77,7 @@ function resolveReplacement(project, raw) {
   }
   const resolved = path.isAbsolute(raw) ? path.resolve(raw) : path.resolve(root, raw);
   const lexicalRel = path.relative(root, resolved);
-  if (!lexicalRel || lexicalRel.startsWith("..") || path.isAbsolute(lexicalRel)) {
+  if (!isChildPath(lexicalRel)) {
     return { file: "", relative: "", problem: "replacement path escapes the game directory: " + raw };
   }
   let realRoot, realFile;
@@ -84,7 +88,7 @@ function resolveReplacement(project, raw) {
     return { file: "", relative: "", problem: "replacement image not found: " + raw };
   }
   const realRel = path.relative(realRoot, realFile);
-  if (!realRel || realRel.startsWith("..") || path.isAbsolute(realRel)) {
+  if (!isChildPath(realRel)) {
     return { file: "", relative: "", problem: "replacement path escapes the game directory: " + raw };
   }
   let cursor = root;
@@ -152,7 +156,9 @@ export function loadImageOverrides(project) {
     if (row.automatic === true) metadata.automatic = true;
     if (typeof row.sourceSha256 === "string" && row.sourceSha256) metadata.sourceSha256 = row.sourceSha256;
     if (typeof row.replacementSha256 === "string" && row.replacementSha256) metadata.replacementSha256 = row.replacementSha256;
-    entries.push({ source, replacement: info.file, sourceKey, ...metadata });
+    // Keep the project's spelling for revalidation and serialization when the root is a junction.
+    const replacement = path.resolve(project.root, info.relative);
+    entries.push({ source, replacement, sourceKey, ...metadata });
   }
   return { entries, problems, file };
 }
