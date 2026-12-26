@@ -276,12 +276,12 @@ test("translated dictionary entries approve only explicit plugin fields and runt
   const {pluginPath}=installPlugin(game);
   const rules=JSON.parse(fs.readFileSync(pluginPath,"utf8").match(/const RULES = (\{.*?\});\n/)[1]);
   assert.deepEqual(rules.pluginFields,[
-    {plugin:"OtherMenu",field:"Menu Caption"},
-    {plugin:"SafeMenu",field:"Menu Caption"},
+    {plugin:"OtherMenu",field:"Menu Caption",source:"開始"},
+    {plugin:"SafeMenu",field:"Menu Caption",source:"メニュー"},
   ]);
   assert.deepEqual(approvedPluginFields(readPluginsFile(game.pluginsFile),
     {entries:{"メニュー":{text:"菜单",contexts:["plugins.js:SafeMenu:Menu Caption"]}}},"mz"),
-    [{plugin:"SafeMenu",field:"Menu Caption"}]);
+    [{plugin:"SafeMenu",field:"Menu Caption",source:"メニュー"}]);
   const plugins=readPluginsFile(game.pluginsFile);
   assert.deepEqual(plugins.map(p=>p.name),[PLUGIN_NAME,"SafeMenu","OtherMenu","DisabledMenu"]);
   const table=new Map(plugins.map(p=>[p.name,p.parameters]));
@@ -428,7 +428,7 @@ test("duplicate source across contexts approves only selected plugin fields",t=>
     "plugins.js:First:Caption","plugins.js:Second:Caption",
   ]}}};
   assert.deepEqual(approvedPluginFields(readPluginsFile(game.pluginsFile),dict,"mz"),[
-    {plugin:"First",field:"Caption"},{plugin:"Second",field:"Caption"},
+    {plugin:"First",field:"Caption",source:"メニュー"},{plugin:"Second",field:"Caption",source:"メニュー"},
   ]);
   const rules=JSON.parse(renderPlugin({pluginFields:approvedPluginFields(readPluginsFile(game.pluginsFile),dict,"mz")})
     .match(/const RULES = (\{.*?\});\n/)[1]);
@@ -445,6 +445,75 @@ test("duplicate source across contexts approves only selected plugin fields",t=>
   assert.equal(table.get("First").Label,"メニュー","unapproved context keeps the source");
   assert.equal(table.get("Second").Caption,"菜单");
   assert.equal(table.get("Second").Nested,'{"label":"メニュー"}');
+});
+
+test("plugin approvals bind the current source and exact context across game updates",async t=>{
+  const game=project(t,[{name:"SafeMenu",status:true,parameters:{Caption:"メニュー"}}],"mz");
+  const file=dictionaryPath(game.root);
+  const context="plugins.js:SafeMenu:Caption";
+  const dict={game:"fixture",entries:{
+    "メニュー":{text:"菜单",contexts:[context]},
+    "新規開始":{text:"开始游戏",contexts:["System.json","plugins.js:SafeMenu:CaptionExtra"]},
+  }};
+  saveDictionary(file,dict);
+  const {pluginPath}=installPlugin(game);
+  const caption=()=>{
+    const plugins=readPluginsFile(game.pluginsFile);
+    const table=new Map(plugins.map(p=>[p.name,p.parameters]));
+    vm.runInNewContext(fs.readFileSync(pluginPath,"utf8"),{
+      window:{},Utils:{RPGMAKER_NAME:"MZ"},$plugins:plugins,DataManager:{onXhrLoad(){}},
+      process:{cwd:()=>game.root},require:id=>id==="fs"?fs:id==="path"?path:null,
+      PluginManager:{parameters:name=>table.get(name),setParameters:(name,value)=>table.set(name,value)},
+    });
+    return table.get("SafeMenu").Caption;
+  };
+  const status=async ()=>(await runCommand("status",[game.root])).payload.pluginCandidates;
+  const stale=()=>rmDiagnostics(game,{dictionary:loadDictionary(file)}).checks.some(c=>c.id==="plugin-fields");
+  assert.equal(caption(),"菜单");
+  const plugins=readPluginsFile(game.pluginsFile);
+  plugins.find(p=>p.name==="SafeMenu").parameters.Caption="新規開始";
+  fs.writeFileSync(game.pluginsFile,serialisePluginsJs(plugins));
+  assert.equal(caption(),"新規開始","the previously installed runtime must skip a changed source");
+  const pending=await status();
+  assert.equal(pending.pending,1);
+  assert.equal(pending.approved,0);
+  assert.equal(pending.needsReinstall,true);
+  assert.equal(stale(),true);
+  assert.deepEqual(approvedPluginFields(plugins,dict,"mz"),[]);
+  assert.equal((await runCommand("extract",[game.root])).outcome,"ok");
+  const refreshed=loadDictionary(file);
+  assert.ok(refreshed.entries["新規開始"].contexts.includes(context));
+  assert.equal((await status()).approved,1);
+  assert.equal((await status()).needsReinstall,true,"same field with a new source needs new rules");
+  assert.equal(stale(),true);
+  installPlugin(game);
+  assert.equal(caption(),"开始游戏");
+  assert.equal(stale(),false);
+  assert.equal((await status()).needsReinstall,false);
+
+  refreshed.entries["新規開始"].text="";
+  saveDictionary(file,refreshed);
+  assert.equal((await status()).approved,0,"older translated entries must not approve an untranslated source");
+  installPlugin(game);
+  assert.equal((await status()).approvedInRuntime,0);
+  assert.equal(caption(),"新規開始");
+});
+
+test("MV status and doctor flag legacy field-only approvals until reinstall",async t=>{
+  const game=project(t,[{name:"SafeMenu",status:true,parameters:{Caption:"メニュー"}}],"mv");
+  const dict={game:"fixture",entries:{"メニュー":{text:"菜单",contexts:["plugins.js:SafeMenu:Caption"]}}};
+  saveDictionary(dictionaryPath(game.root),dict);
+  const pluginFields=[{plugin:"SafeMenu",field:"Caption"}];
+  const {pluginPath}=installPlugin(game,{pluginFields});
+  assert.equal(rmDiagnostics(game,{dictionary:dict}).checks.some(c=>c.id==="plugin-fields"),false);
+  fs.writeFileSync(pluginPath,renderPlugin({pluginFields}));
+  const status=async ()=>(await runCommand("status",[game.root])).payload.pluginCandidates;
+  const stale=()=>rmDiagnostics(game,{dictionary:dict}).checks.some(c=>c.id==="plugin-fields");
+  assert.equal((await status()).needsReinstall,true);
+  assert.equal(stale(),true);
+  installPlugin(game);
+  assert.equal((await status()).needsReinstall,false);
+  assert.equal(stale(),false);
 });
 
 test("status and doctor agree that an installed runtime without approvals is stale",async t=>{
@@ -491,7 +560,7 @@ test("third-party plugin params close the extract, translate, install and runtim
   assert.equal(installed.outcome,"ok");
   const pluginPath=path.join(game.root,"js","plugins","YAKUSHA_Translator.js");
   const rules=JSON.parse(fs.readFileSync(pluginPath,"utf8").match(/const RULES = (\{.*?\});\n/)[1]);
-  assert.deepEqual(rules.pluginFields,[{plugin:"SafeMenu",field:"Caption"}]);
+  assert.deepEqual(rules.pluginFields,[{plugin:"SafeMenu",field:"Caption",source:"メニュー"}]);
   const plugins=readPluginsFile(game.pluginsFile);
   const table=new Map(plugins.map(p=>[p.name,p.parameters]));
   vm.runInNewContext(fs.readFileSync(pluginPath,"utf8"),{
@@ -517,7 +586,7 @@ test("runCommand translate with a mock provider closes the plugin param command 
   assert.equal(installed.outcome,"ok");
   const pluginPath=path.join(game.root,"js","plugins","YAKUSHA_Translator.js");
   const rules=JSON.parse(fs.readFileSync(pluginPath,"utf8").match(/const RULES = (\{.*?\});\n/)[1]);
-  assert.deepEqual(rules.pluginFields,[{plugin:"SafeMenu",field:"Caption"}]);
+  assert.deepEqual(rules.pluginFields,[{plugin:"SafeMenu",field:"Caption",source:"メニュー"}]);
   const plugins=readPluginsFile(game.pluginsFile);
   const table=new Map(plugins.map(p=>[p.name,p.parameters]));
   vm.runInNewContext(fs.readFileSync(pluginPath,"utf8"),{

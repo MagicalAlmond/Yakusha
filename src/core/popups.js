@@ -130,44 +130,17 @@ export function collectPluginParamCandidates(plugins, add, engine = "mv") {
 }
 
 /**
- * Derive the explicit plugin+field approval list from translated dictionary
- * entries. Only entries with a valid target and a generic candidate context
- * for a currently enabled plugin/field are approved; install embeds this list
- * so the runtime never touches unknown or internal parameters.
+ * Approve only current candidates with a valid translation for their exact
+ * context. The runtime must also match the source observed during install.
  * @param {Array<Record<string, unknown>>} plugins
  * @param {{entries?: Record<string, any>}} dictionary
  * @param {"mv"|"mz"} engine
- * @returns {Array<{plugin: string, field: string}>}
+ * @returns {Array<{plugin: string, field: string, source: string}>}
  */
 export function approvedPluginFields(plugins, dictionary, engine = "mv") {
-  const curated = curatedPluginNames(engine);
-  const enabled = new Map();
-  for (const entry of plugins) {
-    if (isGenericPlugin(entry, engine, curated) && entry.parameters && typeof entry.parameters === "object") {
-      enabled.set(entry.name, new Set(Object.keys(entry.parameters)));
-    }
-  }
-  const entries = dictionary && typeof dictionary.entries === "object" && dictionary.entries || {};
-  const seen = new Map();
-  for (const key of Object.keys(entries).sort()) {
-    const entry = entries[key];
-    if (!entry || typeof entry.text !== "string" || !entry.text.trim()) continue;
-    if (!isSafePluginParamValue(key) || !isSafePluginParamValue(entry.text) || !validPopup(key, entry.text)) continue;
-    for (const context of Array.isArray(entry.contexts) ? entry.contexts : []) {
-      if (typeof context !== "string" || !context.startsWith(POPUP.candidate.prefix)) continue;
-      const rest = context.slice(POPUP.candidate.prefix.length);
-      const colon = rest.indexOf(":");
-      if (colon <= 0) continue;
-      const plugin = rest.slice(0, colon), field = rest.slice(colon + 1);
-      const fields = enabled.get(plugin);
-      if (!fields || !fields.has(field) || isInternalPluginField(field)) continue;
-      seen.set(plugin + "\0" + field, {plugin, field});
-      if (seen.size >= POPUP.candidate.maxEntries) break;
-    }
-    if (seen.size >= POPUP.candidate.maxEntries) break;
-  }
-  return [...seen.values()].sort((a, b) =>
-    a.plugin < b.plugin ? -1 : a.plugin > b.plugin ? 1 : a.field < b.field ? -1 : a.field > b.field ? 1 : 0);
+  return pluginCandidateSummary(plugins, dictionary, engine).fields
+    .filter(row => row.approved)
+    .map(({plugin, field, text}) => ({plugin, field, source: text}));
 }
 
 /**
@@ -187,23 +160,21 @@ export function pluginCandidateSummary(plugins, dictionary, engine = "mv") {
     if (!contexts) candidates.set(text, contexts = new Set());
     contexts.add(context);
   }, engine);
-  const approved = new Set(approvedPluginFields(plugins, dictionary, engine)
-    .map(row => row.plugin + "\0" + row.field));
   const entries = dictionary && typeof dictionary.entries === "object" && dictionary.entries || {};
   const fields = [];
   for (const [text, contexts] of candidates) {
     const entry = entries[text];
-    const translated = Boolean(entry && typeof entry.text === "string" &&
-      isSafePluginParamValue(entry.text) && validPopup(text, entry.text));
+    const validTarget = isSafePluginParamValue(entry?.text) && validPopup(text, entry.text);
     for (const context of contexts) {
+      const approved = validTarget && Array.isArray(entry.contexts) && entry.contexts.includes(context);
       const rest = context.slice(POPUP.candidate.prefix.length);
       const colon = rest.indexOf(":");
       if (colon <= 0) continue;
       const plugin = rest.slice(0, colon), field = rest.slice(colon + 1);
       fields.push({
         plugin, field, text,
-        status: translated ? "translated" : "pending",
-        approved: approved.has(plugin + "\0" + field),
+        status: approved ? "translated" : "pending",
+        approved,
       });
     }
   }

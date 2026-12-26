@@ -755,7 +755,7 @@
             var row = list[i];
             if (!row || typeof row.plugin !== "string" || typeof row.field !== "string") continue;
             if (!approvals[row.plugin]) approvals[row.plugin] = [];
-            if (approvals[row.plugin].indexOf(row.field) < 0) approvals[row.plugin].push(row.field);
+            approvals[row.plugin].push(row);
         }
         for (var name of Object.keys(approvals)) {
             if (!pluginEnabled(name)) continue;
@@ -763,9 +763,12 @@
             if (!original || typeof original !== "object") continue;
             var translated = Object.assign({}, original);
             var changed = false;
-            for (var field of approvals[name]) {
+            for (var approval of approvals[name]) {
+                var field = approval.field;
                 if (internalPluginField(field)) continue;
                 var source = original[field];
+                // Explicit legacy render options may omit source. New installs always bind it.
+                if (approval.source !== undefined && source !== approval.source) continue;
                 if (!safePluginParam(source)) continue;
                 var target = state.dict[source];
                 if (typeof target !== "string" || !target || !safePluginParam(target) ||

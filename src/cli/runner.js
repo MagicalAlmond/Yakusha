@@ -23,7 +23,7 @@ import { stats as dictStats, translatedOnly } from "../core/dict.js";
 import { pluginCandidateSummary, approvedPluginFields } from "../core/popups.js";
 import { readPluginsFile } from "../core/pluginsfile.js";
 import { isInstalled } from "../core/install.js";
-import { readInstalledPluginFields } from "../engines/rm/diagnostics.js";
+import { readInstalledPluginFields, sameApprovals } from "../engines/rm/diagnostics.js";
 import { buildPatch } from "../engines/rm/patch-export.js";
 import { assertPortableIdle, exportPortable, exportPortableDelta, externalEngine, installPortable, launchPortable, portableState, uninstallPortable } from "../engines/portable.js";
 import { cleanupDesktopShortcuts } from "../engines/desktop-shortcuts.js";
@@ -464,12 +464,6 @@ async function commandStatus(dir, sink) {
       ...(pluginCandidates ? { pluginCandidates } : {}),
     },
   };
-}
-
-function sameApprovals(left, right) {
-  const a = left.map(row => row.plugin + "\0" + row.field).sort();
-  const b = right.map(row => row.plugin + "\0" + row.field).sort();
-  return a.length === b.length && a.every((row, i) => row === b[i]);
 }
 
 function projectGlossary(project, flags) {

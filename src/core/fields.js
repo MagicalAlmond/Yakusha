@@ -214,8 +214,8 @@ export function walkCommands(node, visit, pointer = "") {
  * The complete rule blob embedded into the runtime plugin. `pluginFields`
  * is optional and generated at install time from translated dictionary
  * entries; the default rules stay byte-identical for existing tests.
- * @param {{pluginFields?: Array<{plugin:string, field:string}>}} [options]
- * @returns {{ dbFields: Record<string, string[]>, systemFields: string[], commands: Record<string, string>, popup: typeof POPUP, pluginFields?: Array<{plugin:string, field:string}> }}
+ * @param {{pluginFields?: Array<{plugin:string, field:string, source?:string}>}} [options]
+ * @returns {{ dbFields: Record<string, string[]>, systemFields: string[], commands: Record<string, string>, popup: typeof POPUP, pluginFields?: Array<{plugin:string, field:string, source?:string}> }}
  */
 export function buildRules(options = {}) {
   const rules = {
@@ -226,8 +226,9 @@ export function buildRules(options = {}) {
   };
   if (Array.isArray(options.pluginFields) && options.pluginFields.length > 0) {
     rules.pluginFields = options.pluginFields.slice(0, POPUP.candidate.maxEntries)
-      .filter(row => row && typeof row.plugin === "string" && typeof row.field === "string")
-      .map(row => ({plugin: row.plugin, field: row.field}));
+      .filter(row => row && typeof row.plugin === "string" && typeof row.field === "string" &&
+        (row.source === undefined || typeof row.source === "string"))
+      .map(({plugin, field, source}) => source === undefined ? {plugin, field} : {plugin, field, source});
   }
   return rules;
 }

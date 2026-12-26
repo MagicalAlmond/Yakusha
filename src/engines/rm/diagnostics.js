@@ -58,7 +58,7 @@ export function detectEmbeddedTranslations(source) {
  * Read the explicit third-party plugin+field approval list compiled into an
  * installed runtime plugin. `null` means an older runtime without that block.
  * @param {string} source installed plugin file contents
- * @returns {Array<{plugin: string, field: string}>|null}
+ * @returns {Array<{plugin: string, field: string, source?: string}>|null}
  */
 export function readInstalledPluginFields(source) {
   const match = /const RULES = (\{.*?\});\n/.exec(String(source || ""));
@@ -71,9 +71,10 @@ export function readInstalledPluginFields(source) {
   }
 }
 
-function sameApprovals(left, right) {
-  const a = [...left].map(row => row.plugin + "\0" + row.field).sort();
-  const b = [...right].map(row => row.plugin + "\0" + row.field).sort();
+export function sameApprovals(left, right) {
+  const key = row => JSON.stringify([row?.plugin, row?.field, row?.source]);
+  const a = left.map(key).sort();
+  const b = right.map(key).sort();
   return a.length === b.length && a.every((row, i) => row === b[i]);
 }
 

@@ -153,20 +153,24 @@ export function renderProjectPlugin(project, options = {}) {
 }
 
 /**
- * Build the explicit plugin+field approval list embedded in the runtime
+ * Build the explicit plugin+field+source approval list embedded in the runtime
  * plugin. The dictionary is the translator's confirmation surface: only
  * entries with a valid translation and a generic candidate context are
  * approved. Missing or damaged dictionaries yield an empty list; install
  * must never fail because of an optional dictionary.
  * @param {import("./mzproject.js").Project} project
  * @param {Array<Record<string, unknown>>} plugins
- * @param {{pluginFields?: Array<{plugin:string, field:string}>}} options
+ * @param {{pluginFields?: Array<{plugin:string, field:string, source?:string}>}} options
  */
 function approvedPluginFieldsFor(project, plugins, options = {}) {
   if (Array.isArray(options.pluginFields)) {
-    return options.pluginFields.slice(0, POPUP.candidate.maxEntries)
-      .filter(row => row && typeof row.plugin === "string" && typeof row.field === "string")
-      .map(row => ({plugin: row.plugin, field: row.field}));
+    // Bind legacy explicit overrides to the value present at installation too.
+    return options.pluginFields.slice(0, POPUP.candidate.maxEntries).flatMap(row => {
+      if (!row || typeof row.plugin !== "string" || typeof row.field !== "string") return [];
+      const source = plugins.find(p => p?.status === true && p.name === row.plugin)?.parameters?.[row.field];
+      if (typeof source !== "string" || (row.source !== undefined && source !== row.source)) return [];
+      return [{plugin: row.plugin, field: row.field, source}];
+    });
   }
   const file = dictionaryPath(project.root);
   if (!fs.existsSync(file)) return [];
