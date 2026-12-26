@@ -9,7 +9,7 @@ label start:
         "Gamma menu caption."
         "Delta choice one.":
             jump chapter_one
-        "Epsilon choice two.":
+        "Epsilon choice two." if route == "forest":
             jump chapter_one
 
     return

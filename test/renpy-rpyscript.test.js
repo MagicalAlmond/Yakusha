@@ -114,6 +114,22 @@ test("splits a literal character in a menu choice from its label", () => {
   assert.equal(result.strings[0].kind, "menu");
 });
 
+test("keeps menu labels ahead of quoted conditions and preserves literal speakers", () => {
+  const { strings } = collectScriptStrings([
+    'label start:',
+    '    menu:',
+    '        "森へ行く" if route == "forest":',
+    '            return',
+    '        "町に戻る" if "town" in unlocked:',
+    '            return',
+    '        "Nora" "if" if route != "end":',
+    '            return',
+  ].join("\n"), "game/choices.rpy");
+
+  assert.deepEqual(pairs(strings), ["menu|森へ行く", "menu|町に戻る", "menu|if"]);
+  assert.deepEqual(strings.map((unit) => unit.line), [3, 5, 7]);
+});
+
 test("decodes escapes and collapses whitespace like the Ren'Py lexer", () => {
   const { strings } = fixture("dialogue");
   const byText = new Map(strings.map((unit) => [unit.text, unit]));

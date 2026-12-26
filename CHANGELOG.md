@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+- 修复 Ren’Py 明文脚本的菜单漏译。选项的 `if` 条件中含有字符串时，提取器会保留玩家看到的选项文字，避免把条件值误收为选项。
+
 - Kirikiri 图片替换路径边界收紧：`image-overrides.json` 的 `replacement` 仅限游戏根目录内的普通图片文件（相对或绝对路径均可），按 realpath 复核并拒绝 `..` 逃逸、目录、符号链接/junction 与硬链接；登记、加载与安装均拦截越界路径且不读取或写入项目外内容。保留双哈希、尺寸、审核流程与旧无哈希配置兼容。见[限制说明](docs/limitations.md)。
 
 - Kirikiri 已审核图片替换登记一致性：GUI 审核与自动 OCR 登记统一写入 `sourceSha256` / `replacementSha256`，安装时对带哈希的条目同时复核原图、替换图与归档路径歧义，源图因游戏更新变化或替换图被直接改动会停止并提示重新审核；旧的手写 `image-overrides.json` 无哈希条目保持兼容。见[限制说明](docs/limitations.md)与[命令说明](docs/commands.md)。

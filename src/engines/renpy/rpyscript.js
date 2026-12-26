@@ -509,7 +509,7 @@ function extractStatement(context, tokens, inScreen, inMenu) {
     // given as a literal: the first string is the speaker's name, the second is
     // the dialogue the player reads. Only the dialogue is translatable, which
     // is also what the compiled form records, so both source forms agree.
-    pushUnits(context, spokenString(tokens) || first, inMenu ? "menu" : "say");
+    pushUnits(context, spokenString(tokens, inMenu) || first, inMenu ? "menu" : "say");
     return;
   }
 
@@ -522,11 +522,13 @@ function extractStatement(context, tokens, inScreen, inMenu) {
  * The dialogue literal of a say statement whose character is a literal.
  *
  * @param {Token[]} tokens
+ * @param {boolean} inMenu
  * @returns {Token|null} the second literal on the line, when there is one
  */
-function spokenString(tokens) {
+function spokenString(tokens, inMenu) {
   for (let index = 1; index < tokens.length; index += 1) {
     const token = tokens[index];
+    if (inMenu && token.depth === 0 && token.type === "name" && token.text === "if") return null;
     if (token.type === "string") return token.depth === 0 ? token : null;
   }
   return null;
