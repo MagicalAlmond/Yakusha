@@ -67,6 +67,24 @@ test("skips Character settings and expressions when the name is not a fixed lite
   assert.deepEqual(strings, []);
 });
 
+test("skips Python f-string templates without dropping fixed names, markup or interpolation", () => {
+  const { strings } = collectScriptStrings([
+    'define number = 3',
+    'define guide = Character(f"案内人{number}")',
+    'define guest = Character(name=F"客{number:02d}")',
+    'define caption = _(F"第{number}章",)',
+    'define host = Character(f"司会者")',
+    'screen route():',
+    '    text f"残り{number}日"',
+    '    text _("第[number]章")',
+    '    text "{b}開始{/b}"',
+    '    text f"{{b}}開始{{/b}}"',
+  ].join("\n"), "game/route.rpy");
+
+  assert.deepEqual(pairs(strings), ["string|司会者", "string|第[number]章", "screen|{b}開始{/b}"]);
+  assert.deepEqual(strings.map((unit) => unit.line), [5, 8, 9]);
+});
+
 test("takes only literal positional or named Character names and collects markers once", () => {
   const { strings } = collectScriptStrings([
     'define a = Character("葵", image="hero")',

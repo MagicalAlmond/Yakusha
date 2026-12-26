@@ -113,6 +113,7 @@ const SCREEN_LITERAL_KEYWORDS = new Set([
  * @property {string} [quote] delimiter of a string token
  * @property {boolean} [triple] true for a triple quoted string token
  * @property {boolean} [raw] true when the literal carries an r prefix
+ * @property {boolean} [formatted] true when the literal carries an f prefix
  * @property {boolean} [unterminated] true when the closing quote is missing
  */
 
@@ -257,6 +258,7 @@ function scanLogicalLines(text) {
       state.index = end;
       if (word.length === 1 && STRING_PREFIXES.has(word) && QUOTES.has(text[end])) {
         const token = readStringToken(state, word);
+        token.formatted = word === "f" || word === "F";
         if (token.unterminated) unterminated += 1;
         token.depth = depth;
         current.tokens.push(token);
@@ -611,6 +613,7 @@ function collectMarkers(context, tokens) {
  */
 function pushUnits(context, token, kind) {
   if (token.unterminated) return;
+  if (token.formatted && (kind === "string" || kind === "screen") && /[{}]/.test(token.text)) return;
   for (const part of decodeToken(token)) {
     if (part.text.length === 0) continue;
     context.strings.push({ text: part.text, kind, file: context.file, line: part.line });
