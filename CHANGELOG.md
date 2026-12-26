@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+- MV/MZ `status` 与 `doctor` 的插件批准清单诊断统一：已安装运行时缺少 `RULES.pluginFields`（旧运行时）而词典已有已批准候选时，`status` 现在也给出 `needsReinstall: true` 与 `install again` 提示，不再与 `doctor` 的 `plugin-fields` 警告矛盾。见[命令说明](docs/commands.md)。
+
 - Kirikiri 已审核图片替换的安装可追溯性：`yakusha/krkr-patch.json` 新增 `imageHash`（已交付替换图的路径与 SHA-256 摘要），`doctor`/`patchStatus` 在只改动已审核替换图、字典文本未变时也能报 `imagesStale` 并提示重装；旧清单无该字段时保持原文本过期逻辑。见[限制说明](docs/limitations.md)与[命令说明](docs/commands.md)。
 
 - MV/MZ 第三方插件参数候选可发现性收口：`status`（含 GUI 状态摘要）输出 `plugins.js:<插件>:<字段>` 候选总数、已译/待译/已批准状态与重装提示；`doctor` 新增 `plugin-fields` 检查并强化 `popup-order`，诊断过期批准清单与旧运行时；`popupIndex` 覆盖保守候选以保证运行时先于目标插件加载。补强重复原文跨上下文、插件禁用/改名、字段重命名、双语输入与嵌套 JSON 排除测试。见[限制说明](docs/limitations.md)与[命令说明](docs/commands.md)。

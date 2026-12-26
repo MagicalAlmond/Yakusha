@@ -1,5 +1,20 @@
 # 开发交接文档（DEVLOG）
 
+## 2026-12-26 · 第二轮缺口审计：MV/MZ `status` 与 `doctor` 批准清单诊断一致性（Yakusha开发 群）
+
+**基线**　`e1d96b6bf3270e943899ed08ebbf56b3c689c680`（固定 `origin/main`）；本地分支 `feat/translation-audit-pass2`，从该 SHA 新建，只追加本地提交，未推送、未开 PR、未改写历史。工作树从固定基线新建，不修改主目录旧稿或其它 worktree，未触碰存档管理入口、`save-paths.json`、独立中文版、迁移、外部目录、手动备份、C# 或 `.exe`。
+
+- **短只读审计与选择理由**　复核四个建议方向后只选一个确定性缺陷：
+  - **Kirikiri 补丁/图片替换过期诊断**已在 `e1d96b6` 用 `imageHash` 收口，`patchStatus` 与 `doctor` 一致，无新缺口。
+  - **RGSS 词表播种/doctor 边界**：`translate.js` 的 `glossaryOnly` 通过 `validateTranslation` 后用 `dict.addEntry` 标 `seeded`，`doctor` 的 `sync` 与 `dict.prune` 都排除 `seeded`，未发现可合成复现的确定性缺陷；原生绘制钩子属 C#/exe，本轮不改。
+  - **Ren'Py 命名字符显示名**：`define e = Character("...")` 未加 `_()` 时是否经现有 `translate schinese strings:` 生效，需要真实引擎行为证据，本轮跳过猜测式覆盖。
+  - **MV/MZ 一致性有明确代码证据**：`commandStatus` 只在 `installedFields !== null` 时计算 `needsReinstall`，而 `rmDiagnostics` 在 `installedFields === null && currentApproved.length > 0` 时已报 `plugin-fields` 警告。已安装旧运行时缺少 `RULES.pluginFields` 且词典已有已批准候选时，`status` 误报无需重装，与 `doctor` 直接矛盾。该缺陷可由合成项目复现，修复侵入小、无新增提取或执行风险。
+- **实现**　`src/cli/runner.js` 的 `commandStatus` 复用 `approvedPluginFields` 与 `rmDiagnostics` 相同判定：旧运行时无批准清单且当前词典有批准项时，`needsReinstall: true` 并打印 `installed runtime approval list is stale - run install again`；批准清单非空但内容不同（或旧清单有残留）时保持原有提示。不改运行时插件、候选过滤、批准清单生成或安装/卸载文件所有权。
+- **测试**　`test/mv-popups.test.js` 新增 1 条：合成 MZ 项目安装当前运行时后 `status.needsReinstall=false`；剥掉已安装插件的 `RULES.pluginFields` 模拟旧运行时，断言 `status.needsReinstall=true`、`approvedInRuntime=0`、提示行出现且 `doctor` 报 `plugin-fields` 警告；重装后两者同时恢复干净。总计 1331/1331（较基线 +1）。
+- **文档**　更新 `docs/commands.md`（`status` 段）、`CHANGELOG.md` 与本节。
+- **门禁与结果**　工作树 `git diff --check` 无问题；从提交后的固定 SHA 在干净 `%TEMP%` 用 `git archive` 导出无 `.git`、`node_modules`、`native/prebuilt` 的目录，顺序以 Node 24.24.0 与 Node 22.24.0 完整运行 `node --test --test-reporter=spec "test/*.test.js"` 均为 **1331/1331** 通过（本机 Windows 验证将 `TEMP`/`TMP` 指向工作区内干净目录，并清除 `NODE_USE_ENV_PROXY` 以避免 Node 22 的代理实验警告污染测试 stderr）；提交内容扫描无禁用商业汉化工具专名及禁用缩写。工作树 clean。
+- **未验项**　未启动真实游戏或 Electron GUI，未做真实旧用户安装与词典升级演练；一致性由合成项目、`status` 命令输出、`rmDiagnostics` 与 CLI 测试验证。RGSS 与 Ren'Py 本轮未扩张覆盖范围。
+
 ## 2026-12-26 · 翻译主线缺口审计与 Kirikiri 已审核图片替换过期诊断（Yakusha开发 群）
 
 **基线**　`d6a5708513f59b17fe2ebdc3df7d1ee145043854`（固定 `origin/main`）；本地分支 `feat/translation-gap-audit`，从该 SHA 新建，只追加本地提交，未推送、未开 PR、未改写历史。工作树从固定基线新建，不修改主目录旧稿或其它 worktree，未触碰存档管理/外部目录/手动备份。

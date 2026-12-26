@@ -487,7 +487,7 @@ stale     : 1 key(s) no longer in the game (pass --prune to drop them)
 | RGSS（数据库字段） | `Actors.rvdata2#/1/@name`、`System.rvdata2#/@terms/@params/0`、`MapInfos.rvdata2#/1/@name` |
 | Kirikiri | `scene1.ks:2`（与 context 同形） |
 
-`status` 输出进度行：`progress  : 32/32 translated, 0 pending`。载荷多一个 `withError`（模型拒答或被校验挡下的条目数），`withError > 0` 仍算 `ok`。MV/MZ 额外输出并随载荷返回 `pluginCandidates`：按 `plugins.js:<插件>:<字段>` 汇总已启用第三方插件的候选总数、已译、待译与已批准数，逐项列出 `plugin`/`field`/`text`/`status`/`approved`；若已安装的运行时批准清单落后于当前词典，再输出一行 `install again` 提示。Ren'Py、RGSS、Kirikiri 不输出这一行。
+`status` 输出进度行：`progress  : 32/32 translated, 0 pending`。载荷多一个 `withError`（模型拒答或被校验挡下的条目数），`withError > 0` 仍算 `ok`。MV/MZ 额外输出并随载荷返回 `pluginCandidates`：按 `plugins.js:<插件>:<字段>` 汇总已启用第三方插件的候选总数、已译、待译与已批准数，逐项列出 `plugin`/`field`/`text`/`status`/`approved`；若已安装的运行时批准清单落后于当前词典、或旧运行时根本没有批准清单，再输出一行 `install again` 提示。Ren'Py、RGSS、Kirikiri 不输出这一行。
 
 ## translate：调用模型填字典
 

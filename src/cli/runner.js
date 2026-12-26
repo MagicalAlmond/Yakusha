@@ -439,9 +439,16 @@ async function commandStatus(dir, sink) {
     pluginCandidates = pluginCandidateSummary(plugins, data, project.engine);
     const installed = isInstalled(project);
     const installedFields = installed.installed ? readInstalledPluginFields(fs.readFileSync(installed.pluginPath,"utf8")) : null;
+    const currentApproved = approvedPluginFields(plugins, data, project.engine);
     pluginCandidates.approvedInRuntime = installedFields ? installedFields.length : 0;
-    pluginCandidates.needsReinstall = installed.installed && installedFields !== null &&
-      !sameApprovals(approvedPluginFields(plugins, data, project.engine), installedFields);
+    // Mirror doctor's plugin-fields check: an installed runtime without an
+    // approval list is just as stale as one with an outdated list when the
+    // dictionary already has approved plugin parameters.
+    pluginCandidates.needsReinstall = installed.installed && (
+      (installedFields === null && currentApproved.length > 0) ||
+      (installedFields !== null && (currentApproved.length > 0 || installedFields.length > 0) &&
+        !sameApprovals(currentApproved, installedFields))
+    );
     if (pluginCandidates.total > 0) {
       sink.out("plugin params: " + pluginCandidates.total + " candidates (" +
         pluginCandidates.translated + " translated, " + pluginCandidates.pending + " pending; " +

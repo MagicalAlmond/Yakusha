@@ -7,7 +7,7 @@ import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { openProject } from "../src/core/mzproject.js";
 import { extractProject } from "../src/core/extract.js";
-import { installPlugin, PLUGIN_NAME, uninstallPlugin, renderPlugin } from "../src/core/install.js";
+import { installPlugin, PLUGIN_NAME, uninstallPlugin, renderPlugin, isInstalled } from "../src/core/install.js";
 import { readPluginsFile, serialisePluginsJs } from "../src/core/pluginsfile.js";
 import { extractIntoDictionary, scanProject } from "../src/engines/rm/base.js";
 import { rmDiagnostics } from "../src/engines/rm/diagnostics.js";
@@ -445,4 +445,33 @@ test("duplicate source across contexts approves only selected plugin fields",t=>
   assert.equal(table.get("First").Label,"メニュー","unapproved context keeps the source");
   assert.equal(table.get("Second").Caption,"菜单");
   assert.equal(table.get("Second").Nested,'{"label":"メニュー"}');
+});
+
+test("status and doctor agree that an installed runtime without approvals is stale",async t=>{
+  const game=project(t,[{name:"SafeMenu",status:true,parameters:{"Caption":"メニュー"}}],"mz");
+  const extracted=extractProject(game.root).entries;
+  const dict={entries:{"メニュー":{text:"菜单",contexts:[...extracted.get("メニュー").contexts]}}};
+  saveDictionary(dictionaryPath(game.root),{game:"fixture",entries:dict.entries});
+  installPlugin(game);
+  const readStatus=async () => {
+    const lines=[];
+    const result=await runCommand("status",[game.root],{sink:{out:line=>lines.push(line),warn:()=>{}}});
+    return {candidate:result.payload.pluginCandidates,lines};
+  };
+  const installed=isInstalled(game);
+  assert.equal((await readStatus()).candidate.needsReinstall,false);
+  const source=fs.readFileSync(installed.pluginPath,"utf8");
+  const match=source.match(/const RULES = (\{.*?\});\n/);
+  const rules=JSON.parse(match[1]);
+  delete rules.pluginFields;
+  fs.writeFileSync(installed.pluginPath,source.replace(match[1],JSON.stringify(rules)));
+  const stale=await readStatus();
+  assert.equal(stale.candidate.needsReinstall,true);
+  assert.equal(stale.candidate.approvedInRuntime,0);
+  assert.ok(stale.lines.some(line=>line.includes("installed runtime approval list is stale")));
+  assert.ok(rmDiagnostics(game,{dictionary:dict}).checks.some(c=>c.id==="plugin-fields" && c.level==="warn"));
+  installPlugin(game);
+  const fresh=await readStatus();
+  assert.equal(fresh.candidate.needsReinstall,false);
+  assert.equal(rmDiagnostics(game,{dictionary:dict}).checks.some(c=>c.id==="plugin-fields"),false);
 });
