@@ -7,7 +7,7 @@ import http from "node:http";
 import zlib from "node:zlib";
 import crypto from "node:crypto";
 
-import { inspectKrkrImages, loadImageOverrides, saveImageOverride } from "../src/engines/krkr/assets.js";
+import { inspectKrkrImages, loadImageOverrides, saveImageOverride, buildImageOverrides } from "../src/engines/krkr/assets.js";
 import { installPatch } from "../src/engines/krkr/patch.js";
 import { buildXp3 } from "../src/engines/krkr/xp3writer.js";
 import { openXp3 } from "../src/engines/krkr/xp3.js";
@@ -68,6 +68,42 @@ test("krkr image overrides are validated and delivered through patch.xp3", () =>
   const archive = openXp3(result.path);
   assert.deepEqual(archive.entry("graphic/frame/interface/title/title_bt_newgame.png").read(), fs.readFileSync(replacement));
   assert.deepEqual(archive.entry("title_bt_newgame.png").read(), fs.readFileSync(replacement));
+});
+
+test("image override replacement paths stay inside the game root", () => {
+  const game = project();
+  const source = "graphic/frame/interface/title/title_bt_newgame.png";
+  const outsideDir = fs.mkdtempSync(path.join(os.tmpdir(), "yakusha-krkr-outside-"));
+  made.push(outsideDir);
+  const outside = path.join(outsideDir, "outside.png");
+  fs.writeFileSync(outside, Buffer.concat([png, Buffer.from("outside", "utf8")]));
+  const inside = path.join(game.root, "translated-button.png");
+  fs.writeFileSync(inside, Buffer.concat([png, Buffer.from("inside", "utf8")]));
+  const escapeRelative = "../" + path.basename(outsideDir) + "/outside.png";
+  for (const bad of [outside, escapeRelative, path.join(game.root, "yakusha", "..", "..", path.basename(outsideDir), "outside.png")]) {
+    assert.throws(() => saveImageOverride(game, source, bad), { code: "E_IMAGE_REPLACEMENT" }, String(bad));
+  }
+  const linkDir = path.join(game.root, "outside-link");
+  fs.symlinkSync(outsideDir, linkDir, "junction");
+  assert.throws(() => saveImageOverride(game, source, linkDir), { code: "E_IMAGE_REPLACEMENT" });
+  const hard = path.join(game.root, "hard.png");
+  fs.linkSync(inside, hard);
+  assert.throws(() => saveImageOverride(game, source, hard), { code: "E_IMAGE_REPLACEMENT" });
+  fs.unlinkSync(hard);
+  assert.throws(() => saveImageOverride(game, source, game.root), { code: "E_IMAGE_REPLACEMENT" });
+  assert.throws(() => saveImageOverride(game, source, "yakusha/image-overrides.json"), { code: "E_IMAGE_REPLACEMENT" });
+  const relSaved = saveImageOverride(game, source, "translated-button.png");
+  assert.equal(relSaved.replacement, "translated-button.png");
+  const absSaved = saveImageOverride(game, source, inside);
+  assert.equal(absSaved.replacement, "translated-button.png");
+  const loaded = loadImageOverrides(game);
+  assert.deepEqual(loaded.problems, []);
+  assert.equal(loaded.entries.length, 1);
+  assert.equal(loaded.entries[0].sourceSha256.length, 64);
+  assert.equal(loaded.entries[0].replacementSha256.length, 64);
+  const built = buildImageOverrides(game);
+  assert.deepEqual(built.problems, []);
+  assert.deepEqual(built.files[0].data, fs.readFileSync(inside));
 });
 
 test("krkr image overrides avoid root aliases when a basename is ambiguous", () => {

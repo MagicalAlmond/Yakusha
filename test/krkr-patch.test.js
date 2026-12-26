@@ -13,7 +13,7 @@ import path from "node:path";
 
 import { installPatch, manifestPath, patchStatus, uninstallPatch } from "../src/engines/krkr/patch.js";
 import { extractKrkrProject } from "../src/engines/krkr/extract.js";
-import { saveImageOverride, loadImageOverrides, buildImageOverrides } from "../src/engines/krkr/assets.js";
+import { saveImageOverride, loadImageOverrides, buildImageOverrides, imageOverridesPath } from "../src/engines/krkr/assets.js";
 import { saveDictionary } from "../src/core/dict.js";
 import { runCommand } from "../src/cli/runner.js";
 import { buildXp3 } from "../src/engines/krkr/xp3writer.js";
@@ -272,4 +272,36 @@ test("reviewed and automatic overrides refuse stale source or replacement images
   problems=loadImageOverrides(project).problems.concat(buildImageOverrides(project).problems);
   assert.ok(problems.some(p=>p.includes("source changed since OCR")));
   assert.equal(loadImageOverrides(project).entries.length,1,"the config row stays intact for re-review");
+});
+
+test("installPatch refuses hand-edited image-overrides.json escaping the project root",() => {
+  const png=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=","base64");
+  const image="graphic/title_bt_newgame.png";
+  const parent=tempDir();
+  const {root,dataDir,archives}=writeProject(parent,[
+    {name:"data.xp3",files:[
+      {name:image,data:png,mode:1},
+      {name:"s.ks",data:source("こんにちは\n"),mode:1},
+    ]},
+  ]);
+  const project={root,dataDir,archives};
+  const outside=path.join(parent,"outside.png");
+  fs.writeFileSync(outside,Buffer.concat([png,Buffer.from("outside","utf8")]));
+  const inside=path.join(root,"translated-button.png");
+  fs.writeFileSync(inside,Buffer.concat([png,Buffer.from("inside","utf8")]));
+  const dict={entries:{"こんにちは":{text:"你好",contexts:["s.ks:1"],locator:["data.xp3:s.ks:1"]}}};
+  const config=imageOverridesPath(project);
+  for (const bad of [outside,"../outside.png"]) {
+    fs.mkdirSync(path.dirname(config),{recursive:true});
+    fs.writeFileSync(config,JSON.stringify({entries:[{source:image,replacement:bad}]}));
+    assert.ok(loadImageOverrides(project).problems.some(p=>p.includes("escapes the game directory")),String(bad));
+    assert.deepEqual(buildImageOverrides(project).files,[]);
+    assert.throws(()=>installPatch(project,dict),{code:"E_IMAGE_CONFIG"});
+    assert.equal(fs.existsSync(path.join(dataDir,"patch.xp3")),false);
+  }
+  fs.writeFileSync(config,JSON.stringify({entries:[]}));
+  saveImageOverride(project,image,inside);
+  const result=installPatch(project,dict);
+  assert.equal(result.imageEntries,2);
+  assert.deepEqual(openXp3(result.path).entry(image).read(),fs.readFileSync(inside));
 });

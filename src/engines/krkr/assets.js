@@ -54,6 +54,60 @@ function safeJson(file) {
   try { return JSON.parse(fs.readFileSync(file, "utf8")); } catch { return null; }
 }
 
+/**
+ * Resolve a replacement path strictly inside the game root. Validates the
+ * lexical path, realpath of both root and target, every intermediate component
+ * (no symlink/junction) and ordinary file status (no hard link or directory).
+ * @param {{root:string}} project
+ * @param {unknown} raw configured replacement path
+ * @returns {{file:string, relative:string, problem?:string}}
+ */
+function resolveReplacement(project, raw) {
+  if (typeof raw !== "string" || !raw.trim()) {
+    return { file: "", relative: "", problem: "each image override needs source and replacement" };
+  }
+  const root = path.resolve(String(project.root || ""));
+  const segments = raw.split(/[\\/]+/);
+  if (segments.includes("..") || /^[A-Za-z]:(?![\\/])/.test(raw)) {
+    return { file: "", relative: "", problem: "replacement path escapes the game directory: " + raw };
+  }
+  const resolved = path.isAbsolute(raw) ? path.resolve(raw) : path.resolve(root, raw);
+  const lexicalRel = path.relative(root, resolved);
+  if (!lexicalRel || lexicalRel.startsWith("..") || path.isAbsolute(lexicalRel)) {
+    return { file: "", relative: "", problem: "replacement path escapes the game directory: " + raw };
+  }
+  let realRoot, realFile;
+  try { realRoot = fs.realpathSync(root); } catch {
+    return { file: "", relative: "", problem: "game directory is not readable" };
+  }
+  try { realFile = fs.realpathSync(resolved); } catch {
+    return { file: "", relative: "", problem: "replacement image not found: " + raw };
+  }
+  const realRel = path.relative(realRoot, realFile);
+  if (!realRel || realRel.startsWith("..") || path.isAbsolute(realRel)) {
+    return { file: "", relative: "", problem: "replacement path escapes the game directory: " + raw };
+  }
+  let cursor = root;
+  for (const part of lexicalRel.split(path.sep).filter(Boolean)) {
+    cursor = path.join(cursor, part);
+    let stat;
+    try { stat = fs.lstatSync(cursor); } catch {
+      return { file: "", relative: "", problem: "replacement image not found: " + raw };
+    }
+    if (stat.isSymbolicLink()) {
+      return { file: "", relative: "", problem: "replacement path must not use a link: " + raw };
+    }
+  }
+  let stat;
+  try { stat = fs.lstatSync(realFile); } catch {
+    return { file: "", relative: "", problem: "replacement image not found: " + raw };
+  }
+  if (!stat.isFile() || stat.nlink > 1) {
+    return { file: "", relative: "", problem: "replacement must be a regular ordinary file: " + raw };
+  }
+  return { file: realFile, relative: lexicalRel.split(path.sep).join("/") };
+}
+
 /** @param {{root:string}} project */
 export function imageOverridesPath(project) {
   return path.join(project.root, OVERRIDES);
@@ -85,16 +139,20 @@ export function loadImageOverrides(project) {
       continue;
     }
     seen.add(sourceKey);
-    const replacement = path.isAbsolute(row.replacement) ? row.replacement : path.resolve(project.root, row.replacement);
-    if (!fs.existsSync(replacement) || !fs.statSync(replacement).isFile()) {
-      problems.push("replacement image not found: " + row.replacement);
+    const info = resolveReplacement(project, row.replacement);
+    if (info.problem) {
+      problems.push(info.problem);
+      continue;
+    }
+    if (!IMAGE.test(info.relative)) {
+      problems.push("replacement must be a PNG, BMP, JPEG or WebP image: " + row.replacement);
       continue;
     }
     const metadata = {};
     if (row.automatic === true) metadata.automatic = true;
     if (typeof row.sourceSha256 === "string" && row.sourceSha256) metadata.sourceSha256 = row.sourceSha256;
     if (typeof row.replacementSha256 === "string" && row.replacementSha256) metadata.replacementSha256 = row.replacementSha256;
-    entries.push({ source, replacement, sourceKey, ...metadata });
+    entries.push({ source, replacement: info.file, sourceKey, ...metadata });
   }
   return { entries, problems, file };
 }
@@ -204,7 +262,12 @@ export function buildImageOverrides(project, skipArchive = null) {
     }
     const {entry, ambiguous} = available.get(row.sourceKey);
     const sourceName = entry.name;
-    const data = fs.readFileSync(row.replacement);
+    const info = resolveReplacement(project, row.replacement);
+    if (info.problem) {
+      problems.push(info.problem);
+      continue;
+    }
+    const data = fs.readFileSync(info.file);
     const guarded = row.automatic === true || row.sourceSha256 || row.replacementSha256;
     const sourceChanged = row.sourceSha256 && hash(entry.read()) !== row.sourceSha256;
     const replacementChanged = row.replacementSha256 && hash(data) !== row.replacementSha256;
@@ -239,13 +302,12 @@ export function buildImageOverrides(project, skipArchive = null) {
 export function saveImageOverride(project, source, replacement, options = {}) {
   const sourceName = String(source || "").replaceAll("\\", "/").replace(/^\/+/, "");
   if (!IMAGE.test(sourceName)) throw codedAsset("E_IMAGE_SOURCE", "image override source must be a PNG, BMP, JPEG or WebP asset");
-  const replacementFile = path.isAbsolute(String(replacement || ""))
-    ? String(replacement)
-    : path.resolve(project.root, String(replacement || ""));
-  if (!fs.existsSync(replacementFile) || !fs.statSync(replacementFile).isFile()) {
-    throw codedAsset("E_IMAGE_REPLACEMENT", "replacement image not found: " + replacement);
+  const info = resolveReplacement(project, replacement);
+  if (info.problem) throw codedAsset("E_IMAGE_REPLACEMENT", info.problem);
+  if (!IMAGE.test(info.relative)) {
+    throw codedAsset("E_IMAGE_REPLACEMENT", "replacement must be a PNG, BMP, JPEG or WebP image");
   }
-  if (!IMAGE.test(replacementFile)) throw codedAsset("E_IMAGE_REPLACEMENT", "replacement must be a PNG, BMP, JPEG or WebP image");
+  const replacementFile = info.file;
   const sourceKey = imageKey(sourceName);
   let sourceData = null;
   let sourceArchive = null;
@@ -274,12 +336,11 @@ export function saveImageOverride(project, source, replacement, options = {}) {
   }
   const loaded = loadImageOverrides(project);
   if (loaded.problems.length > 0) throw codedAsset("E_IMAGE_CONFIG", loaded.problems[0]);
-  const relative = path.relative(project.root, replacementFile).replaceAll(path.sep, "/");
-  const replacementValue = relative && !relative.startsWith("..") ? relative : replacementFile;
-  const entries = loaded.entries.map(({sourceKey, ...row}) => {
-    const local = path.relative(project.root, row.replacement).replaceAll(path.sep, "/");
-    return {...row, replacement:local.startsWith("..") ? row.replacement : local};
-  });
+  const replacementValue = info.relative;
+  const entries = loaded.entries.map(({sourceKey, ...row}) => ({
+    ...row,
+    replacement: path.relative(project.root, row.replacement).split(path.sep).join("/"),
+  }));
   const existing = entries.findIndex(row => imageKey(row.source) === sourceKey);
   if (options.automatic && existing >= 0 && !entries[existing].automatic) {
     throw codedAsset("E_IMAGE_MANUAL", "cannot overwrite a manual image replacement");

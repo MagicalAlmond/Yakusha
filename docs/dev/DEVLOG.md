@@ -1,5 +1,16 @@
 # 开发交接文档（DEVLOG）
 
+## 2026-12-26 · Kirikiri 图片替换路径边界收紧（Yakusha开发 群）
+
+**基线**　`5a36302e72994e0260325c714af27bfc1c79358b`（固定 `origin/main`）；本地分支 `feat/krkr-replacement-boundary`，从该 SHA 新建，只追加本地提交，未推送、未开 PR、未改写历史。工作树从固定基线新建，不修改主目录旧稿或其它 worktree，严格限定翻译主线，未触碰存档管理入口、`save-paths.json`、独立中文版、迁移、外部目录、手动备份、C# 或 `.exe`。
+
+- **选择理由**　`src/engines/krkr/assets.js` 的 `loadImageOverrides` 仅把相对 `replacement` 相对项目根解析，`saveImageOverride` 允许任意绝对路径或 `..` 越界路径，`buildImageOverrides` 直接 `fs.readFileSync(row.replacement)` 并把字节写入交付 patch；旧配置也可能留在项目外。这是确定性的项目外文件读取与交付风险，可用合成项目完全复现。
+- **实现边界**　新增 `resolveReplacement(project, raw)` 统一三处入口：先拒绝 `..` 与盘符相对路径，再按词法路径与 `realpath` 双重复核目标位于项目根内；逐段 `lstatSync` 拒绝符号链接/junction，目标必须为普通文件且 `nlink === 1`；图片扩展名仍需匹配。`loadImageOverrides` 把越界、缺失、链接、目录、硬链接或非法配置转成 `problems` 并跳过该行；`saveImageOverride` 以 `E_IMAGE_REPLACEMENT` 拒绝并保留原配置；`buildImageOverrides` 在读取前再校验一次，防止加载后篡改。合法的项目内相对路径与绝对路径均通过，写入配置时统一规范化为项目内相对路径。保留双哈希、尺寸核对、手动优先、自动 OCR、重复/歧义源校验与旧无哈希配置兼容。
+- **测试**　`test/krkr-assets.test.js` 与 `test/krkr-patch.test.js` 共新增 2 条合成测试：登记时拒绝项目外绝对/相对路径、junction、硬链接、目录与 JSON 配置自身；项目内合法相对与绝对路径仍通过并写入正确补丁字节；手工改成越界路径的旧 `image-overrides.json` 在 `loadImageOverrides`/`buildImageOverrides`/`installPatch` 均被拒绝（`E_IMAGE_CONFIG`）且不生成 patch。总计 1336/1336（较基线 +2）。
+- **文档**　更新 `docs/limitations.md`、`docs/commands.md`、`docs/gui.md`、`CHANGELOG.md` 与本节。
+- **门禁与结果**　工作树 `git diff --check` 无问题；从提交后的固定 SHA 在干净 `%TEMP%` 用 `git archive` 导出无 `.git`、`node_modules`、`native/prebuilt` 的目录，顺序以 Node 24.24.0 与 Node 22.24.0 完整运行 `node --test --test-reporter=spec "test/*.test.js"` 均为 **1336/1336** 通过（清除 `NODE_USE_ENV_PROXY`，`TEMP`/`TMP` 指向工作区内干净目录）；提交内容扫描无禁用商业汉化工具专名及禁用缩写。工作树 clean。
+- **未验项**　未启动真实 Kirikiri 游戏或 Electron GUI，未做真实文件选择器点击或实机画面验收；路径边界由合成 XP3/PNG、临时目录链接/硬链接与 `installPatch` 验证。
+
 ## 2026-12-26 · MV/MZ 插件参数命令层 translate 闭环测试（Yakusha开发 群）
 
 **基线**　`90318c3de3634c2d0a33fe744a79cd90038e72e5`（固定 `origin/main`）；本地分支 `feat/plugin-command-loop-test`，从该 SHA 新建，只追加本地提交，未推送、未开 PR、未改写历史。工作树从固定基线新建，不修改主目录旧稿或其它 worktree，未触碰存档管理入口、`save-paths.json`、独立中文版、迁移、外部目录、手动备份、C# 或 `.exe`。
