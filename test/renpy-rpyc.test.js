@@ -317,6 +317,14 @@ test("compiled and source screens agree on fixed raw and formatted strings", () 
   }
 });
 
+test("compiled and source screens both ignore marked and plain byte strings", () => {
+  const marked = '_(B"Bytes")';
+  const plain = 'b"BadData"';
+  const source = ["screen sample():", "    my_label " + marked, "    text " + plain].join("\n");
+  assert.deepEqual(customScreenStrings(marked, plain), []);
+  assert.deepEqual(collectScriptStrings(source, "game/custom.rpy").strings, []);
+});
+
 test("compiled screens still skip formatted templates and byte strings", () => {
   assert.deepEqual(customScreenStrings('_(f"X{n}!")', 'RF"X{n}!!"'), []);
   assert.deepEqual(customScreenStrings('_(fr"X{n}")', 'b"BadData"'), []);

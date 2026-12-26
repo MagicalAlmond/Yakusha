@@ -67,6 +67,30 @@ test("skips Character settings and expressions when the name is not a fixed lite
   assert.deepEqual(strings, []);
 });
 
+test("skips byte literals but preserves spaced speakers and ordinary text", () => {
+  for (const prefix of ["b", "B", "br", "bR", "Br", "BR", "rb", "rB", "Rb", "RB"]) {
+    const { strings, undecodable } = collectScriptStrings([
+      'define guide = Character(' + prefix + '"Guide")',
+      'define msg = _(' + prefix + '"Marked")',
+      'screen sample():',
+      '    text ' + prefix + '"BadData"',
+      '    text "Visible"',
+      'label start:',
+      '    ' + prefix + ' "{b}[name]{/b}"',
+      '    e ' + prefix + '"Payload"',
+      '    menu:',
+      '        ' + prefix + '"Packet":',
+      '            pass',
+      '        "Start":',
+      '            pass',
+    ].join("\n"), "game/bytes.rpy");
+
+    assert.deepEqual(pairs(strings), ["screen|Visible", "say|{b}[name]{/b}", "menu|Start"], prefix);
+    assert.deepEqual(strings.map((unit) => unit.line), [5, 7, 12]);
+    assert.equal(undecodable, 0);
+  }
+});
+
 test("skips Python f-string templates without dropping fixed names, markup or interpolation", () => {
   const { strings } = collectScriptStrings([
     'define number = 3',

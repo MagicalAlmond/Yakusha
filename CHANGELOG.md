@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+- 修复 Ren’Py 明文脚本把 `b`、`br`、`rb` 前缀的字节串误收为翻译词条的问题。同名角色与引号之间有空格时仍提取对白。
+
 - 修复 Ren’Py 编译界面漏提固定文本的问题。现在可识别 `r`、`f`、`fr` 和 `rf` 前缀，原始字符串保留反斜杠，带花括号的格式化模板仍跳过。
 
 - 修复 Ren’Py 明文脚本误收 Python 格式化模板的问题。提取对白、旁白、菜单、角色名、翻译标记和界面文字时，跳过带花括号的 f 字符串，保留普通字符串中的 Ren’Py 标签和插值。支持 `fr` 和 `rf` 组合前缀，固定文本保留原始反斜杠。

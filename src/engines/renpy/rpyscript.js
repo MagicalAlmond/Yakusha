@@ -44,7 +44,7 @@
 const QUOTES = new Set(['"', "'", "`"]);
 
 /** Supported prefixes immediately before a quoted literal. */
-const STRING_PREFIX = /^(?:[rufb]|fr|rf)$/i;
+const STRING_PREFIX = /^(?:[rufb]|fr|rf|br|rb)$/i;
 
 /** Ren'Py word characters, copied from the word_regexp in renpy/lexer.py. */
 const WORD_START = /[A-Za-z_\u00a0-\ufffd]/;
@@ -114,6 +114,7 @@ const SCREEN_LITERAL_KEYWORDS = new Set([
  * @property {boolean} [triple] true for a triple quoted string token
  * @property {boolean} [raw] true when the literal carries an r prefix
  * @property {boolean} [formatted] true when the literal carries an f prefix
+ * @property {boolean} [bytes] true when the literal carries a b prefix
  * @property {boolean} [unterminated] true when the closing quote is missing
  */
 
@@ -259,6 +260,7 @@ function scanLogicalLines(text) {
       if (QUOTES.has(text[end]) && STRING_PREFIX.test(word)) {
         const token = readStringToken(state, word);
         token.formatted = /f/i.test(word);
+        token.bytes = /b/i.test(word);
         if (token.unterminated) unterminated += 1;
         token.depth = depth;
         current.tokens.push(token);
@@ -612,7 +614,7 @@ function collectMarkers(context, tokens) {
  * @param {"say"|"menu"|"string"|"screen"} kind
  */
 function pushUnits(context, token, kind) {
-  if (token.unterminated) return;
+  if (token.unterminated || token.bytes) return;
   if (token.formatted && /[{}]/.test(token.text)) return;
   for (const part of decodeToken(token)) {
     if (part.text.length === 0) continue;
