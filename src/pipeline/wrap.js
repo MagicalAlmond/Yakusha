@@ -20,6 +20,8 @@
 
 import { tokenize } from "../core/textkey.js";
 
+/** @typedef {import("../engines/profile.js").EngineProfile["grammar"]["tokenize"]} Tokenizer */
+
 /** Characters a line is allowed to end on, best break points first. */
 const BREAK_AFTER = new Set([
   "\u3002", // 。
@@ -109,7 +111,7 @@ export function charColumns(ch) {
  * Display columns of a string, escape codes excluded.
  *
  * @param {string} text
- * @param {typeof tokenize} [tokenizeFn] engine escape-code grammar; defaults to the RPG Maker tokenizer
+ * @param {Tokenizer} [tokenizeFn] engine escape-code grammar; defaults to the RPG Maker tokenizer
  * @returns {number}
  */
 export function displayColumns(text, tokenizeFn) {
@@ -120,7 +122,7 @@ export function displayColumns(text, tokenizeFn) {
 
 /**
  * @param {string} line
- * @param {typeof tokenize} [tokenizeFn]
+ * @param {Tokenizer} [tokenizeFn]
  * @returns {{ text: string, width: number, code: boolean }[]}
  */
 function atomsOf(line, tokenizeFn) {
@@ -128,6 +130,11 @@ function atomsOf(line, tokenizeFn) {
   for (const tok of (tokenizeFn || tokenize)(line)) {
     if (tok.t === "code") {
       atoms.push({ text: tok.v, width: 0, code: true });
+      continue;
+    }
+    // A doubled escape displays one character but must be written back intact.
+    if (tok.raw !== undefined) {
+      atoms.push({ text: tok.raw, width: charColumns(tok.v), code: false });
       continue;
     }
     for (const ch of tok.v) atoms.push({ text: ch, width: charColumns(ch), code: false });
@@ -152,7 +159,7 @@ function joinTrimmed(atoms) {
  *
  * @param {string} line
  * @param {number} limit
- * @param {typeof tokenize} [tokenizeFn]
+ * @param {Tokenizer} [tokenizeFn]
  * @returns {string}
  */
 function wrapLine(line, limit, tokenizeFn) {
@@ -274,7 +281,7 @@ function rebalance(first, second, limit, tokenizeFn) {
  *
  * @param {string} text
  * @param {number} maxColumns
- * @param {{ tokenize?: typeof tokenize }} [options] engine grammar override
+ * @param {{ tokenize?: Tokenizer }} [options] engine grammar override
  * @returns {string}
  */
 export function wrapText(text, maxColumns, options) {

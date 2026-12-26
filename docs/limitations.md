@@ -34,6 +34,8 @@
   `install`（MZ/MV 用 `install --embed`，Ren'Py 用 `install`，RGSS 也用
   `install`）才会生效。
 
+- `translate --max-length` 换行时，Ren’Py 的 `[[`、`{{`、`%%` 和 Kirikiri 的 `[[` 各占一列，写回时保留双写。旧译文中已经丢失的转义无法靠重新换行恢复，需对照原文修正后重新安装。
+
 ## Ren'Py
 
 - 校验和词典审计允许翻译转义方括号中的可见文字，例如 `[[戻る]` 可译为 `[[返回]`。真实插值（含 `[items[index].name]` 等嵌套形式）必须按原顺序完整保留。

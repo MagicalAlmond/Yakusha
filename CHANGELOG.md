@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+- 修复 `translate --max-length` 换行后丢失 Ren’Py 的 `[[`、`{{`、`%%` 和 Kirikiri 的 `[[` 转义，导致可见文字被误读为插值或标签的问题。
+
 - 修复 Ren’Py 译文校验和词典审计把 `[[戻る]` 中的可见文字误认成占位符的问题。嵌套插值按完整表达式比对。
 
 - 修复 Ren’Py 明文界面把纯插值、标签或符号误收为翻译词条的问题。含可见文字的界面标签仍保留原文和行号。

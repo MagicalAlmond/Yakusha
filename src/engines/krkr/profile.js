@@ -26,11 +26,11 @@ const DOUBLED = new Map([["[[", "["]]);
  * treating it as a code would hide a broken line.
  *
  * @param {string} line
- * @returns {Array<{ t: "text"|"code", v: string }>} tokens in source order
+ * @returns {Array<{ t: "text"|"code", v: string, raw?: string }>} tokens in source order
  */
 export function tokenize(line) {
   if (typeof line !== "string" || line.length === 0) return [];
-  /** @type {Array<{ t: string, v: string }>} */
+  /** @type {Array<{ t: string, v: string, raw?: string }>} */
   const out = [];
   let buf = "";
   const flush = () => {
@@ -42,7 +42,8 @@ export function tokenize(line) {
   let i = 0;
   while (i < line.length) {
     if (line.startsWith("[[", i)) {
-      buf += "[";
+      flush();
+      out.push({ t: "text", v: "[", raw: "[[" });
       i += 2;
       continue;
     }

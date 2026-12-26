@@ -24,7 +24,7 @@ export { TRADITIONAL, VERIFY_KANA, isUntranslated };
  * @property {RegExp} slots placeholder pattern the profile was built around
  *   (engines differ: MZ uses "%1", Ren'Py uses "[name]")
  * @property {{
- *   tokenize: (line: string) => Array<{ t: string, v: string }>,
+ *   tokenize: (line: string) => Array<{ t: string, v: string, raw?: string }>,
  *   controlCodes: (text: string) => string[],
  *   placeholders?: (text: string) => string[],
  *   plainText: (text: string) => string,

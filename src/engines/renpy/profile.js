@@ -37,11 +37,11 @@ const DOUBLED = new Map([
  * player sees, and treating it as a code would hide a broken line.
  *
  * @param {string} line
- * @returns {Array<{ t: "text"|"code", v: string }>}
+ * @returns {Array<{ t: "text"|"code", v: string, raw?: string }>}
  */
 export function tokenize(line) {
   if (typeof line !== "string" || line.length === 0) return [];
-  /** @type {Array<{ t: string, v: string }>} */
+  /** @type {Array<{ t: string, v: string, raw?: string }>} */
   const out = [];
   let buf = "";
   const flush = () => {
@@ -55,7 +55,8 @@ export function tokenize(line) {
     const pair = line.slice(i, i + 2);
     const replaced = DOUBLED.get(pair);
     if (replaced) {
-      buf += replaced;
+      flush();
+      out.push({ t: "text", v: replaced, raw: pair });
       i += 2;
       continue;
     }
