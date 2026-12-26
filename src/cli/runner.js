@@ -20,6 +20,10 @@ import process from "node:process";
 
 import * as dict from "../core/dict.js";
 import { stats as dictStats, translatedOnly } from "../core/dict.js";
+import { pluginCandidateSummary, approvedPluginFields } from "../core/popups.js";
+import { readPluginsFile } from "../core/pluginsfile.js";
+import { isInstalled } from "../core/install.js";
+import { readInstalledPluginFields } from "../engines/rm/diagnostics.js";
 import { buildPatch } from "../engines/rm/patch-export.js";
 import { assertPortableIdle, exportPortable, exportPortableDelta, externalEngine, installPortable, launchPortable, portableState, uninstallPortable } from "../engines/portable.js";
 import { cleanupDesktopShortcuts } from "../engines/desktop-shortcuts.js";
@@ -428,7 +432,37 @@ async function commandStatus(dir, sink) {
   const withError = Object.values(data.entries).filter((e) => e.error).length;
   sink.out("progress  : " + s.translated + "/" + s.total + " translated, " + s.pending + " pending");
   if (withError > 0) sink.out("rejected  : " + withError + " (see the error field of those entries)");
-  return { payload: { file, total: s.total, translated: s.translated, pending: s.pending, withError } };
+  let pluginCandidates = null;
+  if (project.engine === "mv" || project.engine === "mz") {
+    let plugins = [];
+    try { plugins = readPluginsFile(project.pluginsFile); } catch { /* Damaged plugins.js is diagnosed separately. */ }
+    pluginCandidates = pluginCandidateSummary(plugins, data, project.engine);
+    const installed = isInstalled(project);
+    const installedFields = installed.installed ? readInstalledPluginFields(fs.readFileSync(installed.pluginPath,"utf8")) : null;
+    pluginCandidates.approvedInRuntime = installedFields ? installedFields.length : 0;
+    pluginCandidates.needsReinstall = installed.installed && installedFields !== null &&
+      !sameApprovals(approvedPluginFields(plugins, data, project.engine), installedFields);
+    if (pluginCandidates.total > 0) {
+      sink.out("plugin params: " + pluginCandidates.total + " candidates (" +
+        pluginCandidates.translated + " translated, " + pluginCandidates.pending + " pending; " +
+        pluginCandidates.approved + " approved)");
+      if (pluginCandidates.needsReinstall) {
+        sink.out("plugin params: installed runtime approval list is stale - run install again");
+      }
+    }
+  }
+  return {
+    payload: {
+      file, total: s.total, translated: s.translated, pending: s.pending, withError,
+      ...(pluginCandidates ? { pluginCandidates } : {}),
+    },
+  };
+}
+
+function sameApprovals(left, right) {
+  const a = left.map(row => row.plugin + "\0" + row.field).sort();
+  const b = right.map(row => row.plugin + "\0" + row.field).sort();
+  return a.length === b.length && a.every((row, i) => row === b[i]);
 }
 
 function projectGlossary(project, flags) {

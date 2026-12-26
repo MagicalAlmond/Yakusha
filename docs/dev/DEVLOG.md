@@ -1,5 +1,19 @@
 # 开发交接文档（DEVLOG）
 
+## 2026-12-26 · MV/MZ 第三方插件参数候选可发现性与批准清单刷新诊断（Yakusha开发 群）
+
+**基线**　`2c33e2ad163f8945a7526cf858aa416e9ba3b1e0`（固定 `origin/main`）；本地分支 `feat/plugin-candidate-discoverability`，从该 SHA 新建，只追加本地提交，未推送、未开 PR、未改写历史。工作树从固定基线新建，不修改主目录旧稿或其它 worktree。本轮严格限定在翻译主线，未新增存档管理、外部目录或手动备份入口。
+
+- **选择理由**　上一轮合入的 `plugins.js:<插件>:<字段>` 候选与 `RULES.pluginFields` 批准清单只在字典/install 时可见：玩家 translation 后仍看不到哪些候选已译/待译，也不知道批准清单是否过期；`popupIndex` 仍只识别硬编码菜单插件，导致通用候选插件可能排在运行时之后；`doctor` 只查 `--embed` 字典快照，不查非 embed 批准清单。按交接建议做保守可验证的收口，不扩张提取范围，也不改 C#/exe。
+- **实现取舍**　沿用现有 `status` 与 `doctor` 输出，不新增 GUI 入口或词典字段。
+  1. **可发现且可复核**：`src/core/popups.js` 新增 `pluginCandidateSummary`，按候选上下文逐项给出 `{plugin, field, text, status:"translated"|"pending", approved}` 及总数；`src/cli/runner.js` 的 `commandStatus` 在 MV/MZ 下打印 `plugin params: ...` 并在载荷中返回 `pluginCandidates`（含 `approvedInRuntime` 与 `needsReinstall`）；`gui/renderer/renderer.js` 的状态摘要与中英文 `i18n.js` 同步展示候选数和重装提示。GUI 现有的「状态」按钮即可看到，无需查字典。
+  2. **依赖顺序与刷新提示一致**：`popupIndex` 扩大到识别通用安全候选，安装时继续把运行时排在目标插件之前；`rmDiagnostics` 的 `popup-order` 额外要求 `translateApprovedParams`，新增 `plugin-fields` 检查逐项比较已安装 `RULES.pluginFields` 与当前词典派生的 `approvedPluginFields`，在翻译新候选、插件禁用/改名、字段重命名或旧运行时缺少批准支持时记 `warn` 并提示重新 `extract` → `translate` → `install`。`installPayload.pluginFields` 暴露已安装清单。
+  3. **边界保持**：候选过滤、批准清单生成、运行时精确替换、token 顺序校验与 `PluginManager.setParameters` 仅改批准字段均不变；默认安装/卸载仍只动受管文件，不触碰存档。
+- **测试**　`test/mv-popups.test.js` 新增 4 条：`status` 候选摘要与输出行、`doctor` 过期批准清单（翻译新候选/字段重命名/禁用插件）与旧运行时诊断、重复原文跨上下文只批准选定字段、双语输入与嵌套 JSON 排除。总计 1329/1329（较基线 +4）。
+- **文档**　更新 `docs/limitations.md`、`docs/commands.md`（`status` 与 `doctor` 段）、`CHANGELOG.md` 与本节。
+- **门禁与结果**　工作树 `git diff --check` 无问题；从提交后的固定 SHA 在干净 `%TEMP%` 用 `git archive` 导出无 `.git`、`node_modules`、`native/prebuilt` 的目录，顺序以 Node 24.24.0 与 Node 22.24.0 完整运行 `node --test --test-reporter=spec "test/*.test.js"` 均为 **1329/1329** 通过（本机 Windows 验证将 `TEMP`/`TMP` 指向工作区内目录，并清除 `NODE_USE_ENV_PROXY` 以避免 Node 22 的代理实验警告污染测试 stderr）；提交内容扫描无禁用商业汉化工具专名及禁用缩写。工作树 clean。
+- **未验项**　未启动真实游戏或 Electron GUI，未做真实窗口点击、真实第三方插件参数实机显示或旧用户词典升级演练；候选发现性与刷新提示由 CLI/runner、诊断与 Node/vm 运行时合成项目验证。
+
 ## 2026-12-26 · MV/MZ 已启用第三方插件参数文本的保守候选与显式批准翻译（Yakusha开发 群）
 
 **基线**　`3e01bb046a4cb81ae926d4f683a816552d67cd63`（固定 `origin/main`）；本地分支 `feat/plugin-param-translation`，从该 SHA 新建，只追加本地提交，未推送、未开 PR、未改写历史。工作树从固定基线新建，不修改主目录旧稿或其它 worktree。本轮严格限定在翻译主线，没有重新引入任何存档管理或外部目录开发。

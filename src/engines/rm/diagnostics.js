@@ -15,7 +15,7 @@ import path from "node:path";
 import { extractProject } from "../../core/extract.js";
 import { backupStatus, installedEntry, isInstalled, PLUGIN_NAME } from "../../core/install.js";
 import { readPluginsFile } from "../../core/pluginsfile.js";
-import { popupIndex } from "../../core/popups.js";
+import { popupIndex, approvedPluginFields, POPUP } from "../../core/popups.js";
 import { translatedOnly } from "../../core/dict.js";
 import { listDataFiles } from "../../core/mzproject.js";
 
@@ -52,6 +52,29 @@ export function readEmbeddedTranslations(source) {
 export function detectEmbeddedTranslations(source) {
   const parsed = readEmbeddedTranslations(source);
   return parsed === null ? { embedded: false, entries: 0 } : { embedded: true, entries: Object.keys(parsed).length };
+}
+
+/**
+ * Read the explicit third-party plugin+field approval list compiled into an
+ * installed runtime plugin. `null` means an older runtime without that block.
+ * @param {string} source installed plugin file contents
+ * @returns {Array<{plugin: string, field: string}>|null}
+ */
+export function readInstalledPluginFields(source) {
+  const match = /const RULES = (\{.*?\});\n/.exec(String(source || ""));
+  if (!match) return null;
+  try {
+    const parsed = JSON.parse(match[1]);
+    return Array.isArray(parsed.pluginFields) ? parsed.pluginFields : [];
+  } catch {
+    return null;
+  }
+}
+
+function sameApprovals(left, right) {
+  const a = [...left].map(row => row.plugin + "\0" + row.field).sort();
+  const b = [...right].map(row => row.plugin + "\0" + row.field).sort();
+  return a.length === b.length && a.every((row, i) => row === b[i]);
 }
 
 /**
@@ -108,6 +131,7 @@ export function rmDiagnostics(project, options = {}) {
   const pluginSource = installed.installed ? fs.readFileSync(installed.pluginPath, "utf8") : "";
   const embed = detectEmbeddedTranslations(pluginSource);
   const embedded = installed.installed ? readEmbeddedTranslations(pluginSource) : null;
+  const installedFields = installed.installed ? readInstalledPluginFields(pluginSource) : null;
   const translated = dictionary ? translatedOnly(dictionary,{scenes:true}) : null;
   const embedOutdated = embedded !== null && translated !== null && !sameTranslations(embedded, translated);
   const checks = [];
@@ -117,9 +141,28 @@ export function rmDiagnostics(project, options = {}) {
     const plugins = readPluginsFile(project.pluginsFile);
     const popup = popupIndex(plugins,project.engine);
     if (popup >= 0 && (plugins.findIndex(p => p?.name === PLUGIN_NAME) > popup ||
-        !pluginSource.includes("function translatePopups()") || !pluginSource.includes("function translateQuestList("))) {
+        !pluginSource.includes("function translatePopups()") ||
+        !pluginSource.includes("function translateQuestList(") ||
+        !pluginSource.includes("function translateApprovedParams()"))) {
       checks.push({id:"popup-order", level:"warn",
         message:"Menu text requires an updated runtime loaded before the plugin. Run extract, translate and install again."});
+    }
+  }
+
+  if (pluginsOk && dictionary && installed.installed && (project.engine === "mv" || project.engine === "mz")) {
+    let plugins = [];
+    try {
+      plugins = readPluginsFile(project.bundled ? path.join(project.root,"js","plugins.js") : project.pluginsFile);
+    } catch { /* Damaged plugins.js is reported separately by doctor. */ }
+    const current = approvedPluginFields(plugins, dictionary, project.engine);
+    if (installedFields === null && current.length > 0) {
+      checks.push({id:"plugin-fields", level:"warn",
+        message:"Installed runtime does not support approved third-party plugin parameters. Run install again."});
+    } else if (installedFields !== null && (current.length > 0 || installedFields.length > 0) &&
+        !sameApprovals(current, installedFields)) {
+      checks.push({id:"plugin-fields", level:"warn",
+        message:"Installed runtime has outdated approved third-party plugin parameters (" +
+          POPUP.candidate.prefix + "<plugin>:<field>). Run extract, translate and install again."});
     }
   }
 
@@ -201,6 +244,7 @@ export function rmDiagnostics(project, options = {}) {
       pluginFilePresent: installed.installed,
       entryPresent: Boolean(entry),
       entryParameters: entry && entry.parameters ? entry.parameters : null,
+      pluginFields: installedFields,
       backup: backup.exists ? { path: backup.path, stale: backup.stale } : null,
     },
   };

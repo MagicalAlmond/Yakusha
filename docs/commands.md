@@ -487,7 +487,7 @@ stale     : 1 key(s) no longer in the game (pass --prune to drop them)
 | RGSS（数据库字段） | `Actors.rvdata2#/1/@name`、`System.rvdata2#/@terms/@params/0`、`MapInfos.rvdata2#/1/@name` |
 | Kirikiri | `scene1.ks:2`（与 context 同形） |
 
-`status` 只读一行进度：`progress  : 32/32 translated, 0 pending`。载荷多一个 `withError`（模型拒答或被校验挡下的条目数），`withError > 0` 仍算 `ok`。`status` 与引擎无关，Ren'Py 字典同样只输出这一行。
+`status` 输出进度行：`progress  : 32/32 translated, 0 pending`。载荷多一个 `withError`（模型拒答或被校验挡下的条目数），`withError > 0` 仍算 `ok`。MV/MZ 额外输出并随载荷返回 `pluginCandidates`：按 `plugins.js:<插件>:<字段>` 汇总已启用第三方插件的候选总数、已译、待译与已批准数，逐项列出 `plugin`/`field`/`text`/`status`/`approved`；若已安装的运行时批准清单落后于当前词典，再输出一行 `install again` 提示。Ren'Py、RGSS、Kirikiri 不输出这一行。
 
 ## translate：调用模型填字典
 
@@ -781,6 +781,8 @@ verdict   : not installed yet - run: yakusha install <game>
 注意 `doctor` 的 `verify` 检查把 `verify` 的 error 记成 `warn` 而不是 `fail`（`<N> error, <M> warning(s) - some lines will stay Japanese, see: yakusha verify`；`--source-lang en` 时句尾是 `English` 而不是 `Japanese`），所以译文有阻断级问题也只会让 verdict 变 `usable`、退出 0。要拿发布闸门看 `verify` 自己的退出码（必要时加 `--fail-on warning`；`doctor` 不读这个选项）。`doctor` 也接受 `--source-lang`（默认 `ja`），它同时换掉这条文案和 `verify` 检查的判据。
 
 0.23 起，用 `--embed` 装过的插件也会被查快照：插件里的 `EMBEDDED` 块与当前字典不一致时，`install` 与 `runtime` 都记 `warn`，消息提示 `run: yakusha install --embed "<game>"`，`verdict` 仍是 `usable`、退出 0；重装后恢复 `ok`。
+
+2026-12-26 起，MV/MZ 安装时还会编译显式 `RULES.pluginFields` 批准清单（来自当前词典的已译 `plugins.js:<插件>:<字段>` 候选）。`doctor` 的 `popup-order` 检查要求运行时含有 `translateApprovedParams` 且排在目标插件之前；新增 `plugin-fields` 检查对比已安装批准清单与当前词典派生的清单，翻译新候选、插件禁用/改名或字段重命名后记 `warn` 并提示重新 `extract`、`translate` 与 `install`，`verdict` 仍是 `usable`、退出 0。`install` 载荷的 `installPayload.pluginFields` 列出已安装清单。
 
 Ren'Py 下首行括号里是 `(Ren'Py, N scripts)`（1 个脚本时写 `1 script`），检查项少两条（没有 `plugins.js` 也没有 `backup`），`sync` 文案是 `every dictionary key still appears in game/`。同一份夹具全绿时：
 

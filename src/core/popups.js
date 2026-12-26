@@ -170,6 +170,56 @@ export function approvedPluginFields(plugins, dictionary, engine = "mv") {
     a.plugin < b.plugin ? -1 : a.plugin > b.plugin ? 1 : a.field < b.field ? -1 : a.field > b.field ? 1 : 0);
 }
 
+/**
+ * Read-only discoverability view of third-party plugin parameter candidates:
+ * each candidate field with its translated/pending state and whether it is in
+ * the explicit approval list derived from the current dictionary.
+ * @param {Array<Record<string, unknown>>} plugins
+ * @param {{entries?: Record<string, any>}} dictionary
+ * @param {"mv"|"mz"} engine
+ * @returns {{total: number, translated: number, pending: number, approved: number,
+ *   fields: Array<{plugin: string, field: string, text: string, status: "translated"|"pending", approved: boolean}>}}
+ */
+export function pluginCandidateSummary(plugins, dictionary, engine = "mv") {
+  const candidates = new Map();
+  collectPluginParamCandidates(plugins, (text, context) => {
+    let contexts = candidates.get(text);
+    if (!contexts) candidates.set(text, contexts = new Set());
+    contexts.add(context);
+  }, engine);
+  const approved = new Set(approvedPluginFields(plugins, dictionary, engine)
+    .map(row => row.plugin + "\0" + row.field));
+  const entries = dictionary && typeof dictionary.entries === "object" && dictionary.entries || {};
+  const fields = [];
+  for (const [text, contexts] of candidates) {
+    const entry = entries[text];
+    const translated = Boolean(entry && typeof entry.text === "string" &&
+      isSafePluginParamValue(entry.text) && validPopup(text, entry.text));
+    for (const context of contexts) {
+      const rest = context.slice(POPUP.candidate.prefix.length);
+      const colon = rest.indexOf(":");
+      if (colon <= 0) continue;
+      const plugin = rest.slice(0, colon), field = rest.slice(colon + 1);
+      fields.push({
+        plugin, field, text,
+        status: translated ? "translated" : "pending",
+        approved: approved.has(plugin + "\0" + field),
+      });
+    }
+  }
+  fields.sort((a, b) =>
+    a.plugin < b.plugin ? -1 : a.plugin > b.plugin ? 1 :
+      a.field < b.field ? -1 : a.field > b.field ? 1 :
+        a.text < b.text ? -1 : a.text > b.text ? 1 : 0);
+  return {
+    total: fields.length,
+    translated: fields.filter(row => row.status === "translated").length,
+    pending: fields.filter(row => row.status === "pending").length,
+    approved: fields.filter(row => row.approved).length,
+    fields,
+  };
+}
+
 export function validPopup(source, target) {
   if (skip.test(target)) return false;
   const a = source.match(tokens) || [];
@@ -186,7 +236,11 @@ function fieldsFor(name,engine) {
 export function popupIndex(plugins,engine="mv") {
   return plugins.findIndex(p => p?.status === true &&
     ((engine === "mz" && p.name === "QuestListMenu_v9") ||
-      fieldsFor(p.name,engine).some(field => typeof p.parameters?.[field] === "string" && !skip.test(p.parameters[field]))));
+      fieldsFor(p.name,engine).some(field => typeof p.parameters?.[field] === "string" && !skip.test(p.parameters[field])) ||
+      (!curatedPluginNames(engine).has(p.name) && !/^YAKUSHA_(?:Translator|Portable)$/.test(p.name) &&
+        p.parameters && typeof p.parameters === "object" &&
+        Object.entries(p.parameters).some(([field,value]) =>
+          !isInternalPluginField(field) && isSafePluginParamValue(value)))));
 }
 
 // The quest window draws an empty-list message and two constant prefixes.

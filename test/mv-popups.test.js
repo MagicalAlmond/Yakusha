@@ -14,8 +14,9 @@ import { rmDiagnostics } from "../src/engines/rm/diagnostics.js";
 import { translateDictionary } from "../src/pipeline/translate.js";
 import { verifyDictionary } from "../src/pipeline/verify.js";
 import { writeEntry } from "../gui/dictionary.js";
-import { dictionaryPath, saveDictionary } from "../src/core/dict.js";
-import { POPUP, isSafePluginParamValue, approvedPluginFields } from "../src/core/popups.js";
+import { dictionaryPath, saveDictionary, loadDictionary } from "../src/core/dict.js";
+import { POPUP, isSafePluginParamValue, approvedPluginFields, pluginCandidateSummary } from "../src/core/popups.js";
+import { runCommand } from "../src/cli/runner.js";
 
 const source = String.raw`\I[_icon]_nameを\C[4]_num個入手！\n_desc1`;
 const target = String.raw`获得\I[_icon]_name × \C[4]_num！\n_desc1`;
@@ -282,7 +283,7 @@ test("translated dictionary entries approve only explicit plugin fields and runt
     {entries:{"メニュー":{text:"菜单",contexts:["plugins.js:SafeMenu:Menu Caption"]}}},"mz"),
     [{plugin:"SafeMenu",field:"Menu Caption"}]);
   const plugins=readPluginsFile(game.pluginsFile);
-  assert.deepEqual(plugins.map(p=>p.name),["SafeMenu","OtherMenu","DisabledMenu",PLUGIN_NAME]);
+  assert.deepEqual(plugins.map(p=>p.name),[PLUGIN_NAME,"SafeMenu","OtherMenu","DisabledMenu"]);
   const table=new Map(plugins.map(p=>[p.name,p.parameters]));
   const runtime=renderPlugin({embed:{"メニュー":"菜单","開始":"开始","ようこそ":""},pluginFields:rules.pluginFields});
   vm.runInNewContext(runtime,{
@@ -324,4 +325,124 @@ test("invalid dictionary targets and missing dictionaries never change approved 
   assert.equal(table.get("SafeMenu")["Menu Caption"],"メニュー");
   assert.equal(table.get("SafeMenu")["Help Text"],"ようこそ");
   assert.equal(table.get("SafeMenu")["Switch"],"on");
+});
+
+test("status surfaces plugin parameter candidates with translated, pending and approved state",async t=>{
+  const game=project(t,[
+    {name:"SafeMenu",status:true,parameters:{"Caption":"メニュー","Help":"ようこそ","Nested":'[{"label":"依頼"}]'}},
+    {name:"Bilingual",status:true,parameters:{"Japanese":"設定","English":"Settings"}},
+  ],"mz");
+  const extracted=extractProject(game.root).entries;
+  saveDictionary(dictionaryPath(game.root),{game:"fixture",entries:{
+    "メニュー":{text:"菜单",contexts:[...extracted.get("メニュー").contexts]},
+    "設定":{text:"设置",contexts:[...extracted.get("設定").contexts]},
+    "ようこそ":{text:"",contexts:[...extracted.get("ようこそ").contexts]},
+  }});
+  const lines=[];
+  const result=await runCommand("status",[game.root],{sink:{out:line=>lines.push(line),warn:()=>{}}});
+  const c=result.payload.pluginCandidates;
+  assert.equal(c.total,3);
+  assert.equal(c.translated,2);
+  assert.equal(c.pending,1);
+  assert.equal(c.approved,2);
+  assert.equal(c.needsReinstall,false);
+  assert.deepEqual(c.fields.map(row=>row.plugin+":"+row.field+":"+row.status+":"+row.approved),[
+    "Bilingual:Japanese:translated:true",
+    "SafeMenu:Caption:translated:true",
+    "SafeMenu:Help:pending:false",
+  ]);
+  assert.ok(lines.some(line=>line.includes("plugin params: 3 candidates (2 translated, 1 pending; 2 approved)")));
+  assert.equal(lines.some(line=>line.includes("stale")),false);
+  const summary=pluginCandidateSummary(readPluginsFile(game.pluginsFile),
+    loadDictionary(dictionaryPath(game.root)),"mz");
+  assert.equal(summary.total,3);
+  assert.equal(summary.fields.some(row=>row.text==="依頼" || row.text==="Settings"),false);
+});
+
+test("doctor detects stale approved plugin fields after translation, disable or field rename",t=>{
+  const game=project(t,[{name:"SafeMenu",status:true,parameters:{"Caption":"メニュー","Help":"ようこそ"}}],"mz");
+  const extracted=extractProject(game.root).entries;
+  const dict={entries:{
+    "メニュー":{text:"菜单",contexts:[...extracted.get("メニュー").contexts]},
+    "ようこそ":{text:"",contexts:[...extracted.get("ようこそ").contexts]},
+  }};
+  saveDictionary(dictionaryPath(game.root),{game:"fixture",entries:dict.entries});
+  installPlugin(game);
+  const check=()=>rmDiagnostics(game,{dictionary:dict}).checks.some(c=>c.id==="plugin-fields" && c.level==="warn");
+  assert.equal(check(),false);
+  dict.entries["ようこそ"].text="欢迎";
+  saveDictionary(dictionaryPath(game.root),{game:"fixture",entries:dict.entries});
+  assert.equal(check(),true,"translating a new candidate requires reinstalling the approval list");
+  installPlugin(game);
+  assert.equal(check(),false);
+  const plugins=readPluginsFile(game.pluginsFile);
+  const entry=plugins.find(p=>p.name==="SafeMenu");
+  entry.parameters.Title=entry.parameters.Caption;
+  delete entry.parameters.Caption;
+  fs.writeFileSync(game.pluginsFile,serialisePluginsJs(plugins));
+  assert.equal(check(),true,"field rename invalidates the previous approval");
+  installPlugin(game);
+  assert.equal(check(),false);
+  entry.status=false;
+  fs.writeFileSync(game.pluginsFile,serialisePluginsJs(plugins));
+  assert.equal(check(),true,"disabling a plugin invalidates the previous approval");
+  installPlugin(game);
+  assert.equal(check(),false);
+  const removed=uninstallPlugin(game);
+  assert.equal(removed.removed,true);
+  assert.equal(removed.restored,false,"plugins.js was edited after install, so uninstall keeps those edits");
+  assert.equal(readPluginsFile(game.pluginsFile).some(p=>p.name===PLUGIN_NAME),false);
+});
+
+test("doctor warns when an older installed runtime lacks approved parameter support",t=>{
+  const game=project(t,[{name:"SafeMenu",status:true,parameters:{"Caption":"メニュー"}}],"mz");
+  const extracted=extractProject(game.root).entries;
+  const dict={entries:{"メニュー":{text:"菜单",contexts:[...extracted.get("メニュー").contexts]}}};
+  saveDictionary(dictionaryPath(game.root),{game:"fixture",entries:dict.entries});
+  installPlugin(game);
+  const {pluginPath}=installPlugin(game);
+  const source=fs.readFileSync(pluginPath,"utf8");
+  const match=source.match(/const RULES = (\{.*?\});\n/);
+  const rules=JSON.parse(match[1]);
+  delete rules.pluginFields;
+  const old=source.replace(match[1],JSON.stringify(rules))
+    .replace("function translateApprovedParams()","function oldApprovedParams()");
+  fs.writeFileSync(pluginPath,old);
+  const checks=rmDiagnostics(game,{dictionary:dict}).checks;
+  assert.ok(checks.some(c=>c.id==="popup-order" && c.level==="warn"));
+  assert.ok(checks.some(c=>c.id==="plugin-fields" && c.level==="warn"));
+  installPlugin(game);
+  assert.equal(rmDiagnostics(game,{dictionary:dict}).checks.some(c=>c.level==="warn"),false);
+});
+
+test("duplicate source across contexts approves only selected plugin fields",t=>{
+  const game=project(t,[
+    {name:"First",status:true,parameters:{"Caption":"メニュー","Label":"メニュー"}},
+    {name:"Second",status:true,parameters:{"Caption":"メニュー","Nested":'{"label":"メニュー"}'}},
+  ],"mz");
+  const extracted=extractProject(game.root).entries;
+  assert.deepEqual([...extracted.get("メニュー").contexts].sort(),[
+    "plugins.js:First:Caption","plugins.js:First:Label","plugins.js:Second:Caption",
+  ]);
+  const dict={entries:{"メニュー":{text:"菜单",contexts:[
+    "plugins.js:First:Caption","plugins.js:Second:Caption",
+  ]}}};
+  assert.deepEqual(approvedPluginFields(readPluginsFile(game.pluginsFile),dict,"mz"),[
+    {plugin:"First",field:"Caption"},{plugin:"Second",field:"Caption"},
+  ]);
+  const rules=JSON.parse(renderPlugin({pluginFields:approvedPluginFields(readPluginsFile(game.pluginsFile),dict,"mz")})
+    .match(/const RULES = (\{.*?\});\n/)[1]);
+  const table=new Map([
+    ["First",{"Caption":"メニュー","Label":"メニュー"}],
+    ["Second",{"Caption":"メニュー","Nested":'{"label":"メニュー"}'}],
+  ]);
+  vm.runInNewContext(renderPlugin({embed:{"メニュー":"菜单"},pluginFields:rules.pluginFields}),{
+    window:{},Utils:{RPGMAKER_NAME:"MZ"},$plugins:[{name:"First",status:true},{name:"Second",status:true}],
+    DataManager:{onXhrLoad(){}},
+    PluginManager:{parameters:name=>table.get(name),setParameters:(name,value)=>table.set(name,value)},
+  });
+  assert.equal(table.get("First").Caption,"菜单");
+  assert.equal(table.get("First").Label,"メニュー","unapproved context keeps the source");
+  assert.equal(table.get("Second").Caption,"菜单");
+  assert.equal(table.get("Second").Nested,'{"label":"メニュー"}');
 });

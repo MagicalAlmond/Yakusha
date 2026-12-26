@@ -681,6 +681,12 @@ function summaryFor(command, envelope) {
     if (e.corrections?.remainingTerms || e.corrections?.remainingTraditional) {
       details.push(t("terms.autoReview", {terms:e.corrections.remainingTerms, trad:e.corrections.remainingTraditional}));
     }
+    if (e.pluginCandidates?.total) {
+      details.push(t("summary.pluginCandidates", {
+        total:e.pluginCandidates.total, translated:e.pluginCandidates.translated, pending:e.pluginCandidates.pending,
+      }));
+      if (e.pluginCandidates.needsReinstall) details.push(t("summary.pluginParamsStale"));
+    }
     return [head + tail, ...details].join(" · ");
   }
   if (command === "verify") {
