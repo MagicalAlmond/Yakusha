@@ -556,6 +556,11 @@ function collectScreenLiteral(context, tokens) {
   const argument = tokens[1];
   if (!argument || argument.type !== "string" || argument.depth !== 0) return;
 
+  // A property or block may follow a label. In "Day {}".format(day) or
+  // "Next"[:2] the literal is only part of the display expression.
+  const next = tokens[2];
+  if (next && next.type !== "name" && !(next.type === "op" && next.text === ":")) return;
+
   pushUnits(context, argument, "screen");
 }
 

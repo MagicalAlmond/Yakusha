@@ -355,6 +355,23 @@ test("collects screen text arguments and ignores paths and style values", () => 
   assert.ok(!texts.includes("title_style"));
 });
 
+test("screen labels exclude literal fragments of expressions but keep properties and blocks", () => {
+  const { strings } = collectScriptStrings([
+    'screen sample():',
+    '    text "Day {}".format(day)',
+    '    label "Next"[:2]',
+    '    textbutton "Go " + name action Return()',
+    '    text "{b}Day [day]{/b}" size 20',
+    '    textbutton "Back" action Return()',
+    '    label "Menu":',
+    '        text_color "#fff"',
+    '    text _("Marked").upper()',
+  ].join("\n"), "game/screens.rpy");
+
+  assert.deepEqual(pairs(strings), ["screen|{b}Day [day]{/b}", "screen|Back", "screen|Menu", "string|Marked"]);
+  assert.deepEqual(strings.map((unit) => unit.line), [5, 6, 7, 9]);
+});
+
 test("screen labels skip bare placeholders and glyphs but preserve visible text and line numbers", () => {
   const { strings } = collectScriptStrings([
     'screen quick_menu():',
