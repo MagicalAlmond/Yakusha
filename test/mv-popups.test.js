@@ -501,3 +501,29 @@ test("third-party plugin params close the extract, translate, install and runtim
   });
   assert.equal(table.get("SafeMenu").Caption,"菜单");
 });
+
+test("runCommand translate with a mock provider closes the plugin param command loop",async t=>{
+  const game=project(t,[{name:"SafeMenu",status:true,parameters:{"Caption":"メニュー"}}],"mz");
+  const extracted=await runCommand("extract",[game.root]);
+  assert.equal(extracted.outcome,"ok");
+  const translated=await runCommand("translate",[game.root],{flags:{provider:"mock",context:"plugins.js:"}});
+  assert.equal(translated.outcome,"ok");
+  assert.equal(translated.payload.translated,1);
+  assert.equal(translated.payload.rejected,0);
+  const dict=loadDictionary(dictionaryPath(game.root));
+  assert.deepEqual([...dict.entries["メニュー"].contexts],["plugins.js:SafeMenu:Caption"]);
+  assert.equal(dict.entries["メニュー"].text,"译:メニュー");
+  const installed=await runCommand("install",[game.root]);
+  assert.equal(installed.outcome,"ok");
+  const pluginPath=path.join(game.root,"js","plugins","YAKUSHA_Translator.js");
+  const rules=JSON.parse(fs.readFileSync(pluginPath,"utf8").match(/const RULES = (\{.*?\});\n/)[1]);
+  assert.deepEqual(rules.pluginFields,[{plugin:"SafeMenu",field:"Caption"}]);
+  const plugins=readPluginsFile(game.pluginsFile);
+  const table=new Map(plugins.map(p=>[p.name,p.parameters]));
+  vm.runInNewContext(fs.readFileSync(pluginPath,"utf8"),{
+    window:{},Utils:{RPGMAKER_NAME:"MZ"},$plugins:plugins,DataManager:{onXhrLoad(){}},
+    process:{cwd:()=>game.root},require:id=>id==="fs"?fs:id==="path"?path:null,
+    PluginManager:{parameters:name=>table.get(name),setParameters:(name,value)=>table.set(name,value)},
+  });
+  assert.equal(table.get("SafeMenu").Caption,"译:メニュー");
+});

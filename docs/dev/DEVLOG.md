@@ -1,5 +1,14 @@
 # 开发交接文档（DEVLOG）
 
+## 2026-12-26 · MV/MZ 插件参数命令层 translate 闭环测试（Yakusha开发 群）
+
+**基线**　`90318c3de3634c2d0a33fe744a79cd90038e72e5`（固定 `origin/main`）；本地分支 `feat/plugin-command-loop-test`，从该 SHA 新建，只追加本地提交，未推送、未开 PR、未改写历史。工作树从固定基线新建，不修改主目录旧稿或其它 worktree，未触碰存档管理入口、`save-paths.json`、独立中文版、迁移、外部目录、手动备份、C# 或 `.exe`。
+
+- **选择理由**　`90318c3` 的端到端测试虽覆盖 `extract → translate → install → runtime`，但翻译步骤直接调用 `translateDictionary(glossaryOnly:true)`，绕过了 `src/cli/runner.js` 的 `commandTranslate`。本轮只补真实命令层覆盖，不扩大功能范围。
+- **实现与结论**　`test/mv-popups.test.js` 新增 1 条常驻测试：合成 MZ 项目与 `SafeMenu:Caption` 候选，执行 `runCommand("extract")` → `runCommand("translate", ..., {flags:{provider:"mock",context:"plugins.js:"}})`（由 `createProvider("mock")` 注入离线 mock provider，不联网）→ `runCommand("install")` → 生成插件在 Node/vm 中读取磁盘词典。断言候选写入词典 `plugins.js:SafeMenu:Caption` 且译文为 `译:メニュー`，安装生成 `RULES.pluginFields: [{plugin:"SafeMenu",field:"Caption"}]`，运行时 `PluginManager.setParameters` 精确替换 `Caption`。**未发现产品缺陷**，因此不改产品代码、不改 C#/exe、不扩大提取范围。
+- **门禁与结果**　工作树 `git diff --check` 无问题；从提交后的固定 SHA 在干净 `%TEMP%` 用 `git archive` 导出无 `.git`、`node_modules`、`native/prebuilt` 的目录，顺序以 Node 24.24.0 与 Node 22.24.0 完整运行 `node --test --test-reporter=spec "test/*.test.js"` 均为 **1334/1334** 通过（清除 `NODE_USE_ENV_PROXY`，`TEMP`/`TMP` 指向工作区内干净目录）；提交内容扫描无禁用商业汉化工具专名及禁用缩写。工作树 clean。
+- **未验项**　未启动真实游戏或 Electron GUI，未做真实模型服务翻译或实机画面验收；命令层路径以离线 mock provider 与合成项目验证。
+
 ## 2026-12-26 · 提取到安装闭环审计与 Kirikiri 审核替换图哈希守卫（Yakusha开发 群）
 
 **基线**　`f5169d6a2b6ca68c0e90b8834bc1560566259a24`（固定 `origin/main`）；本地分支 `feat/translation-audit-pass2`，从该 SHA 新建，只追加本地提交，未推送、未开 PR、未改写历史。工作树从固定基线新建，不修改主目录旧稿或其它 worktree，未触碰存档管理入口、`save-paths.json`、独立中文版、迁移、外部目录、手动备份、C# 或 `.exe`。
