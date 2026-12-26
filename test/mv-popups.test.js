@@ -7,13 +7,15 @@ import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { openProject } from "../src/core/mzproject.js";
 import { extractProject } from "../src/core/extract.js";
-import { installPlugin, PLUGIN_NAME, uninstallPlugin } from "../src/core/install.js";
+import { installPlugin, PLUGIN_NAME, uninstallPlugin, renderPlugin } from "../src/core/install.js";
 import { readPluginsFile, serialisePluginsJs } from "../src/core/pluginsfile.js";
 import { extractIntoDictionary, scanProject } from "../src/engines/rm/base.js";
 import { rmDiagnostics } from "../src/engines/rm/diagnostics.js";
 import { translateDictionary } from "../src/pipeline/translate.js";
 import { verifyDictionary } from "../src/pipeline/verify.js";
 import { writeEntry } from "../gui/dictionary.js";
+import { dictionaryPath, saveDictionary } from "../src/core/dict.js";
+import { POPUP, isSafePluginParamValue, approvedPluginFields } from "../src/core/popups.js";
 
 const source = String.raw`\I[_icon]_nameを\C[4]_num個入手！\n_desc1`;
 const target = String.raw`获得\I[_icon]_name × \C[4]_num！\n_desc1`;
@@ -201,4 +203,125 @@ test("installed MV script translates before caching and leaves other parameters 
   assert.deepEqual(plugins[2].parameters,params);
   assert.equal(uninstallPlugin(game).restored,true);
   assert.deepEqual(fs.readFileSync(game.pluginsFile),original);
+});
+
+for (const engine of ["mv","mz"]) test(engine+" extracts bounded visible candidates from enabled third-party plugin params",t=>{
+  const safe = {
+    "Menu Caption":"メニュー",
+    "Help Text":"ようこそ",
+    "Bad Path":"data/icon.png",
+    "Bad Url":"https://example.com/help",
+    "Bad Json":'{"label":"メニュー"}',
+    "Nested JSON":'[{"label":"依頼"}]',
+    "Bad Tokens":"\\C[4]色付き",
+    "Bad Switch":"true",
+    "Bad Numeric":"42",
+    "Bad Long":"あ".repeat(121),
+    "Bad Color Text":"赤い文字",
+    "Bad Script Text":"コード",
+    "Bad English":"not a game string",
+    "Message":"",
+  };
+  const game=project(t,[
+    {name:"SafeMenu",status:true,parameters:safe},
+    {name:"DisabledMenu",status:false,parameters:{"Menu Caption":"無効な表示"}},
+    {name:"GetInformation",status:true,parameters:params},
+    {name:"YAKUSHA_Translator",status:true,parameters:{"Menu Caption":"自身"}},
+  ],engine);
+  const data=extractProject(game.root);
+  const caption=data.entries.get("メニュー");
+  assert.ok(caption,engine);
+  assert.deepEqual([...caption.contexts],["plugins.js:SafeMenu:Menu Caption"]);
+  assert.deepEqual([...caption.locators],["plugins.js#/0/parameters/Menu Caption"]);
+  assert.deepEqual([...data.entries.get("ようこそ").contexts],["plugins.js:SafeMenu:Help Text"]);
+  for (const bad of ["data/icon.png","https://example.com/help",'{"label":"メニュー"}',
+    '[{"label":"依頼"}]',"\\C[4]色付き","true","42","あ".repeat(121),"赤い文字",
+    "コード","not a game string","無効な表示","自身"]) {
+    assert.equal(data.entries.has(bad),false,engine+" "+bad);
+  }
+  // Curated plugins keep their original contexts and are not duplicated by the
+  // generic candidate scanner.
+  if (engine==="mv") {
+    assert.deepEqual([...data.entries.get(source).contexts],contexts);
+    assert.equal(data.entries.get(source).locators.size,1);
+  }
+  assert.equal(isSafePluginParamValue("メニュー"),true);
+  assert.equal(isSafePluginParamValue('{"a":"メニュー"}'),false);
+  assert.equal(isSafePluginParamValue("メニュー\\n続き"),false);
+});
+
+test("third-party plugin candidate extraction respects per-plugin and total limits",t=>{
+  const many=Object.fromEntries(Array.from({length:30},(_,i)=>["Field"+i,"設定"+i]));
+  const game=project(t,[{name:"Many",status:true,parameters:many}]);
+  const data=extractProject(game.root);
+  const hits=[...data.entries.values()].filter(entry=>[...entry.contexts].some(c=>c.startsWith("plugins.js:Many:")));
+  assert.equal(hits.length,POPUP.candidate.maxFieldsPerPlugin);
+});
+
+test("translated dictionary entries approve only explicit plugin fields and runtime preserves other params",t=>{
+  const pluginsList=[
+    {name:"SafeMenu",status:true,parameters:{"Menu Caption":"メニュー","Help Text":"ようこそ","Switch":"on"}},
+    {name:"OtherMenu",status:true,parameters:{"Menu Caption":"開始"}},
+    {name:"DisabledMenu",status:false,parameters:{"Menu Caption":"無効"}},
+  ];
+  const game=project(t,pluginsList,"mz");
+  const original=fs.readFileSync(game.pluginsFile);
+  const extracted=extractProject(game.root).entries;
+  saveDictionary(dictionaryPath(game.root),{game:"fixture",entries:{
+    "メニュー":{text:"菜单",contexts:[...extracted.get("メニュー").contexts]},
+    "開始":{text:"开始",contexts:[...extracted.get("開始").contexts]},
+    "ようこそ":{text:"",contexts:[...extracted.get("ようこそ").contexts]},
+  }});
+  const {pluginPath}=installPlugin(game);
+  const rules=JSON.parse(fs.readFileSync(pluginPath,"utf8").match(/const RULES = (\{.*?\});\n/)[1]);
+  assert.deepEqual(rules.pluginFields,[
+    {plugin:"OtherMenu",field:"Menu Caption"},
+    {plugin:"SafeMenu",field:"Menu Caption"},
+  ]);
+  assert.deepEqual(approvedPluginFields(readPluginsFile(game.pluginsFile),
+    {entries:{"メニュー":{text:"菜单",contexts:["plugins.js:SafeMenu:Menu Caption"]}}},"mz"),
+    [{plugin:"SafeMenu",field:"Menu Caption"}]);
+  const plugins=readPluginsFile(game.pluginsFile);
+  assert.deepEqual(plugins.map(p=>p.name),["SafeMenu","OtherMenu","DisabledMenu",PLUGIN_NAME]);
+  const table=new Map(plugins.map(p=>[p.name,p.parameters]));
+  const runtime=renderPlugin({embed:{"メニュー":"菜单","開始":"开始","ようこそ":""},pluginFields:rules.pluginFields});
+  vm.runInNewContext(runtime,{
+    window:{},Utils:{RPGMAKER_NAME:"MZ"},$plugins:plugins,
+    DataManager:{onXhrLoad(){}},
+    PluginManager:{parameters:name=>table.get(name),setParameters:(name,value)=>table.set(name,value)},
+  });
+  assert.equal(table.get("SafeMenu")["Menu Caption"],"菜单");
+  assert.equal(table.get("SafeMenu")["Help Text"],"ようこそ");
+  assert.equal(table.get("SafeMenu")["Switch"],"on");
+  assert.equal(table.get("OtherMenu")["Menu Caption"],"开始");
+  assert.equal(table.get("DisabledMenu")["Menu Caption"],"無効");
+  assert.equal(uninstallPlugin(game).restored,true);
+  assert.deepEqual(fs.readFileSync(game.pluginsFile),original);
+});
+
+test("invalid dictionary targets and missing dictionaries never change approved plugin params",t=>{
+  const game=project(t,[{name:"SafeMenu",status:true,parameters:{"Menu Caption":"メニュー","Help Text":"ようこそ"}}],"mz");
+  const extracted=extractProject(game.root).entries;
+  saveDictionary(dictionaryPath(game.root),{game:"fixture",entries:{
+    "メニュー":{text:"菜单 %1",contexts:[...extracted.get("メニュー").contexts]},
+    "ようこそ":{text:"欢迎\n continuation",contexts:[...extracted.get("ようこそ").contexts]},
+  }});
+  const {pluginPath}=installPlugin(game);
+  const rules=JSON.parse(fs.readFileSync(pluginPath,"utf8").match(/const RULES = (\{.*?\});\n/)[1]);
+  assert.equal(rules.pluginFields,undefined);
+  // Even when an explicit approval list is embedded, runtime re-checks the
+  // target and skips unsafe or token-mismatched translations.
+  const forced=fs.readFileSync(game.pluginsFile,"utf8");
+  assert.ok(forced.includes(PLUGIN_NAME));
+  const source=renderPlugin({embed:{"メニュー":"菜单 %1","ようこそ":"欢迎\n continuation"},
+    pluginFields:[{plugin:"SafeMenu",field:"Menu Caption"},{plugin:"SafeMenu",field:"Help Text"}]});
+  const table=new Map([[ "SafeMenu",{ "Menu Caption":"メニュー","Help Text":"ようこそ","Switch":"on" }]]);
+  vm.runInNewContext(source,{
+    window:{},Utils:{RPGMAKER_NAME:"MZ"},$plugins:[{name:"SafeMenu",status:true}],
+    DataManager:{onXhrLoad(){}},
+    PluginManager:{parameters:name=>table.get(name),setParameters:(name,value)=>table.set(name,value)},
+  });
+  assert.equal(table.get("SafeMenu")["Menu Caption"],"メニュー");
+  assert.equal(table.get("SafeMenu")["Help Text"],"ようこそ");
+  assert.equal(table.get("SafeMenu")["Switch"],"on");
 });

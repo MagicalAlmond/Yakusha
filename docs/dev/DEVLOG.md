@@ -1,5 +1,19 @@
 # 开发交接文档（DEVLOG）
 
+## 2026-12-26 · MV/MZ 已启用第三方插件参数文本的保守候选与显式批准翻译（Yakusha开发 群）
+
+**基线**　`3e01bb046a4cb81ae926d4f683a816552d67cd63`（固定 `origin/main`）；本地分支 `feat/plugin-param-translation`，从该 SHA 新建，只追加本地提交，未推送、未开 PR、未改写历史。工作树从固定基线新建，不修改主目录旧稿或其它 worktree。本轮严格限定在翻译主线，没有重新引入任何存档管理或外部目录开发。
+
+- **选择理由**　`docs/games.md` 记录 MV-G 的道具获得提示仍夹有日文，来自未提取的第三方插件参数；`src/core/popups.js` 与 `src/plugin/YAKUSHA_Translator.js` 的 `translatePopups` 原先仅覆盖 `GetInformation`、`QuestListMenu_v9` 和少量菜单插件。按上一轮审计结论，这是不依赖罕见商业样本、可合成验收且用户价值最高的翻译缺口。
+- **设计决策（验收依据）**　沿用 `pluginsfile.js`/`install.js` 的解析、安装顺序与精确匹配校验，不执行任何插件脚本。
+  1. **候选提取**：`src/core/popups.js` 的 `collectPluginParamCandidates` 只扫描 `status === true`、不在既有白名单内且非 Yakusha 自身的插件；按 `plugins.js:<插件>:<字段>` 和 `plugins.js#/<索引>/parameters/<字段>` 记录上下文与精确位置。值必须是 2–120 字符、无首尾空白、含至少两个日文/汉字字符的单行纯文本；排除路径、URL、扩展名、JSON/数组、控制符、占位符、变量/脚本片段、数字/布尔/颜色/字体/开关及内部字段名。单插件最多 20 字段、总量最多 200 条。既有 `GetInformation`/`QuestListMenu_v9`/菜单插件完全保持原行为，零重复上下文。
+  2. **为何不会改坏内部开关**：候选从源头就排除内部字段与开关/路径/结构化值；安装时 `approvedPluginFields` 再从已翻译词典条目生成显式 `plugin+field` 清单，并写入插件 `RULES.pluginFields`。运行时 `translateApprovedParams` 只遍历这份清单，先检查 `$plugins` 中该插件 `status === true`，再以 `safePluginParam` 复核当前源值与译文，且复用 `validPluginPopup` 的 token 顺序校验；`PluginManager.setParameters` 只改批准字段并保留其他字段原值。即使某字段后续被改成开关/路径，或有人手工塞入内部字段名，运行时也会跳过。不扩大词典契约，不新增 GUI 入口；翻译新候选后需重新安装插件/补丁以刷新批准清单。
+  3. **嵌套 JSON**：通用扫描明确排除 JSON/结构化参数字符串；仅既有 `QuestListMenu_v9` 保留专用 JSON 层处理，避免重建序列化改变插件字段顺序或转义，已在 `docs/limitations.md` 写明。
+- **实现与测试**　改动集中在 `src/core/popups.js`、`src/core/fields.js`（`buildRules` 可选 `pluginFields`）、`src/core/install.js`（安装时从词典生成并注入批准清单）、`src/plugin/YAKUSHA_Translator.js`（`safePluginParam`/`internalPluginField`/`validPluginPopup`/`translateApprovedParams`）。`test/mv-popups.test.js` 新增 5 条、扩展 `test/plugin-runtime.test.js` 与 `test/rules-sync.test.js` 各 1 条：覆盖正反例、禁用插件、既有白名单不重复、数量上限、精确上下文、批准清单生成、多插件共存、运行时精确替换、未批准/内部字段/禁用插件/token 不匹配/无效译文/缺词典跳过以及安装顺序与卸载逐字节恢复。
+- **文档**　更新 `docs/limitations.md`（提取边界、排除规则、需人工确认与重新安装、嵌套 JSON 排除）、`docs/release-m8.md`、`docs/engines.md`、`CHANGELOG.md` 与本节。
+- **门禁与结果**　工作树 `git diff --check` 无问题；从提交后的固定 SHA 用 `git archive` 导出到无 `.git`、`node_modules`、`native/prebuilt` 的干净目录，按顺序以 Node 24.24.0 与 Node 22.24.0 完整运行 `node --test --test-reporter=spec "test/*.test.js"` 均为 **1325/1325** 通过（本机 Windows 验证将 `TEMP`/`TMP` 指向工作区内目录，并清除 `NODE_USE_ENV_PROXY` 以避免 Node 22 的代理实验警告污染测试 stderr）；提交内容扫描无禁用商业汉化工具专名及禁用缩写。工作树 clean。
+- **未验项**　未在真实 RPG Maker MV/MZ 游戏或 Electron GUI 中启动验收；未证明任意第三方插件参数可译，英文单词标签、单行控制符、嵌套 JSON 与图片/自绘文字仍按限制说明排除；批准清单来自当前词典快照，翻译新候选后未重新安装前不会生效。
+
 ## 2026-12-26 · 翻译主线范围收口：默认 GUI 撤下存档管理，失效外部配置不再阻断翻译流程（Yakusha开发 群）
 
 **基线**　`721996acc198f8b07ffcb568ba8f770b3a566fef`（固定 `origin/main`）；本地分支 `feat/translation-scope-focus`，从该 SHA 新建，只追加本地提交，未推送、未开 PR、未改写历史。工作树从固定基线新建，不修改主目录旧稿或其它 worktree。

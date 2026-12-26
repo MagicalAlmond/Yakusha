@@ -1192,8 +1192,8 @@ CLI 侧（`test/rgss-cli.test.js`，17 条）走真实的 `bin/yakusha.js`：sca
 
 ### 13.1 RPG Maker（MZ / MV）
 
-- 数据源只来自 `data/*.json`（按文件名排序）。不读 `js/plugins/*.js`、
-  不读图片、不读 `www/data`（除非它就是项目的 `data/`）。
+- 数据源除 `data/*.json` 外，还按 `src/core/extract.js` 读取 `js/plugins.js` 的既有白名单插件参数与已启用第三方插件的保守可见文本候选（`src/core/popups.js`），以及单脚本 MV 的静态命令串。不读 `js/plugins/*.js`、不读图片、不读 `www/data`（除非它就是项目的 `data/`）。
+- 第三方插件参数候选以 `plugins.js:<插件>:<字段>` 为 context、`plugins.js#/<索引>/parameters/<字段>` 为 locator，上限与排除规则见 [limitations.md](limitations.md) §文本面；运行时只替换安装时按已翻译词典生成的显式批准清单，不执行任何插件脚本。
 - 明文直接 `JSON.parse`；失败时按单字节 XOR 试候选 key（先按首字节筛出最多 8 个可能产生 `[` / `{` / 空白 / BOM 的 key，不再盲试 256 个）；0 字节 / 空白占位算
   `empty`，不算 `undecodable`。
 - 字段表与指令表来自 `src/core/fields.js`（唯一真源）；adapter 不得复制一份。

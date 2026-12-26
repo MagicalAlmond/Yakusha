@@ -211,15 +211,23 @@ export function walkCommands(node, visit, pointer = "") {
 }
 
 /**
- * The complete rule blob embedded into the runtime plugin.
- *
- * @returns {{ dbFields: Record<string, string[]>, systemFields: string[], commands: Record<string, string>, popup: typeof POPUP }}
+ * The complete rule blob embedded into the runtime plugin. `pluginFields`
+ * is optional and generated at install time from translated dictionary
+ * entries; the default rules stay byte-identical for existing tests.
+ * @param {{pluginFields?: Array<{plugin:string, field:string}>}} [options]
+ * @returns {{ dbFields: Record<string, string[]>, systemFields: string[], commands: Record<string, string>, popup: typeof POPUP, pluginFields?: Array<{plugin:string, field:string}> }}
  */
-export function buildRules() {
-  return {
+export function buildRules(options = {}) {
+  const rules = {
     dbFields: { ...DB_FIELDS },
     systemFields: [...SYSTEM_FIELDS],
     commands: { ...COMMAND_PATHS },
     popup: POPUP,
   };
+  if (Array.isArray(options.pluginFields) && options.pluginFields.length > 0) {
+    rules.pluginFields = options.pluginFields.slice(0, POPUP.candidate.maxEntries)
+      .filter(row => row && typeof row.plugin === "string" && typeof row.field === "string")
+      .map(row => ({plugin: row.plugin, field: row.field}));
+  }
+  return rules;
 }

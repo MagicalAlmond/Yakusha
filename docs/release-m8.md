@@ -6,8 +6,8 @@
 
 | 引擎 | 已覆盖 | 仍有限制 |
 | --- | --- | --- |
-| RPG Maker MV | 数据库、事件、按位置修订、GetInformation 奖励模板，新增 autobattle 与 AlchemySystem 的指定菜单字段 | 其他插件参数、动态脚本与贴图文字未普遍覆盖 |
-| RPG Maker MZ | 数据库、事件、按位置修订，新增 MNKR_SupponShopStockMZ、CreateShop、MasterVolumeOption、QuestListMenu_v9 指定字段 | 自绘仅支持已匹配的任务详情窗口、空列表和两种前缀，脚本结构改变可能使匹配失效 |
+| RPG Maker MV | 数据库、事件、按位置修订、GetInformation 奖励模板，autobattle 与 AlchemySystem 的指定菜单字段，以及已启用第三方插件参数的保守可见文本候选 | 任意插件参数、动态脚本与贴图文字未普遍覆盖；嵌套 JSON、路径、开关、控制符及内部字段按 [限制说明](limitations.md) 排除 |
+| RPG Maker MZ | 数据库、事件、按位置修订，MNKR_SupponShopStockMZ、CreateShop、MasterVolumeOption、QuestListMenu_v9 指定字段，以及已启用第三方插件参数的保守可见文本候选 | 自绘仅支持已匹配的任务详情窗口、空列表和两种前缀，脚本结构改变可能使匹配失效；任意第三方插件参数与嵌套 JSON 未普遍覆盖，见 [限制说明](limitations.md) |
 | RGSS | XP、VX、VX Ace 的受支持数据与 Windows 32 位注入，VX 已做游戏实测 | 自定义 Ruby 绘制、特殊封包和其他位数的运行时需逐个确认 |
 | Kirikiri | 支持的 XP3 与脚本、可选日语区域启动，已验收部分三态 PNG 标题按钮 | 加密归档与复杂背景不保证处理，低置信度图片留待审核 |
 | Ren’Py | 常规脚本、支持的编译脚本和归档，另可从独立日文包翻译静态对白与菜单 | 日文包模式只读 game/tl/japanese 下的 .rpy。跳过动态插值、标签、Python 代码与仅编译的语言包。原生日文商业样本待补 |

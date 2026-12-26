@@ -250,6 +250,44 @@ test("MV games are hooked through loadDataFile plus onLoad", () => {
   assert.equal(map.events[1].pages[0].list[0].parameters[0], "没钱了！");
 });
 
+test("approved third-party plugin fields use exact token-safe lookup only", () => {
+  const source = renderPlugin({
+    embed: {
+      "メニュー": "菜单",
+      "ようこそ": "欢迎 %1",
+      "設定": "设置",
+      "配色": "配色方案",
+    },
+    pluginFields: [
+      {plugin:"SafeMenu", field:"Caption"},
+      {plugin:"SafeMenu", field:"BadTarget"},
+      {plugin:"SafeMenu", field:"Color Caption"},
+      {plugin:"DisabledMenu", field:"Caption"},
+    ],
+  });
+  const table = new Map([
+    ["SafeMenu", {Caption:"メニュー", BadTarget:"ようこそ", Switch:"true", Path:"data/icon.png", "Color Caption":"配色"}],
+    ["DisabledMenu", {Caption:"設定"}],
+    ["OtherMenu", {Caption:"メニュー"}],
+  ]);
+  const context = {
+    console: {warn() {}, log() {}},
+    $plugins: [{name:"SafeMenu", status:true}, {name:"DisabledMenu", status:false}, {name:"OtherMenu", status:true}],
+    PluginManager: {parameters: name => table.get(name), setParameters: (name, value) => table.set(name, value)},
+    DataManager: {onXhrLoad() {}},
+    window: {},
+  };
+  vm.createContext(context);
+  vm.runInContext(source, context);
+  assert.equal(table.get("SafeMenu").Caption, "菜单");
+  assert.equal(table.get("SafeMenu").BadTarget, "ようこそ", "token mismatch must be skipped");
+  assert.equal(table.get("SafeMenu").Switch, "true");
+  assert.equal(table.get("SafeMenu").Path, "data/icon.png");
+  assert.equal(table.get("SafeMenu")["Color Caption"], "配色", "internal field names stay excluded");
+  assert.equal(table.get("DisabledMenu").Caption, "設定");
+  assert.equal(table.get("OtherMenu").Caption, "メニュー", "unapproved plugin stays untouched");
+});
+
 test("the MV hook matches by object identity, not by arrival order", () => {
   const context = runMvPlugin({ "ポーション": "药水", "エリクサー": "圣水" });
   const items = [null, { id: 1, name: "ポーション" }];

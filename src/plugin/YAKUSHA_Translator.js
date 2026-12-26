@@ -701,6 +701,82 @@
         }
     }
 
+    // Conservative mirror of src/core/popups.js isSafePluginParamValue. The
+    // generated RULES.pluginFields list is the explicit approval boundary;
+    // re-check the current value so a field later changed to a switch or path
+    // is never rewritten.
+    function safePluginParam(value) {
+        if (typeof value !== "string") return false;
+        var text = value.trim();
+        if (text.length < 2 || text.length > 120 || text !== value) return false;
+        if (/[\u0000-\u001f\u007f]/.test(value)) return false;
+        if (new RegExp(RULES.popup.skip, "i").test(text)) return false;
+        if (new RegExp(RULES.popup.tokens).test(text)) return false;
+        if (new RegExp("[" + BS + "/{}<>$&|`^%@_]").test(text)) return false;
+        if (/(?:^|[\s"'(])(?:[A-Za-z]:[\\/]|(?:\.{1,2}[\\/])|https?:\/\/|file:\/\/)/i.test(text)) return false;
+        if (/\.(?:png|jpe?g|gif|bmp|webp|svg|ogg|mp3|wav|midi?|ttf|otf|woff2?|js|mjs|json|txt|xml|html?|css|exe|dll|zip|rpgsave|rmmzsave|rxdata|rvdata2?|xp3|rpa|rpyc?)$/i.test(text)) return false;
+        if (/^[\s\d.,:;+\-=*()[\]{}<>%#]+$/.test(text)) return false;
+        if (!/[ぁ-ヿ一-鿿]{2,}/.test(text)) return false;
+        return true;
+    }
+
+    function pluginEnabled(name) {
+        if (typeof $plugins === "undefined" || !$plugins || !Array.isArray($plugins)) return true;
+        for (var i = 0; i < $plugins.length; i++) {
+            if ($plugins[i] && $plugins[i].name === name) return $plugins[i].status === true;
+        }
+        return false;
+    }
+
+    function validPluginPopup(source, target) {
+        if (new RegExp(RULES.popup.skip, "i").test(target)) return false;
+        var tokenRe = new RegExp(RULES.popup.tokens, "g");
+        var a = source.match(tokenRe) || [];
+        var b = target.match(tokenRe) || [];
+        return a.length === b.length && a.every(function(token,i){ return token === b[i]; });
+    }
+
+    function internalPluginField(field) {
+        var words = RULES.popup.candidate && RULES.popup.candidate.internalWords || [];
+        var parts = String(field).split(/[^A-Za-z0-9]+/);
+        for (var i = 0; i < parts.length; i++) {
+            if (parts[i] && words.indexOf(parts[i].toLowerCase()) >= 0) return true;
+        }
+        return false;
+    }
+
+    function translateApprovedParams() {
+        var list = RULES.pluginFields;
+        if (!Array.isArray(list) || !list.length ||
+            typeof PluginManager === "undefined" || typeof PluginManager.parameters !== "function" ||
+            typeof PluginManager.setParameters !== "function") return;
+        var approvals = Object.create(null);
+        for (var i = 0; i < list.length; i++) {
+            var row = list[i];
+            if (!row || typeof row.plugin !== "string" || typeof row.field !== "string") continue;
+            if (!approvals[row.plugin]) approvals[row.plugin] = [];
+            if (approvals[row.plugin].indexOf(row.field) < 0) approvals[row.plugin].push(row.field);
+        }
+        for (var name of Object.keys(approvals)) {
+            if (!pluginEnabled(name)) continue;
+            var original = PluginManager.parameters(name);
+            if (!original || typeof original !== "object") continue;
+            var translated = Object.assign({}, original);
+            var changed = false;
+            for (var field of approvals[name]) {
+                if (internalPluginField(field)) continue;
+                var source = original[field];
+                if (!safePluginParam(source)) continue;
+                var target = state.dict[source];
+                if (typeof target !== "string" || !target || !safePluginParam(target) ||
+                    !validPluginPopup(source, target)) continue;
+                translated[field] = target;
+                changed = true;
+            }
+            if (changed) PluginManager.setParameters(name, translated);
+        }
+    }
+
     function installBundleCommands() {
         if (!BUNDLE_COMMANDS.length || typeof Window_Command === "undefined") return;
         const add = Window_Command.prototype.addCommand;
@@ -747,6 +823,7 @@
     installSharedActors();
     installBundleCommands();
     translatePopups();
+    translateApprovedParams();
     installDataHook();
 
     if (typeof window !== "undefined") {

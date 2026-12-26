@@ -32,7 +32,8 @@ import { assertInsideRoot } from "./paths.js";
 import { collectBundleCommands } from "./mv-bundle.js";
 import { platePattern, numericArgs, dynamicPlate } from "./mv-nameplate.js";
 import { htmlEntry, htmlBackup, installHtml, uninstallHtml } from "./mv-html.js";
-import { popupIndex, questHeaders } from "./popups.js";
+import { popupIndex, questHeaders, approvedPluginFields, POPUP } from "./popups.js";
+import { dictionaryPath, loadDictionary } from "./dict.js";
 
 export const PLUGIN_NAME = "YAKUSHA_Translator";
 export const PLUGIN_FILE = "YAKUSHA_Translator.js";
@@ -66,7 +67,7 @@ export function renderPlugin(options = {}) {
     versioned = versioned.replace('const PLUGIN_NAME = "YAKUSHA_Translator";','const PLUGIN_NAME = "YAKUSHA_Portable";')
       .replace("params.questHeaders", () => JSON.stringify(JSON.stringify(options.portable.headers)));
   }
-  const rules = JSON.stringify(buildRules());
+  const rules = JSON.stringify(buildRules(options));
   const withRules = replaceBlock(versioned, "RULES", rules);
   if (!options.embed) return withRules;
   const json = JSON.stringify(options.embed);
@@ -151,13 +152,44 @@ export function renderProjectPlugin(project, options = {}) {
   return replaceBlock(template, "BUNDLE_COMMANDS", JSON.stringify(commands));
 }
 
+/**
+ * Build the explicit plugin+field approval list embedded in the runtime
+ * plugin. The dictionary is the translator's confirmation surface: only
+ * entries with a valid translation and a generic candidate context are
+ * approved. Missing or damaged dictionaries yield an empty list; install
+ * must never fail because of an optional dictionary.
+ * @param {import("./mzproject.js").Project} project
+ * @param {Array<Record<string, unknown>>} plugins
+ * @param {{pluginFields?: Array<{plugin:string, field:string}>}} options
+ */
+function approvedPluginFieldsFor(project, plugins, options = {}) {
+  if (Array.isArray(options.pluginFields)) {
+    return options.pluginFields.slice(0, POPUP.candidate.maxEntries)
+      .filter(row => row && typeof row.plugin === "string" && typeof row.field === "string")
+      .map(row => ({plugin: row.plugin, field: row.field}));
+  }
+  const file = dictionaryPath(project.root);
+  if (!fs.existsSync(file)) return [];
+  try {
+    return approvedPluginFields(plugins, loadDictionary(file), project.engine);
+  } catch {
+    return [];
+  }
+}
+
 /** @returns {InstallResult} */
 export function installPlugin(project, options = {}) {
   if (fs.existsSync(path.join(project.pluginDir,"YAKUSHA_Portable.js"))) {
     throw Object.assign(new Error("请先从 YakushaPatch 卸载独立汉化补丁，再使用本地安装。"),{code:"E_IO"});
   }
+  let renderOptions;
   if (project.bundled) {
-    const script = renderProjectPlugin(project,options);
+    let bundledPlugins = [];
+    try {
+      bundledPlugins = parsePluginsJs(fs.readFileSync(path.join(project.root,"js","plugins.js"),"utf8")).plugins;
+    } catch { /* Bundled MV without a plugins.js has no generic plugin params. */ }
+    renderOptions = {...options, pluginFields: approvedPluginFieldsFor(project, bundledPlugins, options)};
+    const script = renderProjectPlugin(project,renderOptions);
     return installHtml(project, path.join(project.pluginDir, PLUGIN_FILE),
       project.indexPath + BACKUP_SUFFIX, script, options.dryRun === true);
   }
@@ -170,6 +202,7 @@ export function installPlugin(project, options = {}) {
   assertInsideRoot(project, pluginPath);
   const original = fs.readFileSync(project.pluginsFile, "utf8");
   const plugins = parsePluginsJs(original).plugins;
+  renderOptions = {...options, pluginFields: approvedPluginFieldsFor(project, plugins, options)};
 
   const createdBackup = !fs.existsSync(backupPath);
   let staleBackup = false;
@@ -228,7 +261,7 @@ export function installPlugin(project, options = {}) {
   writeFileAtomic(project.pluginsFile, serialisePluginsJs(plugins, layout));
 
   fs.mkdirSync(project.pluginDir, { recursive: true });
-  writeFileAtomic(pluginPath, renderPlugin(options));
+  writeFileAtomic(pluginPath, renderPlugin(renderOptions));
 
   return { pluginPath, registered: true, backupPath: createdBackup ? backupPath : null, createdBackup, staleBackup, state };
 }

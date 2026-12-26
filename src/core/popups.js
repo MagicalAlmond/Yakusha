@@ -21,15 +21,153 @@ export const POPUP = {
   // changes the rendering, even if all the individual tokens still exist.
   tokens: /\\I\[_icon\]|\\[a-zA-Z]+(?:\[\d+\])?|\\.|_[a-zA-Z]+\d*|%\d+|\r?\n/g.source,
   skip: /^\s*(?:$|null\s*$|_se\[|[\[{])/i.source,
+  // Conservative boundary for third-party enabled plugin parameter candidates.
+  // Known whitelisted plugins above keep their curated extraction instead.
+  candidate: {
+    prefix: "plugins.js:",
+    maxPlugins: 40,
+    maxFieldsPerPlugin: 20,
+    maxEntries: 200,
+    maxChars: 120,
+  },
 };
 const skip = new RegExp(POPUP.skip, "i");
 const tokens = new RegExp(POPUP.tokens, "g");
-const prefixes = [POPUP.plugin, ...Object.keys(POPUP.menus.mv), ...Object.keys(POPUP.menus.mz)]
-  .map(name => "plugins.js:" + name + ":");
+const pairTokens = new RegExp(POPUP.tokens);
+const INTERNAL_WORDS = new Set([
+  "switch", "switches", "variable", "variables", "selfswitch", "file", "files",
+  "path", "dir", "folder", "font", "color", "size", "volume", "pitch", "pan",
+  "speed", "index", "icon", "picture", "image", "se", "bgm", "bgs", "me",
+  "script", "code", "flag", "enabled", "disabled", "visible", "opacity",
+  "duration", "wait", "frame", "type", "mode", "key", "num", "count", "max",
+  "min", "rate", "offset", "padding", "align", "position", "priority", "layer",
+  "width", "height", "radius", "scale", "zoom", "blend", "tone", "step", "turn",
+  "range", "id", "uuid", "href", "url", "class", "style", "event", "operator",
+  "condition", "branch", "page", "order", "sort", "target", "source",
+]);
+POPUP.candidate.internalWords = [...INTERNAL_WORDS];
+const CANDIDATE_CONTROL = /[\u0000-\u001f\u007f]/;
+const CANDIDATE_CODE = /[\\/{}<>$&|`^%@_]/;
+const CANDIDATE_PATH = /(?:^|[\s"'(])(?:[A-Za-z]:[\\/]|(?:\.{1,2}[\\/])|https?:\/\/|file:\/\/)/i;
+const CANDIDATE_EXT = /\.(?:png|jpe?g|gif|bmp|webp|svg|ogg|mp3|wav|midi?|ttf|otf|woff2?|js|mjs|json|txt|xml|html?|css|exe|dll|zip|rpgsave|rmmzsave|rxdata|rvdata2?|xp3|rpa|rpyc?)$/i;
+const CANDIDATE_NUMERIC = /^[\s\d.,:;+\-=*()[\]{}<>%#]+$/;
+const CANDIDATE_VISIBLE = /[ぁ-ヿ一-鿿]{2,}/;
 
 export function isPopup(entry) {
   return Array.isArray(entry?.contexts) && entry.contexts.some(context =>
-    typeof context === "string" && prefixes.some(prefix => context.startsWith(prefix)));
+    typeof context === "string" && context.startsWith(POPUP.candidate.prefix));
+}
+
+/**
+ * Conservative check for a single third-party plugin parameter value that can
+ * be shown to a player and safely translated by exact source→target lookup.
+ * Excludes structured config, paths, code, control codes and untranslated
+ * switches; nested JSON strings are deliberately excluded (see limitations).
+ * @param {unknown} value
+ */
+export function isSafePluginParamValue(value) {
+  if (typeof value !== "string") return false;
+  const text = value.trim();
+  if (text.length < 2 || text.length > POPUP.candidate.maxChars || text !== value) return false;
+  if (CANDIDATE_CONTROL.test(value) || skip.test(text) || pairTokens.test(text)) return false;
+  if (CANDIDATE_CODE.test(text) || CANDIDATE_PATH.test(text) || CANDIDATE_EXT.test(text)) return false;
+  if (CANDIDATE_NUMERIC.test(text) || !CANDIDATE_VISIBLE.test(text)) return false;
+  return true;
+}
+
+export function isInternalPluginField(field) {
+  if (typeof field !== "string" || !field) return true;
+  return field.split(/[^A-Za-z0-9]+/).filter(Boolean)
+    .some(word => INTERNAL_WORDS.has(word.toLowerCase()));
+}
+
+function curatedPluginNames(engine) {
+  return new Set([POPUP.plugin, ...Object.keys(POPUP.menus[engine] || {})]);
+}
+
+function isGenericPlugin(entry, engine, curated) {
+  return Boolean(entry && entry.status === true && typeof entry.name === "string" &&
+    entry.name && !entry.name.includes(":") &&
+    !/^YAKUSHA_(?:Translator|Portable)$/.test(entry.name) &&
+    !curated.has(entry.name));
+}
+
+function pointerSegment(value) {
+  return String(value).replace(/~/g, "~0").replace(/\//g, "~1");
+}
+
+/**
+ * Extract a bounded set of visible text candidates from enabled third-party
+ * plugin parameters. Known curated plugins are skipped here so existing
+ * GetInformation / QuestListMenu_v9 / menu rules are never duplicated.
+ * @param {Array<Record<string, unknown>>} plugins
+ * @param {(text: string, context: string, locator?: string) => void} add
+ * @param {"mv"|"mz"} engine
+ */
+export function collectPluginParamCandidates(plugins, add, engine = "mv") {
+  const curated = curatedPluginNames(engine);
+  const limit = POPUP.candidate;
+  let scanned = 0, emitted = 0;
+  for (const [index, entry] of plugins.entries()) {
+    if (!isGenericPlugin(entry, engine, curated)) continue;
+    if (scanned >= limit.maxPlugins || emitted >= limit.maxEntries) break;
+    scanned += 1;
+    const params = entry.parameters;
+    if (!params || typeof params !== "object" || Array.isArray(params)) continue;
+    let fields = 0;
+    for (const field of Object.keys(params).sort()) {
+      if (fields >= limit.maxFieldsPerPlugin || emitted >= limit.maxEntries) break;
+      if (isInternalPluginField(field)) continue;
+      const value = params[field];
+      if (!isSafePluginParamValue(value)) continue;
+      const context = limit.prefix + entry.name + ":" + field;
+      const locator = "plugins.js#/" + index + "/parameters/" + pointerSegment(field);
+      add(value, context, locator);
+      fields += 1;
+      emitted += 1;
+    }
+  }
+}
+
+/**
+ * Derive the explicit plugin+field approval list from translated dictionary
+ * entries. Only entries with a valid target and a generic candidate context
+ * for a currently enabled plugin/field are approved; install embeds this list
+ * so the runtime never touches unknown or internal parameters.
+ * @param {Array<Record<string, unknown>>} plugins
+ * @param {{entries?: Record<string, any>}} dictionary
+ * @param {"mv"|"mz"} engine
+ * @returns {Array<{plugin: string, field: string}>}
+ */
+export function approvedPluginFields(plugins, dictionary, engine = "mv") {
+  const curated = curatedPluginNames(engine);
+  const enabled = new Map();
+  for (const entry of plugins) {
+    if (isGenericPlugin(entry, engine, curated) && entry.parameters && typeof entry.parameters === "object") {
+      enabled.set(entry.name, new Set(Object.keys(entry.parameters)));
+    }
+  }
+  const entries = dictionary && typeof dictionary.entries === "object" && dictionary.entries || {};
+  const seen = new Map();
+  for (const key of Object.keys(entries).sort()) {
+    const entry = entries[key];
+    if (!entry || typeof entry.text !== "string" || !entry.text.trim()) continue;
+    if (!isSafePluginParamValue(key) || !isSafePluginParamValue(entry.text) || !validPopup(key, entry.text)) continue;
+    for (const context of Array.isArray(entry.contexts) ? entry.contexts : []) {
+      if (typeof context !== "string" || !context.startsWith(POPUP.candidate.prefix)) continue;
+      const rest = context.slice(POPUP.candidate.prefix.length);
+      const colon = rest.indexOf(":");
+      if (colon <= 0) continue;
+      const plugin = rest.slice(0, colon), field = rest.slice(colon + 1);
+      const fields = enabled.get(plugin);
+      if (!fields || !fields.has(field) || isInternalPluginField(field)) continue;
+      seen.set(plugin + "\0" + field, {plugin, field});
+      if (seen.size >= POPUP.candidate.maxEntries) break;
+    }
+    if (seen.size >= POPUP.candidate.maxEntries) break;
+  }
+  return [...seen.values()].sort((a, b) =>
+    a.plugin < b.plugin ? -1 : a.plugin > b.plugin ? 1 : a.field < b.field ? -1 : a.field > b.field ? 1 : 0);
 }
 
 export function validPopup(source, target) {
@@ -108,4 +246,5 @@ export function collectPopups(plugins, add, engine="mv", root) {
       }
     }
   }
+  collectPluginParamCandidates(plugins, add, engine);
 }

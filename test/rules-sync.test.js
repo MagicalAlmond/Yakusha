@@ -34,6 +34,14 @@ test("the rendered rules match the extractor tables", () => {
   assert.deepEqual(embedded.commands, expected.commands);
 });
 
+test("approved plugin fields are embedded verbatim when supplied", () => {
+  const pluginFields = [{plugin:"SafeMenu", field:"Menu Caption"}];
+  const source = renderPlugin({pluginFields});
+  const match = source.match(/const RULES = (\{.*?\});\n/);
+  assert.ok(match);
+  assert.deepEqual(JSON.parse(match[1]).pluginFields, buildRules({pluginFields}).pluginFields);
+});
+
 test("every db field the plugin knows exists in the extractor", () => {
   const rules = buildRules();
   for (const [file, fields] of Object.entries(rules.dbFields)) {
