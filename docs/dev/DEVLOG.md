@@ -1,5 +1,15 @@
 # 开发交接文档（DEVLOG）
 
+## 2026-12-26 · 外部存档管理选择目录失败处理（Yakusha开发 群）
+
+**基线**　`c8159e25f29b84d1708d239c7f0a1e76c6d5afab`（当前 `origin/main`）；本地分支 `fix/external-save-pick-error`，只追加本地提交，未推送、未开 PR、未改写历史。工作树从固定基线新建，不修改主目录旧稿或其它 worktree。
+
+- **选择理由**　PR 评审在刚推送的 `c8159e2` 发现，外部存档管理对话框的添加流程只对 `window.yakusha.pickDirectory()` 使用 `finally` 解锁，若目录选择直接 reject 没有捕获，会留下未处理拒绝且用户看不到失败原因。该缺陷范围小、可稳定复现，适合先补齐失败语义。
+- **修复与语义**　`gui/renderer/player.js` 的「添加目录…」处理现在捕获 `pickDirectory` reject：显示 `error.message`，无消息时回退到新增中英文文案 `player.externalPickFailed`，同时更新管理对话框行内状态并弹出错误 toast；`finally` 仍解除 `picking` 锁定并重绘控件，原目录列表和配置保持不变，取消选择返回 `null` 仍保持静默。移动、移除等既有 IPC 失败语义未改。
+- **测试**　扩展 `test/gui-player.test.js`（7 → 9 条）：新增「reject 被处理、显示错误、保留列表并解锁后可继续添加」及「无消息 reject 使用本地化回退」两条，并在既有取消用例补充静默断言（无行内错误、无新增 toast）。修复前新用例稳定失败（忽略点击 promise 时触发未处理拒绝，`await click()` 直接抛出 `picker unavailable` / 空拒绝值）；修复后该文件 9/9 通过。
+- **门禁与文档**　从新提交固定 SHA 用 `git archive` 导出到无 `.git`、`node_modules`、`native/prebuilt` 的干净目录，按顺序运行 Node 24.24.0 与 Node 22.24.0 的完整 `node --test --test-reporter=spec "test/*.test.js"` 均为 **1318/1318** 通过；`git diff --check` 无问题，提交内容扫描无禁用商业工具名或相关禁用缩写，工作树 clean。同步更新 `docs/gui.md` 与 `CHANGELOG.md` 的行为说明。
+- **未验项**　未在真实 Electron 窗口点击验收目录选择器失败路径（以 Node/vm 假 DOM 直接执行 `player.js` 覆盖）；未修改 C#、`.exe` 或原生组件；未推送或创建 PR。
+
 ## 2026-12-26 · 有序外部存档目录的逐项管理（Yakusha开发 群）
 
 **基线**　`7b9c7253d2b108b29f50565e81ebc7c6dbc52c59`（当前 `origin/main`）；本地分支 `feat/external-save-manager`，只追加本地提交，未推送、未开 PR、未改写历史。工作树从固定基线新建，不修改主目录旧稿或其它 worktree。

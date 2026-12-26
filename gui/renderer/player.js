@@ -1281,6 +1281,14 @@ window.playerView = (() => {
     renderExternalManager();
     let dir;
     try { dir = await window.yakusha.pickDirectory(); }
+    catch (error) {
+      if (manager === externalManager) {
+        const message = error?.message || label("externalPickFailed");
+        setText("external-saves-status", message);
+        showToast({title:label("externalSaves"),kind:"error",detail:message});
+      }
+      return;
+    }
     finally {
       manager.picking = false;
       if (manager === externalManager) renderExternalManager();

@@ -329,6 +329,7 @@ test("player external manager: pending pickDirectory locks controls and blocks c
   const dom = await initialize();
   dom.setProject({saves: {dir: "C:/games/alpha/save", files: 2, slots: 2, externals: ["A", "B"]}});
   await openManager(dom);
+  const toastCount = dom.elements.get("toasts").children.length;
   let resolvePick;
   dom.setPickHandler(() => new Promise((resolve) => { resolvePick = resolve; }));
   const pending = dom.elements.get("external-saves-add").click();
@@ -350,6 +351,70 @@ test("player external manager: pending pickDirectory locks controls and blocks c
   assert.equal(rowButtons(rows(dom)[0])[2].disabled, false);
   assert.equal(rowButtons(rows(dom)[1])[0].disabled, false);
   assert.deepEqual(rowPaths(dom), ["A", "B"]);
+  assert.equal(dom.elements.get("external-saves-status").textContent, "");
+  assert.equal(dom.elements.get("toasts").children.length, toastCount);
+});
+
+test("player external manager: pickDirectory rejection is handled, shows error, keeps rows and unlocks controls", async () => {
+  const dom = await initialize();
+  dom.setProject({saves: {dir: "C:/games/alpha/save", files: 2, slots: 2, externals: ["A", "B"]}});
+  await openManager(dom);
+  const callsBefore = dom.externalCalls.length;
+  const toastsBefore = dom.elements.get("toasts").children.length;
+  const unhandled = [];
+  const onUnhandled = (reason) => { unhandled.push(reason); };
+  process.on("unhandledRejection", onUnhandled);
+  let pending;
+  try {
+    dom.setPickHandler(async () => { throw new Error("picker unavailable"); });
+    // Like a browser event handler, ignore the click promise to expose any leak.
+    pending = dom.elements.get("external-saves-add").click();
+    await flush();
+    await flush();
+    assert.deepEqual(unhandled, [], "pickDirectory rejection should be handled");
+    await pending;
+  } finally {
+    process.off("unhandledRejection", onUnhandled);
+    if (pending) await pending.catch(() => {});
+  }
+  await flush();
+  assert.deepEqual(rowPaths(dom), ["A", "B"]);
+  assert.equal(dom.externalCalls.length, callsBefore);
+  assert.equal(dom.elements.get("external-saves-status").textContent, "picker unavailable");
+  assert.equal(dom.elements.get("toasts").children.length, toastsBefore + 1);
+  const toast = dom.elements.get("toasts").children.at(-1);
+  assert.equal(toast.dataset.kind, "error");
+  assert.match(toast.textContent, /picker unavailable/);
+  assert.equal(dom.elements.get("external-saves-add").disabled, false);
+  assert.equal(dom.elements.get("external-saves-done").disabled, false);
+  assert.equal(rowButtons(rows(dom)[0])[0].disabled, true);
+  assert.equal(rowButtons(rows(dom)[0])[1].disabled, false);
+  assert.equal(rowButtons(rows(dom)[0])[2].disabled, false);
+
+  // The same controls remain usable after recovering from the rejection.
+  dom.setPickHandler(async () => "C");
+  await dom.elements.get("external-saves-add").click();
+  await flush();
+  assert.deepEqual(rowPaths(dom), ["A", "B", "C"]);
+  assert.deepEqual(plain(dom.externalCalls.at(-1)), ["C:/games/alpha", ["A", "B", "C"]]);
+  assert.equal(dom.elements.get("external-saves-status").textContent, "External save folder added: C");
+  assert.equal(dom.elements.get("external-saves-add").disabled, false);
+  assert.equal(dom.elements.get("external-saves-done").disabled, false);
+});
+
+test("player external manager: pickDirectory rejection without a message uses the localized fallback", async () => {
+  const dom = await initialize();
+  dom.setProject({saves: {dir: "C:/games/alpha/save", files: 1, slots: 1, externals: ["A"]}});
+  await openManager(dom);
+  dom.setPickHandler(async () => { throw ""; });
+  await dom.elements.get("external-saves-add").click();
+  await flush();
+  assert.deepEqual(rowPaths(dom), ["A"]);
+  assert.equal(dom.elements.get("external-saves-status").textContent,
+    "Could not choose an external save folder. Check permissions and try again.");
+  assert.match(dom.elements.get("toasts").children.at(-1).textContent, /Could not choose an external save folder/);
+  assert.equal(dom.elements.get("external-saves-add").disabled, false);
+  assert.equal(dom.elements.get("external-saves-done").disabled, false);
 });
 
 test("player external manager: IPC failures and throw keep rows and unlock controls", async () => {
