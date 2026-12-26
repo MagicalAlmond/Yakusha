@@ -40,6 +40,15 @@ test("stripInlineTags removes tags and keeps [[ as a literal bracket", () => {
   assert.deepEqual(stripInlineTags("[tag y='a]b']c"), { text: "c", tags: ["tag"] });
 });
 
+test("collectKsStrings keeps doubled brackets in dictionary keys and records only real tags", () => {
+  const source = "[[戻る][p]\n選択：[[確認][r][[取消]\n[[[font size=20]文字[resetfont]]";
+  assert.deepEqual(collectKsStrings(source, "s.ks").strings, [
+    { text: "[[戻る]", line: 1, speaker: null, tags: ["p"] },
+    { text: "選択：[[確認][[取消]", line: 2, speaker: null, tags: ["r"] },
+    { text: "[[文字]", line: 3, speaker: null, tags: ["font", "resetfont"] },
+  ]);
+});
+
 test("collectKsStrings collects the visible text on bracket-led tag lines", () => {
   const source = [
     "[「]マクロ引用のせりふ」",

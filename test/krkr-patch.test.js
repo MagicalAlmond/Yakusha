@@ -106,6 +106,22 @@ test("installPatch keeps inline tags and clears later visible runs", () => {
   assert.equal(decoded.text.split(/\r?\n/)[0], "[b]你好[/b] ");
 });
 
+test("installPatch translates escaped KAG labels while preserving surrounding tags", () => {
+  const script = '[name_set left="&tf.X[0]" name="葵"][[戻る][p]\n選択：[[確認][l]\n';
+  const project = writeProject(tempDir(), [
+    { name: "data.xp3", files: [{ name: "s.ks", data: source(script), mode: 1 }] },
+  ]);
+  const { entries } = extractKrkrProject(project.root);
+  assert.deepEqual([...entries.keys()], ["[[戻る]", "選択：[[確認]"]);
+  const result = installPatch(project, { entries: {
+    "[[戻る]": { text: "[[返回]", locator: [...entries.get("[[戻る]").locators] },
+    "選択：[[確認]": { text: "选择：[[确认]", engine: "krkr" },
+  } });
+  assert.equal(result.entries, 2);
+  const patched = decodeKs(openXp3(result.path).entry("s.ks").read());
+  assert.equal(patched.text, '[name_set left="&tf.X[0]" name="葵"][[返回][p]\n选择：[[确认][l]\n');
+});
+
 test("uninstallPatch removes only Yakusha's archive and manifest", () => {
   const parent = tempDir();
   const { root, dataDir, archives } = writeProject(parent, [

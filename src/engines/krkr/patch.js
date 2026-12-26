@@ -26,7 +26,7 @@ import { createHash } from "node:crypto";
 import { writeBytesAtomic, writeFileAtomic } from "../../core/atomic.js";
 import { dictionaryPath, loadDictionary } from "../../core/dict.js";
 import { assertInsideRoot } from "../../core/paths.js";
-import { collectKsStrings, decodeKs, stripInlineTags } from "./ks.js";
+import { collectKsStrings, decodeKs, inlineTags, stripInlineTags } from "./ks.js";
 import { openXp3 } from "./xp3.js";
 import { buildXp3 } from "./xp3writer.js";
 import { buildImageOverrides } from "./assets.js";
@@ -237,33 +237,9 @@ function collectKsFiles(project, skipArchive) {
 function visibleSegments(line) {
   const segments = [];
   let start = 0;
-  let i = 0;
-  while (i < line.length) {
-    if (line[i] !== "[") {
-      i += 1;
-      continue;
-    }
-    let end = -1;
-    let quote = null;
-    for (let j = i + 1; j < line.length; j += 1) {
-      const ch = line[j];
-      if (quote !== null) {
-        if (ch === quote) quote = null;
-        continue;
-      }
-      if (ch === '"' || ch === "'") {
-        quote = ch;
-        continue;
-      }
-      if (ch === "]") {
-        end = j;
-        break;
-      }
-    }
-    if (end === -1) break;
-    if (start < i) segments.push({ start, end: i });
-    i = end + 1;
-    start = i;
+  for (const tag of inlineTags(line)) {
+    if (start < tag.start) segments.push({ start, end: tag.start });
+    start = tag.end + 1;
   }
   if (start < line.length) segments.push({ start, end: line.length });
   return segments;

@@ -84,38 +84,37 @@ function tagEnd(line, start) {
   return -1;
 }
 
+/** Yield inclusive tag bounds for extraction and patching. A literal `[[` stays escaped. */
+export function* inlineTags(line) {
+  for (let start = 0; start < line.length; start += 1) {
+    if (line[start] !== "[") continue;
+    if (line[start + 1] === "[") {
+      start += 1;
+      continue;
+    }
+    const end = tagEnd(line, start);
+    if (end === -1) break; // An unterminated bracket leaves the rest as text.
+    yield { start, end };
+    start = end;
+  }
+}
+
 /**
- * Strip KAG inline tags from a line: `[r]` becomes a space marker that the
- * caller re-derives, `[name_set ...]`-style tags vanish. A `]` inside a
- * quoted attribute value (`left="&tf.X[0]"`) does not close the tag, so the
- * scanner skips over double- and single-quoted spans while looking for the
- * closing bracket. Returns the remaining literal text with tags removed.
+ * Strip KAG inline tags, retaining the raw spelling of visible text for the dictionary.
  * @param {string} line line with inline tags
  * @returns {{ text: string, tags: string[] }} visible text and tag names in order
  */
 export function stripInlineTags(line) {
   const tags = [];
   let text = "";
-  let i = 0;
-  while (i < line.length) {
-    const ch = line[i];
-    if (ch === "[") {
-      const end = tagEnd(line, i);
-      if (end === -1) {
-        // Unterminated bracket: treat the rest as literal text.
-        text += line.slice(i);
-        break;
-      }
-      const body = line.slice(i + 1, end);
-      const name = body.split(/[\s=]/, 1)[0].trim();
-      if (name) tags.push(name);
-      i = end + 1;
-      continue;
-    }
-    text += ch;
-    i += 1;
+  let cursor = 0;
+  for (const { start, end } of inlineTags(line)) {
+    text += line.slice(cursor, start);
+    const name = line.slice(start + 1, end).split(/[\s=]/, 1)[0].trim();
+    if (name) tags.push(name);
+    cursor = end + 1;
   }
-  return { text, tags };
+  return { text: text + line.slice(cursor), tags };
 }
 /**
  * Read a `[name_set name='...']` or `@name_set name='...'` (double or
