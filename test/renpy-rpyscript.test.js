@@ -54,6 +54,34 @@ test("extracts fixed Character name-box declarations without collecting dynamic 
   assert.equal(texts.includes("Sigma Config Name"), false);
 });
 
+test("skips Character settings and expressions when the name is not a fixed literal", () => {
+  const { strings } = collectScriptStrings([
+    'define narrator = Character(None, color="#ff0033")',
+    'define p = Character(player_name, image="hero")',
+    'define a = Character(image="side", color="#fff")',
+    'define b = Character("Dr. " + surname, image="doctor")',
+    'define c = Character(name=player_name or "Guest", color="#fff")',
+    'define d = Character(kind=make_kind(name="internal"), image="icon")',
+  ].join("\n"), "game/characters.rpy");
+
+  assert.deepEqual(strings, []);
+});
+
+test("takes only literal positional or named Character names and collects markers once", () => {
+  const { strings } = collectScriptStrings([
+    'define a = Character("葵", image="hero")',
+    'define b = Character(name="美咲")',
+    'define c = Character(',
+    '    color="#fff", name="桜",',
+    ')',
+    'define d = Character(_("雪"), image="snow")',
+    'define e = Character(name=_("月"), color="#aaa")',
+  ].join("\n"), "game/characters.rpy");
+
+  assert.deepEqual(pairs(strings), ["string|葵", "string|美咲", "string|桜", "string|雪", "string|月"]);
+  assert.deepEqual(strings.map((unit) => unit.line), [1, 2, 4, 6, 7]);
+});
+
 test("takes the dialogue and not the speaker name of a literal character line", () => {
   const { strings } = fixture("dialogue");
   const said = strings.filter((unit) => unit.kind === "say").map((unit) => unit.text);

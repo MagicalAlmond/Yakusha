@@ -23,12 +23,13 @@
  *   (`e "Line"`, `extend "Line"`), including say attributes and trailing
  *   `with` / `nointeract` / `id` clauses.
  * - `menu`: the caption and the choice labels of a menu block.
- * - `string`: a literal wrapped in the `_()` translation marker, anywhere.
+ * - `string`: a literal wrapped in the `_()` translation marker, anywhere,
+ *   or a fixed name in a `define ... = Character(...)` declaration.
  * - `screen`: the first literal of a screen language `text`, `textbutton`,
  *   `label`, `tooltip` or `notify` statement.
  *
  * Skipped on purpose: comments, strings in Python code (blocks, `$` lines) and on
- * `define` / `default` right hand sides unless they use `_()`, `old` / `new`
+ * `define` / `default` right hand sides except the cases above, `old` / `new`
  * statements, whole `translate` blocks, which hold translations rather than
  * sources, image, music and font paths, style property values and ATL bodies.
  *
@@ -459,12 +460,30 @@ function extractLine(context, line) {
 // Runtime calls and Python expressions can construct Character objects with
 // dynamic values that are not stable translation keys.
 function characterDeclaration(tokens) {
+  if (tokens[0].type !== "name" || tokens[0].text !== "define") return null;
   const character = tokens.findIndex((token) => token.type === "name" && token.text === "Character");
-  if (character < 0 || tokens[character + 1]?.text !== "(") return null;
-  const prefix = tokens.slice(0, character).map((token) => token.text);
-  if (!prefix.includes("define")) return null;
-  for (let index = character + 1; index < tokens.length; index += 1) {
-    if (tokens[index].type === "string") return tokens[index].depth === 1 ? tokens[index] : null;
+  if (character < 3 || tokens[character].depth !== 0 || tokens[character + 1]?.text !== "(") return null;
+
+  // Only the first positional argument or an explicit name= can name the
+  // speaker. Require one complete literal. collectMarkers handles _() calls.
+  const first = character + 2;
+  let start = first;
+  for (let index = first; index < tokens.length; index += 1) {
+    const token = tokens[index];
+    if (token.type !== "op") continue;
+    const end = token.text === ")" && token.depth === 0;
+    const separator = token.text === "," && token.depth === 1;
+    if (!end && !separator) continue;
+
+    const keyword = tokens[start].type === "name" && tokens[start + 1]?.text === "=";
+    if (keyword && tokens[start].text !== "name") {
+      if (end) return null;
+      start = index + 1;
+      continue;
+    }
+    if (!keyword && start !== first) return null;
+    const value = keyword ? start + 2 : start;
+    return value + 1 === index && tokens[value].type === "string" ? tokens[value] : null;
   }
   return null;
 }
