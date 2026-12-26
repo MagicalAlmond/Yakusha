@@ -138,6 +138,21 @@ test("name_set text records a literal name and clears it on a dynamic expression
   assert.deepEqual(strings.map(s=>s.speaker),["葵",""]);
 });
 
+test("name_set keeps quoted array indices inside the first tag when updating the speaker", () => {
+  const source = [
+    "@name_set name='葵'",
+    '[name_set text="&f.names[0]"][「]誰ですか」',
+    '[name_set left="&tf.X[0]" name="雪"]こんにちは',
+    "@name_set name='&f.names[1]'",
+    "次の台詞",
+    "[name_set left='&tf.X[1]'][image name='背景']最後",
+    `[name_set hint="左 name='別人'" text="葵"]もう一度`
+  ].join("\n");
+  const result = collectKsStrings(source, "scene.ks");
+  assert.deepEqual(result.strings.map(item => item.speaker), ["", "雪", "", "", "葵"]);
+  assert.deepEqual(result.names.map(item => item.name), ["葵", "", "雪", "", "葵"]);
+});
+
 test("image and self-drawn tags stay out of the text dictionary", () => {
   const result = collectKsStrings("[image storage='menu/title.png']\n[layopt layer=message0]\n本文", "scene.ks");
   assert.deepEqual(result.strings.map(item => item.text), ["本文"]);

@@ -52,6 +52,22 @@ test("extract merges strings across archives with per-line contexts", () => {
   assert.equal(entry.count, 1);
 });
 
+test("extract drops the previous speaker for dynamic array names and resumes with a literal name", () => {
+  const scenario = [
+    '[name_set name="葵"]おはよう',
+    '@name_set text="&f.names[0]"',
+    "返事はない",
+    '[name_set left="&tf.X[0]" name="雪"]お待たせ'
+  ].join("\n");
+  const { root } = writeKrkrProject(tempDir(), { archives: [
+    { archiveName: "data.xp3", files: [{ name: "scene.ks", data: KS(scenario) }] },
+  ] });
+  const { entries } = extractKrkrProject(root);
+  assert.deepEqual([...entries.get("おはよう").speakers], ["葵"]);
+  assert.equal(entries.get("返事はない").speakers, undefined);
+  assert.deepEqual([...entries.get("お待たせ").speakers], ["雪"]);
+});
+
 test("macro-quoted dialogue on a bracket-led line reaches the dictionary", () => {
   const parent = tempDir();
   const { root } = writeKrkrProject(parent, { archives: [

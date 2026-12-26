@@ -69,6 +69,21 @@ export function classifyLine(rawLine) {
   return "text";
 }
 
+function tagEnd(line, start) {
+  let quote = null;
+  for (let index = start + 1; index < line.length; index += 1) {
+    const char = line[index];
+    if (quote !== null) {
+      if (char === quote) quote = null;
+    } else if (char === '"' || char === "'") {
+      quote = char;
+    } else if (char === "]") {
+      return index;
+    }
+  }
+  return -1;
+}
+
 /**
  * Strip KAG inline tags from a line: `[r]` becomes a space marker that the
  * caller re-derives, `[name_set ...]`-style tags vanish. A `]` inside a
@@ -85,23 +100,7 @@ export function stripInlineTags(line) {
   while (i < line.length) {
     const ch = line[i];
     if (ch === "[") {
-      let end = -1;
-      let quote = null;
-      for (let j = i + 1; j < line.length; j += 1) {
-        const c = line[j];
-        if (quote !== null) {
-          if (c === quote) quote = null;
-          continue;
-        }
-        if (c === '"' || c === "'") {
-          quote = c;
-          continue;
-        }
-        if (c === "]") {
-          end = j;
-          break;
-        }
-      }
+      const end = tagEnd(line, i);
       if (end === -1) {
         // Unterminated bracket: treat the rest as literal text.
         text += line.slice(i);
@@ -126,13 +125,16 @@ export function stripInlineTags(line) {
  * @returns {string | null}
  */
 function nameSetValue(tagBody) {
-  const match = tagBody.match(/^\s*name_set\b/i) ? tagBody : null;
-  if (!match) return null;
-  const tag = tagBody.split("]", 1)[0];
-  const value = tag.match(/\sname\s*=\s*(?:"([^"]*)"|'([^']*)')/i) ||
-    tag.match(/\stext\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
-  if (!value) return null;
-  const name = value[1] ?? value[2];
+  if (!/^\s*name_set\b/i.test(tagBody)) return null;
+  let name = null;
+  for (const [, key, double, single] of tagBody.matchAll(/\s([^\s=]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) {
+    if (key.toLowerCase() === "name") {
+      name = double ?? single;
+      break;
+    }
+    if (key.toLowerCase() === "text") name ??= double ?? single;
+  }
+  if (name === null) return null;
   // A dynamic KAG expression is not a literal speaker. Clear any previous one.
   return name.startsWith("&") ? "" : name;
 }
@@ -195,8 +197,9 @@ export function collectKsStrings(source, file) {
       // Tag lines may still carry the speaker declaration, in both the
       // [name_set ...] and @name_set ... spellings. Any other tag line does
       // not reset the speaker.
-      const body = lines[i].trim().replace(/^\[/, "").replace(/\]\s*$/, "").replace(/^@/, "");
-      const speakerValue = nameSetValue(body);
+      const line = lines[i].trim();
+      const end = line.startsWith("[") ? tagEnd(line, 0) : line.length;
+      const speakerValue = end === -1 ? null : nameSetValue(line.slice(1, end));
       if (speakerValue !== null) {
         speaker = speakerValue;
         names.push({ name: speakerValue, line: i + 1 });
@@ -205,7 +208,7 @@ export function collectKsStrings(source, file) {
       // macro-quoted dialogue like [「]text」 keeps its visible text on the
       // same line, so collect what remains after the tags. An @-led line is
       // one tag that owns the whole line - there is never visible text.
-      if (lines[i].trim().startsWith("[")) {
+      if (line.startsWith("[")) {
         const { text, tags } = stripInlineTags(lines[i]);
         const visible = text.trim();
         if (visible !== "") strings.push({ text: visible, line: i + 1, speaker, tags });
