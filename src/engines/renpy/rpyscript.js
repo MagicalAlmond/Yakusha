@@ -43,8 +43,8 @@
 /** Quote characters that can open a Ren'Py string literal. */
 const QUOTES = new Set(['"', "'", "`"]);
 
-/** One letter prefixes Ren'Py accepts in front of a literal, e.g. `r"..."`. */
-const STRING_PREFIXES = new Set(["r", "R", "u", "U", "f", "F", "b", "B"]);
+/** Supported prefixes immediately before a quoted literal. */
+const STRING_PREFIX = /^(?:[rufb]|fr|rf)$/i;
 
 /** Ren'Py word characters, copied from the word_regexp in renpy/lexer.py. */
 const WORD_START = /[A-Za-z_\u00a0-\ufffd]/;
@@ -256,9 +256,9 @@ function scanLogicalLines(text) {
       while (end < size && WORD_PART.test(text[end])) end += 1;
       const word = text.slice(start, end);
       state.index = end;
-      if (word.length === 1 && STRING_PREFIXES.has(word) && QUOTES.has(text[end])) {
+      if (QUOTES.has(text[end]) && STRING_PREFIX.test(word)) {
         const token = readStringToken(state, word);
-        token.formatted = word === "f" || word === "F";
+        token.formatted = /f/i.test(word);
         if (token.unterminated) unterminated += 1;
         token.depth = depth;
         current.tokens.push(token);
@@ -349,7 +349,7 @@ function readLineHead(state) {
  * monologue report the line each paragraph starts on.
  *
  * @param {ScanState} state positioned on the opening quote
- * @param {string} prefix the one letter prefix already consumed, if any
+ * @param {string} prefix the prefix already consumed, if any
  * @returns {Token}
  */
 function readStringToken(state, prefix) {
@@ -358,7 +358,7 @@ function readStringToken(state, prefix) {
   const start = state.index;
   const line = state.line;
   const quote = text[start];
-  const raw = prefix === "r" || prefix === "R";
+  const raw = /r/i.test(prefix);
   let index = start;
   let triple = false;
 

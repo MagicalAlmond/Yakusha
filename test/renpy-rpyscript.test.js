@@ -115,6 +115,40 @@ test("skips formatted menu templates but keeps fixed choices and Ren'Py interpol
   assert.deepEqual(strings.map((unit) => unit.line), [5, 7]);
 });
 
+test("skips raw formatted templates in both prefix orders and all letter cases", () => {
+  for (const prefix of ["fr", "fR", "Fr", "FR", "rf", "rF", "Rf", "RF"]) {
+    const { strings } = collectScriptStrings([
+      'label start:',
+      '    e ' + prefix + '"第{number}章"',
+      '    menu:',
+      '        ' + prefix + '"選択{number}":',
+      '            pass',
+      '        ' + prefix + '"戻る":',
+      '            pass',
+    ].join("\n"), "game/choices.rpy");
+
+    assert.deepEqual(pairs(strings), ["menu|戻る"], prefix);
+  }
+});
+
+test("keeps raw backslashes in fixed formatted text and treats spaced prefixes as speakers", () => {
+  const { strings } = collectScriptStrings([
+    'define guide = Character(Fr"案内人")',
+    'define caption = _(rf"固定\\n文",)',
+    'screen route():',
+    '    text RF"画面\\n文"',
+    '    text fr"残り{number}日"',
+    'label start:',
+    '    fr "こんにちは、[name]"',
+    '    rf "一行目\\n二行目"',
+  ].join("\n"), "game/route.rpy");
+
+  assert.deepEqual(pairs(strings), [
+    "string|案内人", "string|固定\\n文", "screen|画面\\n文", "say|こんにちは、[name]", "say|一行目\n二行目",
+  ]);
+  assert.deepEqual(strings.map((unit) => unit.line), [1, 2, 4, 7, 8]);
+});
+
 test("takes only literal positional or named Character names and collects markers once", () => {
   const { strings } = collectScriptStrings([
     'define a = Character("葵", image="hero")',
