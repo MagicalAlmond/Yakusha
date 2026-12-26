@@ -414,7 +414,7 @@ function screenMarkedLiteral(value) {
 function screenExpression(source) {
   let text = source.trim();
   const wrapped = /^(?:_|__)\s*\(([\s\S]*)\)$/.exec(text);
-  if (wrapped !== null) text = wrapped[1].trim();
+  if (wrapped !== null) text = wrapped[1].trim().replace(/,$/, "").trimEnd();
   return screenStringLiteral(text);
 }
 

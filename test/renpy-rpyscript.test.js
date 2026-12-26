@@ -192,6 +192,23 @@ test("honours the _() translation marker in any position", () => {
   ]);
 });
 
+test("accepts one trailing comma on a literal translation marker", () => {
+  const { strings } = collectScriptStrings([
+    'define guide = Character(_("案内人",))',
+    'screen actions():',
+    '    textbutton _(',
+    '        "出発", # one argument',
+    '    ) action Return()',
+    '    $ labels = [_("戻る",), _("終了")]',
+    '    text _("多引数", other)',
+    '    text _("式" + suffix,)',
+    '    text _("未完",',
+  ].join("\n"), "game/actions.rpy");
+
+  assert.deepEqual(pairs(strings), ["string|案内人", "string|出発", "string|戻る", "string|終了"]);
+  assert.deepEqual(strings.map((unit) => unit.line), [1, 4, 6, 6]);
+});
+
 test("keeps a plain dialogue line whose text merely contains marker punctuation", () => {
   const { strings } = fixture("markers");
   const said = strings.filter((unit) => unit.kind === "say").map((unit) => unit.text);

@@ -285,6 +285,21 @@ test("collectStrings reads a marked string from a plugin displayable", () => {
     { text: "Plain", kind: "screen", file: "game/custom.rpy", line: null },
   ]);
 });
+test("compiled screen markers allow a trailing comma but reject a second argument", () => {
+  const bytes = readFileSync(CUSTOM_FIXTURE);
+  const { start, size } = readContainer(bytes).slots.find((entry) => entry.slot === 1);
+  const payload = zlib.inflateSync(bytes.subarray(start, start + size));
+  for (const [original, replacement] of [['_("Marked")', '_("Start",)'], ['_("Plain")', '_("X","Y")']]) {
+    const offset = payload.indexOf(original);
+    assert.ok(offset >= 0);
+    assert.equal(Buffer.byteLength(replacement), Buffer.byteLength(original));
+    payload.write(replacement, offset);
+  }
+
+  const result = collectStrings(container([payload]), "game/custom.rpy");
+  assert.deepEqual(result.strings, [{ text: "Start", kind: "screen", file: "game/custom.rpy", line: null }]);
+});
+
 test("collectStrings keeps the caller supplied file name verbatim", () => {
   const result = collectStrings(fixture(), "custom/location.rpy");
   assert.equal(result.strings.length, 10);

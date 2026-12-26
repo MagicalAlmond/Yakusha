@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+- 修复 Ren’Py 明文脚本与编译界面中 `_("出発",)` 这类单参数翻译标记的漏提。现在参数末尾的逗号不会导致原文丢失。
+
 - 修复 Ren’Py 明文脚本的菜单漏译。选项的 `if` 条件中含有字符串时，提取器会保留玩家看到的选项文字，避免把条件值误收为选项。
 
 - Kirikiri 图片替换路径边界收紧：`image-overrides.json` 的 `replacement` 仅限游戏根目录内的普通图片文件（相对或绝对路径均可），按 realpath 复核并拒绝 `..` 逃逸、目录、符号链接/junction 与硬链接；登记、加载与安装均拦截越界路径且不读取或写入项目外内容。保留双哈希、尺寸、审核流程与旧无哈希配置兼容。见[限制说明](docs/limitations.md)。

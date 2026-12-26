@@ -593,10 +593,12 @@ function collectMarkers(context, tokens) {
     if (open.type !== "op" || open.text !== "(") continue;
     const argument = tokens[index + 2];
     if (argument.type !== "string") continue;
-    const close = tokens[index + 3];
-    if (close.type !== "op" || close.text !== ")") continue;
+    const next = tokens[index + 3];
+    const closeIndex = next.type === "op" && next.text === "," ? index + 4 : index + 3;
+    const close = tokens[closeIndex];
+    if (close?.type !== "op" || close.text !== ")") continue;
     pushUnits(context, argument, "string");
-    index += 3;
+    index = closeIndex;
   }
 }
 
