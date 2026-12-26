@@ -6,7 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
-- 修复 Ren’Py 明文脚本误收 Python 格式化模板的问题。提取角色名、翻译标记和界面文字时，跳过带花括号的 f 字符串，保留普通字符串中的 Ren’Py 标签和插值。
+- 修复 Ren’Py 明文脚本误收 Python 格式化模板的问题。提取对白、旁白、菜单、角色名、翻译标记和界面文字时，跳过带花括号的 f 字符串，保留普通字符串中的 Ren’Py 标签和插值。
 
 - 修复 Ren’Py 明文脚本与编译界面中 `_("出発",)` 这类单参数翻译标记的漏提。现在参数末尾的逗号不会导致原文丢失。
 

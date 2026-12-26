@@ -613,7 +613,7 @@ function collectMarkers(context, tokens) {
  */
 function pushUnits(context, token, kind) {
   if (token.unterminated) return;
-  if (token.formatted && (kind === "string" || kind === "screen") && /[{}]/.test(token.text)) return;
+  if (token.formatted && /[{}]/.test(token.text)) return;
   for (const part of decodeToken(token)) {
     if (part.text.length === 0) continue;
     context.strings.push({ text: part.text, kind, file: context.file, line: part.line });

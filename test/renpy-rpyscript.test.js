@@ -85,6 +85,36 @@ test("skips Python f-string templates without dropping fixed names, markup or in
   assert.deepEqual(strings.map((unit) => unit.line), [5, 8, 9]);
 });
 
+test("skips formatted dialogue and narration templates but keeps fixed and tagged lines", () => {
+  const { strings } = collectScriptStrings([
+    'label start:',
+    '    e f"第{number}章"',
+    '    F"残り{number:02d}日"',
+    '    "案内人" f"ようこそ{player}"',
+    '    e f"出発しよう"',
+    '    "{b}[name]{/b}、おはよう"',
+  ].join("\n"), "game/story.rpy");
+
+  assert.deepEqual(pairs(strings), ["say|出発しよう", "say|{b}[name]{/b}、おはよう"]);
+  assert.deepEqual(strings.map((unit) => unit.line), [5, 6]);
+});
+
+test("skips formatted menu templates but keeps fixed choices and Ren'Py interpolation", () => {
+  const { strings } = collectScriptStrings([
+    'label start:',
+    '    menu:',
+    '        f"選択{number}":',
+    '            pass',
+    '        F"戻る":',
+    '            pass',
+    '        "{i}[name]{/i}と進む" if route == "forest":',
+    '            pass',
+  ].join("\n"), "game/choices.rpy");
+
+  assert.deepEqual(pairs(strings), ["menu|戻る", "menu|{i}[name]{/i}と進む"]);
+  assert.deepEqual(strings.map((unit) => unit.line), [5, 7]);
+});
+
 test("takes only literal positional or named Character names and collects markers once", () => {
   const { strings } = collectScriptStrings([
     'define a = Character("葵", image="hero")',
