@@ -90,7 +90,10 @@ export function loadImageOverrides(project) {
       problems.push("replacement image not found: " + row.replacement);
       continue;
     }
-    const metadata = row.automatic === true ? {automatic:true, sourceSha256:row.sourceSha256, replacementSha256:row.replacementSha256} : {};
+    const metadata = {};
+    if (row.automatic === true) metadata.automatic = true;
+    if (typeof row.sourceSha256 === "string" && row.sourceSha256) metadata.sourceSha256 = row.sourceSha256;
+    if (typeof row.replacementSha256 === "string" && row.replacementSha256) metadata.replacementSha256 = row.replacementSha256;
     entries.push({ source, replacement, sourceKey, ...metadata });
   }
   return { entries, problems, file };
@@ -202,8 +205,16 @@ export function buildImageOverrides(project, skipArchive = null) {
     const {entry, ambiguous} = available.get(row.sourceKey);
     const sourceName = entry.name;
     const data = fs.readFileSync(row.replacement);
-    if (row.automatic && (ambiguous || hash(entry.read()) !== row.sourceSha256 || hash(data) !== row.replacementSha256)) {
-      problems.push("automatic replacement changed since OCR; run OCR again: " + row.source);
+    const guarded = row.automatic === true || row.sourceSha256 || row.replacementSha256;
+    const sourceChanged = row.sourceSha256 && hash(entry.read()) !== row.sourceSha256;
+    const replacementChanged = row.replacementSha256 && hash(data) !== row.replacementSha256;
+    if (guarded && (ambiguous || sourceChanged || replacementChanged)) {
+      const label = row.automatic === true ? "automatic" : "reviewed";
+      problems.push(sourceChanged
+        ? (row.automatic === true ? "automatic replacement changed since OCR; run OCR again: " : "reviewed replacement source changed since OCR; run OCR again: ") + row.source
+        : replacementChanged
+          ? label + " replacement image changed since review; run OCR again: " + row.source
+          : "ambiguous image override source: " + row.source);
       continue;
     }
     files.push({ name: sourceName, data });
@@ -273,8 +284,13 @@ export function saveImageOverride(project, source, replacement, options = {}) {
   if (options.automatic && existing >= 0 && !entries[existing].automatic) {
     throw codedAsset("E_IMAGE_MANUAL", "cannot overwrite a manual image replacement");
   }
-  const mapping = {source:sourceName, replacement:replacementValue};
-  if (options.automatic) Object.assign(mapping, {automatic:true, sourceSha256:hash(sourceData), replacementSha256:hash(replacementData)});
+  const mapping = {
+    source: sourceName,
+    replacement: replacementValue,
+    sourceSha256: hash(sourceData),
+    replacementSha256: hash(replacementData),
+  };
+  if (options.automatic) mapping.automatic = true;
   if (existing >= 0) entries[existing] = mapping;
   else entries.push(mapping);
   const file = imageOverridesPath(project);

@@ -89,7 +89,7 @@
   既有 `patch.xp3` 时自动顺延到 `patch2.xp3`。引擎按 `data.xp3` → `patch.xp3` → `patch2.xp3`
   的顺序加载，后加载的同名文件覆盖前面的。只支持标准未加密 XP3；krkr2 / krkrz 的加密变体
   读不出来，也不在交付范围内。
-- 2026-12-26 起 `yakusha/krkr-patch.json` 同时记录 `imageHash`（已审核图片替换项的稳定路径与内容摘要）；`doctor` / `patchStatus` 在已审核替换图增删或改动后给出 `imagesStale` 警告并提示重装，旧清单无该字段时保持原文本过期逻辑。自动 OCR 替换仍受 `sourceSha256` / `replacementSha256` 与尺寸校验约束，仍需人工确认模糊候选。
+- 2026-12-26 起 `yakusha/krkr-patch.json` 同时记录 `imageHash`（已审核图片替换项的稳定路径与内容摘要）；`doctor` / `patchStatus` 在已审核替换图增删或改动后给出 `imagesStale` 警告并提示重装，旧清单无该字段时保持原文本过期逻辑。GUI 审核登记与自动 OCR 替换写入 `sourceSha256` / `replacementSha256`，安装时对带哈希的条目同时复核原图与替换图，源图因游戏更新变化、替换图被直接改动或归档内路径歧义都会拒绝交付并要求重新审核；旧的手写 `image-overrides.json` 条目无哈希时仍按原规则兼容。仍需人工确认模糊候选。
 - 0.77 起一款商业游戏上做过运行时全量翻译实测：`install` 落 `patch2.xp3`（10125 条目 / 44 个
   `.ks`），启动后对白显示译文，`uninstall` 返回 `removed: true`、只回收该归档，原归档字节不变。
 - 只读标准 XP3 索引；被外部工具改过索引的归档（Hxv4 形态）报

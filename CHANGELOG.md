@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+- Kirikiri 已审核图片替换登记一致性：GUI 审核与自动 OCR 登记统一写入 `sourceSha256` / `replacementSha256`，安装时对带哈希的条目同时复核原图、替换图与归档路径歧义，源图因游戏更新变化或替换图被直接改动会停止并提示重新审核；旧的手写 `image-overrides.json` 无哈希条目保持兼容。见[限制说明](docs/limitations.md)与[命令说明](docs/commands.md)。
+
 - MV/MZ `status` 与 `doctor` 的插件批准清单诊断统一：已安装运行时缺少 `RULES.pluginFields`（旧运行时）而词典已有已批准候选时，`status` 现在也给出 `needsReinstall: true` 与 `install again` 提示，不再与 `doctor` 的 `plugin-fields` 警告矛盾。见[命令说明](docs/commands.md)。
 
 - Kirikiri 已审核图片替换的安装可追溯性：`yakusha/krkr-patch.json` 新增 `imageHash`（已交付替换图的路径与 SHA-256 摘要），`doctor`/`patchStatus` 在只改动已审核替换图、字典文本未变时也能报 `imagesStale` 并提示重装；旧清单无该字段时保持原文本过期逻辑。见[限制说明](docs/limitations.md)与[命令说明](docs/commands.md)。

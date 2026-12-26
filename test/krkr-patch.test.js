@@ -13,7 +13,7 @@ import path from "node:path";
 
 import { installPatch, manifestPath, patchStatus, uninstallPatch } from "../src/engines/krkr/patch.js";
 import { extractKrkrProject } from "../src/engines/krkr/extract.js";
-import { saveImageOverride } from "../src/engines/krkr/assets.js";
+import { saveImageOverride, loadImageOverrides, buildImageOverrides } from "../src/engines/krkr/assets.js";
 import { saveDictionary } from "../src/core/dict.js";
 import { runCommand } from "../src/cli/runner.js";
 import { buildXp3 } from "../src/engines/krkr/xp3writer.js";
@@ -233,9 +233,43 @@ test("reviewed image replacement changes are tracked in the manifest and doctor"
   const install=report.payload.checks.find(check=>check.id==="install");
   assert.equal(install.level,"warn");
   assert.match(install.message,/reviewed image replacements have changed/);
+  assert.throws(()=>installPatch(project,dict),{code:"E_IMAGE_CONFIG"});
+  saveImageOverride(project,image,replacement);
   const second=installPatch(project,dict);
   assert.equal(second.changed,true);
   assert.notEqual(second.imageHash,first.imageHash);
   assert.equal(patchStatus(project).imagesStale,false);
   assert.equal(patchStatus(project).dictionaryStale,false);
+});
+
+test("reviewed and automatic overrides refuse stale source or replacement images",() => {
+  const png=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=","base64");
+  const image="graphic/title_bt_newgame.png";
+  const {root,dataDir,archives}=writeProject(tempDir(),[
+    {name:"data.xp3",files:[
+      {name:image,data:png,mode:1},
+      {name:"s.ks",data:source("こんにちは\n"),mode:1},
+    ]},
+  ]);
+  const project={root,dataDir,archives};
+  const replacement=path.join(root,"translated-button.png");
+  fs.writeFileSync(replacement,Buffer.concat([png,Buffer.from("v1","utf8")]));
+  const saved=saveImageOverride(project,image,replacement);
+  const row=JSON.parse(fs.readFileSync(saved.file,"utf8")).entries[0];
+  assert.equal(row.automatic,undefined);
+  assert.equal(row.sourceSha256.length,64);
+  assert.equal(row.replacementSha256.length,64);
+  fs.writeFileSync(replacement,Buffer.concat([png,Buffer.from("v2","utf8")]));
+  let problems=loadImageOverrides(project).problems.concat(buildImageOverrides(project).problems);
+  assert.ok(problems.some(p=>p.includes("replacement image changed since review")));
+  assert.throws(()=>installPatch(project,{entries:{"こんにちは":{text:"你好",contexts:["s.ks:1"]}}}),{code:"E_IMAGE_CONFIG"});
+  fs.writeFileSync(replacement,Buffer.concat([png,Buffer.from("v1","utf8")]));
+  // A game update that changes the source image must also stop the reviewed override.
+  fs.writeFileSync(archives[0],buildXp3([
+    {name:image,data:Buffer.concat([png,Buffer.from("updated","utf8")]),mode:1},
+    {name:"s.ks",data:source("こんにちは\n"),mode:1},
+  ]));
+  problems=loadImageOverrides(project).problems.concat(buildImageOverrides(project).problems);
+  assert.ok(problems.some(p=>p.includes("source changed since OCR")));
+  assert.equal(loadImageOverrides(project).entries.length,1,"the config row stays intact for re-review");
 });

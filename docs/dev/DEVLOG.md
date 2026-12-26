@@ -1,5 +1,20 @@
 # 开发交接文档（DEVLOG）
 
+## 2026-12-26 · 提取到安装闭环审计与 Kirikiri 审核替换图哈希守卫（Yakusha开发 群）
+
+**基线**　`f5169d6a2b6ca68c0e90b8834bc1560566259a24`（固定 `origin/main`）；本地分支 `feat/translation-audit-pass2`，从该 SHA 新建，只追加本地提交，未推送、未开 PR、未改写历史。工作树从固定基线新建，不修改主目录旧稿或其它 worktree，未触碰存档管理入口、`save-paths.json`、独立中文版、迁移、外部目录、手动备份、C# 或 `.exe`。
+
+- **短只读审计与选择理由**　按交接清单逐项核对并做合成探针：
+  1. **MV/MZ 第三方插件参数提取 → 翻译 → 安装闭环**：代码证据与合成探针均确认已闭环，`collectPluginParamCandidates` 随 `extract` 写入 `plugins.js:<插件>:<字段>` 上下文，`translate` 不按上下文排除，`install` 从已译词典生成 `RULES.pluginFields`，运行时精确替换。本轮补一条常驻端到端测试固化该闭环，不改动其提取范围。
+  2. **Kirikiri patch 清单与审核/OCR 登记一致性（选中）**：`e1d96b6` 已给 `krkr-patch.json` 加 `imageHash` 并让 `doctor` 报 `imagesStale`，但 `src/engines/krkr/assets.js` 存在字段不对称：`saveImageOverride` 只对 `options.automatic === true` 写 `sourceSha256`/`replacementSha256`，而 GUI 审核登记（`gui/image-tools.js` 的 `writeReviewedImageOverride`）与自动 OCR 登记都经过 `saveImageOverride`；`buildImageOverrides` 也只校验自动条目的哈希。结果是**已审核的手动替换图在源图因游戏更新变化、或替换 PNG 被直接改动后，仍会被静默装进 patch**。该缺陷由合成 XP3+PNG 确定复现，修复不扩大提取范围、不改 C#/exe、不涉及真实游戏猜测。
+  3. **RGSS 词表播种/doctor 边界**：`glossaryOnly` 经 `validateTranslation` 后用 `dict.addEntry` 标 `seeded`，`doctor` 的 `sync` 与 `dict.prune` 均排除 `seeded`，未发现可合成复现缺陷；绘制钩子属 C#/exe，不改。
+  4. **Ren'Py 命名字符显示名**：`define e = Character("...")` 未加 `_()` 时是否经现有 `translate schinese strings:` 生效，无真实引擎证据，跳过猜测式覆盖。
+- **实现边界**　`saveImageOverride` 对所有新登记条目写 `sourceSha256` 与 `replacementSha256`，仅自动 OCR 条目另带 `automatic: true`；`loadImageOverrides` 读取两类条目的哈希；`buildImageOverrides` 对任何带哈希的条目复核原图、替换图与归档内路径歧义，源图变化或替换图被直接改动时记入 `problems` 且不交付该图，`installPatch` 因而以 `E_IMAGE_CONFIG` 停止并提示重新审核。`patchStatus` 的 `imageHash`/`imagesStale` 与 `doctor` 诊断沿用 `e1d96b6`，自动反映这类拒绝后的过期状态。旧的手写 `image-overrides.json` 条目不含哈希时继续按原规则兼容，不改写用户既有配置。
+- **测试**　`test/krkr-patch.test.js` 更新图片过期测试并新增 1 条守卫测试：合成 1×1 PNG 与 `.ks` 的 XP3，审核替换图登记后断言配置含双哈希且无 `automatic` 标记；直接改替换 PNG 或更新原 XP3 中的源图时，`buildImageOverrides` 报审核过期、`installPatch` 拒绝 `E_IMAGE_CONFIG`、配置行保留供重审；重新登记后交付恢复。`test/mv-popups.test.js` 新增 1 条闭环测试：`extract` → `translateDictionary(glossaryOnly)` → `install` → 生成插件在 Node/vm 中读取磁盘词典并完成 `Caption` 精确替换。总计 1333/1333（较基线 +2）。
+- **文档**　更新 `docs/limitations.md`、`docs/commands.md`（`images` 与 `doctor` 段）、`CHANGELOG.md` 与本节。
+- **门禁与结果**　工作树 `git diff --check` 无问题；从提交后的固定 SHA 在干净 `%TEMP%` 用 `git archive` 导出无 `.git`、`node_modules`、`native/prebuilt` 的目录，顺序以 Node 24.24.0 与 Node 22.24.0 完整运行 `node --test --test-reporter=spec "test/*.test.js"` 均为 **1333/1333** 通过（本机 Windows 验证将 `TEMP`/`TMP` 指向工作区内干净目录，并清除 `NODE_USE_ENV_PROXY` 以避免 Node 22 的代理实验警告污染测试 stderr）；提交内容扫描无禁用商业汉化工具专名及禁用缩写。工作树 clean。
+- **未验项**　未启动真实 Kirikiri 游戏或 Electron GUI，未做实机标题按钮画面验收；审核替换图哈希守卫由合成 XP3/PNG、`buildImageOverrides`、`installPatch` 与 `doctor` 验证，MV/MZ 闭环由合成项目与 Node/vm 运行时验证。RGSS 与 Ren'Py 本轮未扩张覆盖范围。
+
 ## 2026-12-26 · 第二轮缺口审计：MV/MZ `status` 与 `doctor` 批准清单诊断一致性（Yakusha开发 群）
 
 **基线**　`e1d96b6bf3270e943899ed08ebbf56b3c689c680`（固定 `origin/main`）；本地分支 `feat/translation-audit-pass2`，从该 SHA 新建，只追加本地提交，未推送、未开 PR、未改写历史。工作树从固定基线新建，不修改主目录旧稿或其它 worktree，未触碰存档管理入口、`save-paths.json`、独立中文版、迁移、外部目录、手动备份、C# 或 `.exe`。
