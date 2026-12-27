@@ -28,6 +28,12 @@ test("wrap: a line that already fits is returned untouched", () => {
   assert.equal(wrapText(text, 54), text);
 });
 
+test("wrap: numbered placeholders retain their width and never split", () => {
+  assert.equal(displayColumns("甲%12"), 5);
+  assert.equal(wrapText("甲%12乙", 4), "甲\n%12\n乙");
+  assert.equal(wrapText("甲，乙乙%1234", 8), "甲，乙乙\n%1234");
+});
+
 test("wrap: a limit of zero disables wrapping", () => {
   const text = "这是一段很长的中文文本，用来确认长度为 0 的时候完全不改动原文。";
   assert.equal(wrapText(text, 0), text);
@@ -113,6 +119,21 @@ test("translate: the wrapped translation is stored under the original key", asyn
   const stored = d.entries[source].text;
   assert.equal(stored.replace(/\n/g, ""), target);
   for (const line of stored.split("\n")) assert.ok(displayColumns(line) <= 20);
+});
+
+test("translate: wrapping a validated skill message preserves its placeholder", async () => {
+  const source = "獲得したのは%1です";
+  const dict = emptyDictionary("test");
+  dict.entries[source] = { text: "", contexts: ["Skills.json:message1"] };
+  const provider = {
+    name: "fixed",
+    async complete() {
+      return JSON.stringify({ translations: [{ i: 0, t: "获得了%1金币" }] });
+    },
+  };
+  const result = await translateDictionary(dict, { provider, maxColumns: 7 });
+  assert.equal(result.translated, 1);
+  assert.equal(dict.entries[source].text, "获得了\n%1金币");
 });
 
 test("translate: without maxColumns the text is stored verbatim", async () => {

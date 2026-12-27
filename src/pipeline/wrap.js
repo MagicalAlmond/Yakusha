@@ -137,7 +137,11 @@ function atomsOf(line, tokenizeFn) {
       atoms.push({ text: tok.raw, width: charColumns(tok.v), code: false });
       continue;
     }
-    for (const ch of tok.v) atoms.push({ text: ch, width: charColumns(ch), code: false });
+    const units = tok.v.includes("%") ? tok.v.match(/%[0-9]+|./gsu) : tok.v;
+    for (const text of units) {
+      const width = text.startsWith("%") ? text.length : charColumns(text);
+      atoms.push({ text, width, code: false });
+    }
   }
   return atoms;
 }
@@ -186,7 +190,8 @@ function wrapLine(line, limit, tokenizeFn) {
   for (const atom of atoms) {
     if (!atom.code && atom.width > 0 && width + atom.width > limit && current.length > 0) {
       // Only use a punctuation break when it does not waste most of the line.
-      const natural = breakAfter > 0 && widthOf(current, breakAfter) >= limit * 0.45;
+      const breakWidth = breakAfter > 0 ? widthOf(current, breakAfter) : 0;
+      const natural = breakWidth >= limit * 0.45 && width - breakWidth + atom.width <= limit;
       carry(natural ? breakAfter : current.length);
     }
     current.push(atom);
