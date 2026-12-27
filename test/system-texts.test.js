@@ -66,6 +66,23 @@ test("SystemTexts help survives extraction, translation, verification and instal
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(game.root, "data", file), "utf8").trimStart()), input);
 });
 
+test("SystemTexts skips null and primitive roots through both the runtime API and MZ hook", () => {
+  const warnings = [];
+  const context = { window: {}, DataManager: { onXhrLoad() {} }, console: { warn: message => warnings.push(message) } };
+  vm.runInNewContext(renderPlugin({ embed: glossary }), context);
+  const api = context.window.__YAKUSHA;
+  const before = api.stats();
+  assert.equal(before.hookInstalled, true);
+  for (const root of [null, undefined, false, true, 0, 42, "", source[keys[0]]]) {
+    assert.doesNotThrow(() => api.translateDocument(file, root));
+    context.window.$dataSystemTexts = root;
+    assert.doesNotThrow(() => context.DataManager.onXhrLoad({}, "$dataSystemTexts", file));
+    assert.equal(context.window.$dataSystemTexts, root);
+  }
+  assert.deepEqual(warnings, []);
+  assert.deepEqual(api.stats(), before);
+});
+
 test("SystemTexts ignores non-string help, nested values and array documents", t => {
   const text = source[keys[0]];
   const data = { [keys[0]]: [text], [keys[1]]: { name: text }, [keys[2]]: null,

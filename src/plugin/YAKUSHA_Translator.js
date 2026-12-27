@@ -504,7 +504,7 @@
             for (const field of RULES.systemFields) translatePath(data, field);
             return;
         }
-        if (fileName === "SystemTexts.json" && !Array.isArray(data)) {
+        if (fileName === "SystemTexts.json" && data && typeof data === "object" && !Array.isArray(data)) {
             for (const field of RULES.optionHelpFields || []) {
                 const descriptor = Object.getOwnPropertyDescriptor(data, field);
                 if (descriptor && descriptor.writable && typeof descriptor.value === "string") {
