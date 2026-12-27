@@ -155,6 +155,23 @@ test("installPatch preserves backtick-escaped KAG quotes and brackets through gl
   assert.deepEqual(fs.readFileSync(project.archives[0]), original);
 });
 
+test("installPatch preserves an escaped bracket in an unquoted KAG link target", () => {
+  const tag = "[link target=*a`]b]";
+  const script = tag + "戻る[endlink]\n";
+  const project = writeProject(tempDir(), [
+    { name: "data.xp3", files: [{ name: "scenario/s.ks", data: source(script), mode: 1 }] },
+  ]);
+  const { entries } = extractKrkrProject(project.root);
+  assert.deepEqual([...entries.keys()], ["戻る"]);
+  const result = installPatch(project, { entries: {
+    "戻る": { text: "返回", locator: [...entries.get("戻る").locators] },
+  } });
+  const patched = decodeKs(openXp3(result.path).entry("scenario/s.ks").read());
+  assert.equal(patched.text, tag + "返回[endlink]\n");
+  assert.equal(validateTranslation(script, patched.text, { profile: krkrProfile }).ok, true);
+  assert.equal(validateTranslation(script, patched.text.replace("]b", "]z"), { profile: krkrProfile }).ok, false);
+});
+
 test("uninstallPatch removes only Yakusha's archive and manifest", () => {
   const parent = tempDir();
   const { root, dataDir, archives } = writeProject(parent, [

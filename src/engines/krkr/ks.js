@@ -71,16 +71,24 @@ export function classifyLine(rawLine) {
 
 export function tagEnd(line, start) {
   let quote = null;
+  let part = "tag";
   for (let index = start + 1; index < line.length; index += 1) {
     const char = line[index];
-    if (char === "\n") return -1;
-    if (quote !== null) {
-      if (char === "`" && line[index + 1] !== "\n") index += 1;
-      else if (char === quote) quote = null;
+    if (char === "\n" || char === "\r") return -1;
+    if (char === "`" && (quote !== null || part === "value")) {
+      if (line[index + 1] === "\n" || line[index + 1] === "\r") return -1;
+      index += 1;
+    } else if (quote !== null) {
+      if (char === quote) quote = null;
     } else if (char === '"' || char === "'") {
       quote = char;
     } else if (char === "]") {
       return index;
+    } else if (char === " " || char === "\t") {
+      part = "attribute";
+    } else if (char === "=" && part === "attribute") {
+      part = "value";
+      while (line[index + 1] === " " || line[index + 1] === "\t") index += 1;
     }
   }
   return -1;
