@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { emptyDictionary } from "../src/core/dict.js";
 import { krkrProfile } from "../src/engines/krkr/profile.js";
 import { renpyProfile } from "../src/engines/renpy/profile.js";
-import { translateDictionary } from "../src/pipeline/translate.js";
+import { translateDictionary, validateTranslation } from "../src/pipeline/translate.js";
 import { displayColumns } from "../src/pipeline/wrap.js";
 
 function dictOf(entries) {
@@ -49,6 +49,18 @@ for (const [profile, source, target, wrapped] of [
     assert.equal(second.rewrapped, 0);
   });
 }
+
+test("translate: Kirikiri wrapping keeps a quoted array index inside the tag", async () => {
+  const tag = '[emb exp="f.items[0]"]';
+  const source = "今日は" + tag + "です";
+  const target = "今天" + tag + "晴天";
+  const dict = dictOf({ [source]: "" });
+  const options = { provider: neverProvider, profile: krkrProfile, maxColumns: 4, glossaryOnly: true };
+  await translateDictionary(dict, { ...options, glossary: { [source]: target } });
+  assert.equal(dict.entries[source].text, "今天" + tag + "\n晴天");
+  assert.equal(displayColumns(target, krkrProfile.grammar.tokenize), 8);
+  assert.equal(validateTranslation(source, target.replace("0]", "0]+1"), options).ok, false);
+});
 
 test("translate: rewrapExisting is off unless asked for", async () => {
   const wide = "中".repeat(40);

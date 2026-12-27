@@ -69,10 +69,11 @@ export function classifyLine(rawLine) {
   return "text";
 }
 
-function tagEnd(line, start) {
+export function tagEnd(line, start) {
   let quote = null;
   for (let index = start + 1; index < line.length; index += 1) {
     const char = line[index];
+    if (char === "\n") return -1;
     if (quote !== null) {
       if (char === quote) quote = null;
     } else if (char === '"' || char === "'") {

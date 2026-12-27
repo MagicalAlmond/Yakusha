@@ -14,6 +14,7 @@
  */
 
 import { japaneseToChinese } from "../../languages/ja.js";
+import { tagEnd } from "./ks.js";
 
 /** Doubling escape: source pair, and the single character it displays. */
 const DOUBLED = new Map([["[[", "["]]);
@@ -48,9 +49,8 @@ export function tokenize(line) {
       continue;
     }
     if (line[i] === "[") {
-      const end = line.indexOf("]", i + 1);
-      const lineEnd = line.indexOf("\n", i + 1);
-      if (end > i && (lineEnd === -1 || end < lineEnd)) {
+      const end = tagEnd(line, i);
+      if (end !== -1) {
         flush();
         out.push({ t: "code", v: line.slice(i, end + 1) });
         i = end + 1;
