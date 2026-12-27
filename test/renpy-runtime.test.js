@@ -159,6 +159,23 @@ test("escaped percents in dialogue are translated before old-style substitutions
   assert.ok(!renderTranslationFile(pairs, { japanese: true }).includes("say_menu_text_filters"));
 });
 
+test("the percent filter checks the display key before returning an early translation", () => {
+  const text = renderTranslationFile([
+    ["A 100%%", "B 100%%"],
+    ["B 100%", "C 100%"],
+    ["Safe %%", "安全 %%"],
+  ]);
+  assert.ok(text.includes('frozenset(["A 100%%","Safe %%"])'));
+  assert.ok(text.includes([
+    "                translated = renpy.translate_string(text)",
+    '                display = translated.replace("%%", "%")',
+    "                if renpy.translate_string(display) == display:",
+    "                    return translated",
+    "            return text",
+  ].join("\n")));
+  assert.ok(text.includes('old "B 100%"\n    new "C 100%"'));
+});
+
 test("renderTranslationFile defaults the language and honours an explicit one", () => {
   assert.ok(renderTranslationFile([["a", "b"]]).includes('translate schinese strings:'));
   assert.ok(renderTranslationFile([["a", "b"]], { language: "french" }).includes("translate french strings:"));

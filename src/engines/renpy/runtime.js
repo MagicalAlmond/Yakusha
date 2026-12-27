@@ -283,7 +283,10 @@ function build(pairs, options = {}) {
       "        yakusha_percent_sources = frozenset(" + JSON.stringify(escaped.map(pair => pair.source)) + ")",
       "        def yakusha_percent_filter(text):",
       "            if _preferences.language == " + JSON.stringify(language) + " and text in yakusha_percent_sources:",
-      "                return renpy.translate_string(text)",
+      "                translated = renpy.translate_string(text)",
+      '                display = translated.replace("%%", "%")',
+      "                if renpy.translate_string(display) == display:",
+      "                    return translated",
       "            return text",
       "        config.say_menu_text_filters.append(yakusha_percent_filter)");
   }
