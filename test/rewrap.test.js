@@ -62,6 +62,17 @@ test("translate: Kirikiri wrapping keeps a quoted array index inside the tag", a
   assert.equal(validateTranslation(source, target.replace("0]", "0]+1"), options).ok, false);
 });
 
+test("translate: Kirikiri validation and rewrap preserve a backtick-quoted string containing ]", async () => {
+  const tag = '[emb exp="`"[]x`""]';
+  const source = "今日は" + tag + "です";
+  const target = "今天" + tag + "晴天";
+  const dict = dictOf({ [source]: target });
+  const options = { provider: neverProvider, profile: krkrProfile, maxColumns: 4, rewrapExisting: true };
+  assert.equal(validateTranslation(source, target.replace("]x", "]y"), options).ok, false);
+  await translateDictionary(dict, options);
+  assert.equal(dict.entries[source].text, "今天" + tag + "\n晴天");
+});
+
 test("translate: rewrapExisting is off unless asked for", async () => {
   const wide = "中".repeat(40);
   const d = dictOf({ "あ": wide });

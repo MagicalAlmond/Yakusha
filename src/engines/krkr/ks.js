@@ -75,7 +75,8 @@ export function tagEnd(line, start) {
     const char = line[index];
     if (char === "\n") return -1;
     if (quote !== null) {
-      if (char === quote) quote = null;
+      if (char === "`" && line[index + 1] !== "\n") index += 1;
+      else if (char === quote) quote = null;
     } else if (char === '"' || char === "'") {
       quote = char;
     } else if (char === "]") {

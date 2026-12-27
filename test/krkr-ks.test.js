@@ -40,6 +40,15 @@ test("stripInlineTags removes tags and keeps [[ as a literal bracket", () => {
   assert.deepEqual(stripInlineTags("[tag y='a]b']c"), { text: "c", tags: ["tag"] });
 });
 
+test("collectKsStrings keeps backtick-escaped quotes and brackets inside KAG tags", () => {
+  for (const tag of ['[emb exp="`"[]x`""]', "[emb exp='`'[]x`'']", '[tag text="a``"]', '[tag text="a\\"]']) {
+    const { strings } = collectKsStrings(tag + "本文[p]", "s.ks");
+    assert.deepEqual(strings.map((item) => item.text), ["本文"]);
+  }
+  const broken = '[tag text="a`\nb"]';
+  assert.deepEqual(stripInlineTags(broken), { text: broken, tags: [] });
+});
+
 test("collectKsStrings keeps doubled brackets in dictionary keys and records only real tags", () => {
   const source = "[[戻る][p]\n選択：[[確認][r][[取消]\n[[[font size=20]文字[resetfont]]";
   assert.deepEqual(collectKsStrings(source, "s.ks").strings, [
