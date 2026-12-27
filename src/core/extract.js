@@ -13,7 +13,7 @@ import path from "node:path";
 import fs from "node:fs";
 import { readPluginsFile } from "./pluginsfile.js";
 import { collectPopups } from "./popups.js";
-import { DB_FIELDS, SYSTEM_FIELDS, COMMAND_PATHS, collectAtPaths, pickParamsWithSlots, walkCommands } from "./fields.js";
+import { DB_FIELDS, SYSTEM_FIELDS, OPTION_HELP_FIELDS, COMMAND_PATHS, collectAtPaths, pickParamsWithSlots, walkCommands } from "./fields.js";
 import { readDataDir } from "./datafile.js";
 import { collectBundleCommands } from "./mv-bundle.js";
 
@@ -70,6 +70,16 @@ export const rmFilePlan = {
           for (const hit of collectAtPaths(data, field)) {
             add(hit.value, name + ":" + field, name + "#" + hit.path);
           }
+        }
+      },
+    },
+    {
+      matches: (name) => name === "SystemTexts.json",
+      collect: (data, name, add) => {
+        if (!data || typeof data !== "object" || Array.isArray(data)) return;
+        for (const field of OPTION_HELP_FIELDS) {
+          const value = Object.getOwnPropertyDescriptor(data, field)?.value;
+          if (typeof value === "string") add(value, name + ":" + field, name + "#/" + field);
         }
       },
     },

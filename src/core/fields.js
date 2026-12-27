@@ -48,6 +48,16 @@ export const SYSTEM_FIELDS = [
   "equipTypes[]",
 ];
 
+// CustomizeConfigItem reads these exact keys from the project's SystemTexts.json.
+// The double "o" and mixed case are intentional. Other keys may control game logic.
+export const OPTION_HELP_FIELDS = [
+  "OptioonsHelp_gameSpeed", "OptioonsHelp_Autotextwait",
+  "OptioonsHelp_dash", "OptioonsHelp_touchUI",
+  "OptioonsHelp_Heffect", "OptioonsHelp_EvSkip",
+  "OptioonsHelp_bgm", "OptioonsHelp_bgs", "OptioonsHelp_me", "OptioonsHelp_se",
+  "OptioonsHelp_gamepad", "OptioonsHelp_keyconfig",
+];
+
 /**
  * Event command codes that carry player visible text and the `params` slot it
  * lives in. `"4"` means `params[4]`; `"0[]"` means every element of
@@ -213,14 +223,15 @@ export function walkCommands(node, visit, pointer = "") {
 /**
  * The complete rule blob embedded into the runtime plugin. `pluginFields`
  * is optional and generated at install time from translated dictionary
- * entries; the default rules stay byte-identical for existing tests.
+ * entries.
  * @param {{pluginFields?: Array<{plugin:string, field:string, source?:string}>}} [options]
- * @returns {{ dbFields: Record<string, string[]>, systemFields: string[], commands: Record<string, string>, popup: typeof POPUP, pluginFields?: Array<{plugin:string, field:string, source?:string}> }}
+ * @returns {{ dbFields: Record<string, string[]>, systemFields: string[], optionHelpFields: string[], commands: Record<string, string>, popup: typeof POPUP, pluginFields?: Array<{plugin:string, field:string, source?:string}> }}
  */
 export function buildRules(options = {}) {
   const rules = {
     dbFields: { ...DB_FIELDS },
     systemFields: [...SYSTEM_FIELDS],
+    optionHelpFields: [...OPTION_HELP_FIELDS],
     commands: { ...COMMAND_PATHS },
     popup: POPUP,
   };

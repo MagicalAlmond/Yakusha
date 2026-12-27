@@ -504,6 +504,15 @@
             for (const field of RULES.systemFields) translatePath(data, field);
             return;
         }
+        if (fileName === "SystemTexts.json" && !Array.isArray(data)) {
+            for (const field of RULES.optionHelpFields || []) {
+                const descriptor = Object.getOwnPropertyDescriptor(data, field);
+                if (descriptor && descriptor.writable && typeof descriptor.value === "string") {
+                    data[field] = translateString(descriptor.value);
+                }
+            }
+            return;
+        }
         if (base === "MapInfos.json") {
             if (Array.isArray(data)) {
                 for (const info of data) {
