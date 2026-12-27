@@ -1020,6 +1020,13 @@ class PickleReader {
       );
     }
 
+    if (name === "renpy.astsupport.PyExpr") {
+      const expression = instance("renpy.ast.PyExpr");
+      if (typeof args[0] === "string") expression.value = args[0];
+      if (typeof args[1] === "string") expression.filename = args[1];
+      if (Number.isInteger(args[2])) expression.linenumber = args[2];
+      return expression;
+    }
     const target = instance(name);
     // copyreg._reconstructor(cls, base, state) carries a whole object state.
     if (name.endsWith("_reconstructor") && args.length >= 3) {

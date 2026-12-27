@@ -483,6 +483,8 @@
                 if (!record || typeof record !== "object") continue;
                 const actor = DUAL_START && base === "Actors.json";
                 for (const field of fields) {
+                    const descriptor = Object.getOwnPropertyDescriptor(record, field);
+                    if (descriptor && !descriptor.writable && !descriptor.set) continue;
                     const source = record[field];
                     if (typeof source !== "string") continue;
                     const localized = translateString(source);
@@ -726,12 +728,21 @@
         return true;
     }
 
-    function pluginEnabled(name) {
-        if (typeof $plugins === "undefined" || !$plugins || !Array.isArray($plugins)) return true;
+    function pluginParameterName(name) {
+        const mz = typeof Utils !== "undefined" && Utils.RPGMAKER_NAME === "MZ" &&
+            typeof Utils.extractFileName === "function";
+        const key = mz ? Utils.extractFileName(name) : name;
+        if (typeof $plugins === "undefined" || !Array.isArray($plugins)) return mz ? null : key;
+        const parameterKey = key.toLowerCase();
+        let exact = false;
+        let matches = 0;
         for (var i = 0; i < $plugins.length; i++) {
-            if ($plugins[i] && $plugins[i].name === name) return $plugins[i].status === true;
+            const plugin = $plugins[i];
+            if (!plugin || plugin.status !== true || typeof plugin.name !== "string") continue;
+            if (plugin.name === name) exact = true;
+            if (mz && Utils.extractFileName(plugin.name).toLowerCase() === parameterKey) matches++;
         }
-        return false;
+        return exact && (!mz || matches === 1) ? key : null;
     }
 
     function validPluginPopup(source, target) {
@@ -764,8 +775,9 @@
             approvals[row.plugin].push(row);
         }
         for (var name of Object.keys(approvals)) {
-            if (!pluginEnabled(name)) continue;
-            var original = PluginManager.parameters(name);
+            const key = pluginParameterName(name);
+            if (!key) continue;
+            var original = PluginManager.parameters(key);
             if (!original || typeof original !== "object") continue;
             var translated = Object.assign({}, original);
             var changed = false;
@@ -782,7 +794,7 @@
                 translated[field] = target;
                 changed = true;
             }
-            if (changed) PluginManager.setParameters(name, translated);
+            if (changed) PluginManager.setParameters(key, translated);
         }
     }
 

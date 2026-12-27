@@ -300,6 +300,18 @@ function customScreenStrings(marked, plain) {
   return collectStrings(container([payload]), "game/custom.rpy").strings;
 }
 
+test("Ren'Py 8.5 reduced PyExpr keeps the expression before its filename", () => {
+  const payload = Buffer.from(
+    '\x80\x04}]crenpy.sl2.slast\nSLDisplayable\n)\x81}(' +
+    '\x8c\x04name\x8c\x04text\x8c\x0apositional]crenpy.astsupport\nPyExpr\n(' +
+    '\x8c\x0b_("Start",)\x8c\x08game.rpyK\x17K\x03K\x01K\x11tRauba\x86.',
+    "latin1",
+  );
+  assert.deepEqual(collectStrings(container([payload]), "game.rpy").strings, [
+    { text: "Start", kind: "screen", file: "game.rpy", line: 23 },
+  ]);
+});
+
 test("compiled screen markers allow a trailing comma but reject a second argument", () => {
   const strings = customScreenStrings('_("Start",)', '_("X","Y")');
   assert.deepEqual(strings, [{ text: "Start", kind: "screen", file: "game/custom.rpy", line: null }]);

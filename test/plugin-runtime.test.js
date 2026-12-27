@@ -274,6 +274,45 @@ test("MV games are hooked through loadDataFile plus onLoad", () => {
   assert.equal(map.events[1].pages[0].list[0].parameters[0], "没钱了！");
 });
 
+test("MZ approves a full plugin path but registers its parameters by filename", () => {
+  const plugin = "System/Shop";
+  const source = renderPlugin({
+    embed: { "取引する": "交换物品" },
+    pluginFields: [{ plugin, field: "Caption", source: "取引する" }],
+  });
+  function caption(names, disabled = []) {
+    const table = new Map([["Shop", { Caption: "取引する" }]]);
+    vm.runInNewContext(source, {
+      window: {}, DataManager: { onXhrLoad() {} },
+      Utils: { RPGMAKER_NAME: "MZ", extractFileName: name => name.split("/").pop() },
+      $plugins: names?.map(name => ({ name, status: !disabled.includes(name) })),
+      PluginManager: { parameters: name => table.get(name), setParameters: (name, value) => table.set(name, value) },
+    });
+    return table.get("Shop").Caption;
+  }
+  assert.equal(caption([plugin]), "交换物品");
+  assert.equal(caption(["Other/Shop", plugin]), "取引する");
+  assert.equal(caption([plugin, "Other/Shop"]), "取引する");
+  assert.equal(caption([plugin, "Other/shop"]), "取引する");
+  assert.equal(caption([plugin, plugin]), "取引する");
+  assert.equal(caption([plugin, "Other/Shop"], ["Other/Shop"]), "交换物品");
+  assert.equal(caption([plugin], [plugin]), "取引する");
+  assert.equal(caption(undefined), "取引する");
+  assert.equal(caption(["Shop"]), "取引する");
+});
+
+test("computed descriptions cannot stop translation of subsequent database fields", () => {
+  const { context, calls } = runPlugin({ "薬草": "草药", "回復": "恢复" });
+  const first = { name: "薬草", get description() { throw new Error("plugin not ready"); } };
+  const second = { name: "薬草", get description() { return "回復"; } };
+  const last = { name: "薬草", description: "回復" };
+  load(context, "$dataItems", "Items.json", [null, first, second, last]);
+  assert.equal(second.name, "草药");
+  assert.equal(second.description, "回復");
+  assert.deepEqual(last, { name: "草药", description: "恢复" });
+  assert.deepEqual(calls, []);
+});
+
 test("approved third-party plugin fields use exact token-safe lookup only", () => {
   const source = renderPlugin({
     embed: {

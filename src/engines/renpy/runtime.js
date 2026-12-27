@@ -274,6 +274,19 @@ function build(pairs, options = {}) {
     lines.push("    if config.default_language is None:");
     lines.push("        config.default_language = " + JSON.stringify(language));
   }
+  const escaped = entries.filter(({source, target}) =>
+    source.includes("%%") && !source.replaceAll("%%", "").includes("%") &&
+    !target.replaceAll("%%", "").includes("%"));
+  if (escaped.length) {
+    lines.push("", "init 999 python:",
+      '    if config.old_substitutions and hasattr(config, "say_menu_text_filters"):',
+      "        yakusha_percent_sources = frozenset(" + JSON.stringify(escaped.map(pair => pair.source)) + ")",
+      "        def yakusha_percent_filter(text):",
+      "            if _preferences.language == " + JSON.stringify(language) + " and text in yakusha_percent_sources:",
+      "                return renpy.translate_string(text)",
+      "            return text",
+      "        config.say_menu_text_filters.append(yakusha_percent_filter)");
+  }
   lines.push("");
   lines.push("translate " + language + " strings:");
   lines.push("");

@@ -148,6 +148,17 @@ test("renderTranslationFile guards the language on config.default_language", () 
   assert.ok(text.includes('translate schinese strings:'));
 });
 
+test("escaped percents in dialogue are translated before old-style substitutions", () => {
+  const pairs = [["[[Back] [name] 100%%", "[[返回] [name] 100%%"]];
+  const text = renderTranslationFile(pairs, { language: "custom" });
+  assert.ok(text.includes("config.old_substitutions"));
+  assert.ok(text.includes('if _preferences.language == "custom"'));
+  assert.ok(text.includes("config.say_menu_text_filters.append("));
+  assert.ok(text.includes('new "[[返回] [name] 100%%"'));
+  assert.ok(!renderTranslationFile([["Hello", "你好"]]).includes("say_menu_text_filters"));
+  assert.ok(!renderTranslationFile(pairs, { japanese: true }).includes("say_menu_text_filters"));
+});
+
 test("renderTranslationFile defaults the language and honours an explicit one", () => {
   assert.ok(renderTranslationFile([["a", "b"]]).includes('translate schinese strings:'));
   assert.ok(renderTranslationFile([["a", "b"]], { language: "french" }).includes("translate french strings:"));
