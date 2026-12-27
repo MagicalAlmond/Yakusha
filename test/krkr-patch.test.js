@@ -14,7 +14,9 @@ import path from "node:path";
 import { installPatch, manifestPath, patchStatus, uninstallPatch } from "../src/engines/krkr/patch.js";
 import { extractKrkrProject } from "../src/engines/krkr/extract.js";
 import { saveImageOverride, loadImageOverrides, buildImageOverrides, imageOverridesPath } from "../src/engines/krkr/assets.js";
-import { saveDictionary } from "../src/core/dict.js";
+import { emptyDictionary, mergeExtracted, saveDictionary } from "../src/core/dict.js";
+import { krkrProfile } from "../src/engines/krkr/profile.js";
+import { translateDictionary, validateTranslation } from "../src/pipeline/translate.js";
 import { runCommand } from "../src/cli/runner.js";
 import { buildXp3 } from "../src/engines/krkr/xp3writer.js";
 import { decodeKs } from "../src/engines/krkr/ks.js";
@@ -120,6 +122,37 @@ test("installPatch translates escaped KAG labels while preserving surrounding ta
   assert.equal(result.entries, 2);
   const patched = decodeKs(openXp3(result.path).entry("s.ks").read());
   assert.equal(patched.text, '[name_set left="&tf.X[0]" name="葵"][[返回][p]\n选择：[[确认][l]\n');
+});
+
+test("installPatch preserves backtick-escaped KAG quotes and brackets through glossary translation", async () => {
+  const leading = '[emb exp="`"[]x`""]';
+  const trailing = "[emb exp='`'[`]y`'']";
+  const script = leading + "[[戻る][p]\n次へ" + trailing + "[l]\n";
+  const project = writeProject(tempDir(), [
+    { name: "data.xp3", files: [{ name: "scenario/s.ks", data: source(script), mode: 1 }] },
+  ]);
+  const original = fs.readFileSync(project.archives[0]);
+  const { entries } = extractKrkrProject(project.root);
+  assert.deepEqual([...entries.keys()], ["[[戻る]", "次へ"]);
+  const dict = emptyDictionary();
+  mergeExtracted(dict.entries, entries.values(), "krkr");
+  assert.deepEqual(dict.entries["[[戻る]"].locator, ["data.xp3:scenario/s.ks:1"]);
+  assert.deepEqual(dict.entries["次へ"].locator, ["data.xp3:scenario/s.ks:2"]);
+
+  const translated = await translateDictionary(dict, {
+    provider: { complete: () => assert.fail("unexpected model request") },
+    profile: krkrProfile,
+    glossaryOnly: true,
+    glossary: { "[[戻る]": "[[返回]", "次へ": "下一步" },
+  });
+  assert.equal(translated.translated, 2);
+  const result = installPatch(project, dict);
+  assert.equal(result.entries, 2);
+  const patched = decodeKs(openXp3(result.path).entry("scenario/s.ks").read());
+  assert.equal(patched.text, leading + "[[返回][p]\n下一步" + trailing + "[l]\n");
+  assert.equal(validateTranslation(script, patched.text, { profile: krkrProfile }).ok, true);
+  assert.equal(validateTranslation(script, patched.text.replace("]x", "]z"), { profile: krkrProfile }).ok, false);
+  assert.deepEqual(fs.readFileSync(project.archives[0]), original);
 });
 
 test("uninstallPatch removes only Yakusha's archive and manifest", () => {
