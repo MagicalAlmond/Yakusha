@@ -1,5 +1,6 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -174,6 +175,43 @@ test("the percent filter checks the display key before returning an early transl
     "            return text",
   ].join("\n")));
   assert.ok(text.includes('old "B 100%"\n    new "C 100%"'));
+});
+
+test("say and menu guard every escaped percent even without new substitutions", (context) => {
+  const pairs = [
+    ["A 10%% / 20%%", "B 10%% / 20%%"],
+    ["B 10% / 20%", "C 10% / 20%"],
+    ["Safe 30%% / 40%%", "OK 30%% / 40%%"],
+  ];
+  const init = renderTranslationFile(pairs).split("init 999 python:\n")[1].split("\ntranslate ")[0];
+  const result = spawnSync(process.platform === "win32" ? "python" : "python3", ["-I", "-"], {
+    encoding: "utf8", windowsHide: true, timeout: 10000,
+    input: `
+from textwrap import dedent
+from types import SimpleNamespace
+class Config(SimpleNamespace):
+    def __getattr__(self, name):
+        raise Exception("unknown configuration variable: " + name)
+translations = dict(${JSON.stringify(pairs)})
+renpy = SimpleNamespace(translate_string=lambda text: translations.get(text, text))
+_preferences = SimpleNamespace(language="schinese")
+init = dedent(${JSON.stringify(init)})
+for options in [{}, {"new_substitutions": True}, {"new_substitutions": False}]:
+    config = Config(old_substitutions=True, say_menu_text_filters=[], **options)
+    exec(init)
+    transform, = config.say_menu_text_filters
+    assert renpy.translate_string(transform("A 10%% / 20%%") % {}) == "A 10% / 20%"
+    assert renpy.translate_string(transform("Safe 30%% / 40%%") % {}) == "OK 30% / 40%"
+for config in [Config(say_menu_text_filters=[]), Config(old_substitutions=True),
+               Config(old_substitutions=True, say_menu_text_filters=None),
+               Config(old_substitutions=False, say_menu_text_filters=[])]:
+    exec(init)
+    assert not vars(config).get("say_menu_text_filters")
+`,
+  });
+  if (result.error?.code === "ENOENT") return context.skip("Python 3 unavailable");
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, result.stderr);
 });
 
 test("renderTranslationFile defaults the language and honours an explicit one", () => {

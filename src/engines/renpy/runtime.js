@@ -279,7 +279,11 @@ function build(pairs, options = {}) {
     !target.replaceAll("%%", "").includes("%"));
   if (escaped.length) {
     lines.push("", "init 999 python:",
-      '    if config.old_substitutions and hasattr(config, "say_menu_text_filters"):',
+      "    try:",
+      "        yakusha_percent_enabled = config.old_substitutions and callable(config.say_menu_text_filters.append)",
+      "    except Exception:",
+      "        yakusha_percent_enabled = False",
+      "    if yakusha_percent_enabled:",
       "        yakusha_percent_sources = frozenset(" + JSON.stringify(escaped.map(pair => pair.source)) + ")",
       "        def yakusha_percent_filter(text):",
       "            if _preferences.language == " + JSON.stringify(language) + " and text in yakusha_percent_sources:",
