@@ -155,6 +155,44 @@ test("installPatch preserves backtick-escaped KAG quotes and brackets through gl
   assert.deepEqual(fs.readFileSync(project.archives[0]), original);
 });
 
+test("installPatch renders wrapped KAG text with native breaks and keeps escaped brackets", async () => {
+  const font = "[font color=0xffffff hint=test`]ok]";
+  const script = `${font}[[戻る]次の頁[resetfont][r]\r\n` + '[emb exp="`"[]x`""]次へ[p]\r\n';
+  const project = writeProject(tempDir(), [
+    { name: "data.xp3", files: [{ name: "s.ks", data: source(script) }] },
+  ]);
+  const { entries } = extractKrkrProject(project.root);
+  const dict = emptyDictionary();
+  mergeExtracted(dict.entries, entries.values(), "krkr");
+  await translateDictionary(dict, {
+    provider: { complete: () => assert.fail("unexpected model request") },
+    profile: krkrProfile,
+    glossaryOnly: true,
+    glossary: { "[[戻る]次の頁": "[[返回]下一页" },
+    maxColumns: 6,
+  });
+  const result = installPatch(project, dict);
+  const patched = decodeKs(openXp3(result.path).entry("s.ks").read());
+  assert.equal(patched.text, script.replace("[[戻る]次の頁", "[[返回][r]下一页"));
+  const stored = dict.entries["[[戻る]次の頁"].text;
+  assert.equal(stored, "[[返回]\n下一页");
+  const options = { profile: krkrProfile, requireLines: false };
+  assert.equal(validateTranslation("[[戻る]次の頁", stored, options).ok, true);
+  assert.equal(validateTranslation("[[戻る]次の頁", "[[返回][r]下一页", options).ok, false);
+  assert.equal(installPatch(project, dict).changed, false);
+});
+
+test("installPatch converts each target line ending and preserves literal KAG text", () => {
+  const project = writeProject(tempDir(), [
+    { name: "data.xp3", files: [{ name: "s.ks", data: source("案内[p]\n@wait time=10\n") }] },
+  ]);
+  const result = installPatch(project, { entries: {
+    "案内": { engine: "krkr", text: "[[r]\r\n甲\r乙\n\n丙\\n" },
+  } });
+  const patched = decodeKs(openXp3(result.path).entry("s.ks").read());
+  assert.equal(patched.text, "[[r][r]甲[r]乙[r][r]丙\\n[p]\n@wait time=10\n");
+});
+
 test("installPatch preserves an escaped bracket in an unquoted KAG link target", () => {
   const tag = "[link target=*a`]b]";
   const script = tag + "戻る[endlink]\n";

@@ -274,7 +274,8 @@ function replaceVisibleText(line, target) {
       const lead = raw.slice(0, raw.indexOf(text));
       const trail = raw.slice(raw.indexOf(text) + text.length);
       if (!replaced) {
-        out += lead + target + trail;
+        // KAG can ignore physical line endings (ignoreCR). Keep each scenario line intact.
+        out += lead + target.replace(/\r\n|\r|\n/g, "[r]") + trail;
         replaced = true;
       } else {
         out += lead.replace(/\S/g, " ") + trail.replace(/\S/g, " ");
